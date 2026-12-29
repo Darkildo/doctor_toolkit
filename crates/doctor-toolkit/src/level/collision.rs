@@ -3,9 +3,10 @@
 //! the matrix that puts it into world space (stage 37, walking a level).
 //!
 //! Collision shapes lie in the model space of their metamodel, like its
-//! meshes (`docs/formats/havok.md` §1.3), so the world matrix is the part's
-//! placement composed with the object's transform. Terrain objects stand at
-//! the origin: their collision is in world coordinates.
+//! meshes, or in the space of the object with `ClientSpace`
+//! (`docs/formats/havok.md` §1.3), so the world matrix is the placement
+//! [`super::model`] gives composed with the object's transform. Terrain
+//! objects stand at the origin: their collision is in world coordinates.
 
 use std::sync::Arc;
 

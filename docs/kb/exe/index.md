@@ -14,7 +14,7 @@ updated: 2026-12-29
 
 Функции и данные `godfather2.exe` по темам. Адреса — виртуальные, издание PC 1.0.789.0.
 
-Заметок: 71 (`known` — 49, `partial` — 22).
+Заметок: 74 (`known` — 49, `partial` — 25).
 
 | Заметка | Статус | Уверенность | Этапы |
 |---|---|---|---|
@@ -24,7 +24,9 @@ updated: 2026-12-29
 | [Очередь чтения файлов и буфер пути](async-file-io.md) | known | exe | 77 |
 | [Звук: банки sbk и поиск эмиттера](audio-banks.md) | known | exe | 72 |
 | [Камера: менеджер камер, виды, угол обзора](camera-views.md) | known | exe | 72, 35, 58, 59 |
+| [Сборка персонажа: редактор внешности и базы частей](character-build.md) | partial | exe | 96 |
 | [Чтение cmd.txt и разбор слов](cmd-txt-parsing.md) | known | exe | 72, 32, 46 |
+| [Фильтр столкновений и капсула человека](collision-filter.md) | partial | exe | 96 |
 | [Части коллизии Havok у объектов мира](collision-parts.md) | known | exe | 72, 47 |
 | [Перехват падений: фильтр исключений и места модуля](crash-handler.md) | known | bench | 99 |
 | [Ролики: секвенсор Trinity](cutscenes-sequencer.md) | partial | exe | 72, 29, 61, 97 |
@@ -57,7 +59,7 @@ updated: 2026-12-29
 | [Функции и таблицы Lua из exe: полный список](lua-functions.md) | known | exe | 74 |
 | [Lua 5.0 в exe: состояние, загрузка и вызов](lua-runtime.md) | known | exe | 72, 16, 34, 74, 80 |
 | [Главный цикл и точки перехвата кадра](main-loop.md) | known | exe | 72, 34, 32, 58, 114 |
-| [Материалы: общая таблица по хэшу имени](material-table.md) | known | exe | 84 |
+| [Материалы: общая таблица по хэшу имени](material-table.md) | known | exe | 84, 89 |
 | [Модели: загрузчик мешей и буферы](mesh-buffers.md) | partial | exe | 72, 35, 84, 96 |
 | [Шина сообщений: имена, подписка, отправка](message-bus.md) | known | exe | 72, 34, 49, 16, 99, 78, 80 |
 | [Чекпоинты миссий и переменные сюжета](missions-variables.md) | known | exe | 72, 48, 28, 76, 77 |
@@ -88,7 +90,8 @@ updated: 2026-12-29
 | [Вертикальная синхронизация и ограничитель частоты](vsync-limiter.md) | known | exe | 72, 58, 59 |
 | [Оружие: объект `Gun` в памяти](weapons-gun.md) | partial | exe | 114, 121 |
 | [Погода: WeatherManager (дождь)](weather.md) | known | exe | 72, 48 |
-| [Мировая сетка: функции и данные](world-grid.md) | known | exe | 84 |
+| [Мировая сетка: функции и данные](world-grid.md) | known | exe | 84, 89 |
+| [Прибытие зоны и видимость потоков: планировщик и коробки](zone-arrival.md) | partial | exe | 89 |
 
 <!-- kb:manual:begin -->
 ## Заметки

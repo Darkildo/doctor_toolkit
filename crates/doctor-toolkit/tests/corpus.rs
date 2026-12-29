@@ -5497,6 +5497,11 @@ fn the_mob_face_editor_parses() {
         .map(|t| t.name.as_str())
         .collect();
     assert!(targets.contains(&"headnawd"), "{targets:?}");
+    // The chunk of a save has 656 bytes for each of its eight looks.
+    let mut chunk = vec![0u8; 12 + 8 * 656];
+    chunk[..4].copy_from_slice(&m.layout.to_le_bytes());
+    let looks = m.saved_looks(&chunk).unwrap().unwrap();
+    assert_eq!((looks.len(), looks[0].values.len()), (8, 164));
 }
 
 /// Every head of every character database (all its levels of detail) skins

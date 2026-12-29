@@ -577,6 +577,12 @@ def spec(g, models, tables):
             "along the story (Carmine 1.0, Tony 1.05, Granados 1.1, Mangano 1.2, Almeida 1.4). Read from the code of the "
             "game (0x00800401), not measured in the game.",
             "Family", 8, "float", g.named("Family", "Family", 1, fam), 0.0, 10.0)
+    zone_world = g.of_class("ZoneWorld")
+    assert len(zone_world) == 1
+    add("world.draw_distance", "world", "World: draw distance",
+        "How far the world is drawn, m (1024): houses and land beyond it vanish. Tried in the game: at 150 the houses beyond "
+        "150 m were gone. It does not change how far zones are loaded.",
+        "ZoneWorld", 3, "float", zone_world, 50.0, 10000.0)
     fams, labels = [f for f, _ in RIVALS], [l for _, l in RIVALS]
     saved = " A save keeps the numbers: for a new game."
     for slug, attr, lab, desc in [

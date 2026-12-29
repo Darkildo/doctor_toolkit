@@ -21,7 +21,7 @@
 //!   gives the clone its own collision built from its meshes;
 //! - anything else: [`attach`] on metamodel data with a [`CollisionMesh`].
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use serde::Serialize;
 
@@ -29,13 +29,14 @@ use crate::container::ustream::Storage;
 use crate::create::{self, IdForm, NewResource, Remap, TYPE_METAMODEL, UsedIds};
 use crate::game::{GameInstance, ResourceIndex};
 use crate::import::gltf::GltfModel;
+use crate::io::{self, Endian};
 use crate::resource::hkx::collision::{
     self, CollisionKind, CollisionMesh, CollisionSummary, DEFAULT_MATERIAL,
 };
 use crate::resource::hkx::physics::EaMaterial;
 use crate::resource::hkx::{TYPE_HKX, TYPE_HKX_REFERENCE};
 use crate::resource::mesh::{Model, TYPE_MESH};
-use crate::resource::metamodel::MetaModel;
+use crate::resource::metamodel::{MetaModel, PropValue};
 use crate::workspace::{NewResourceEdit, ResourceEdit, ResourceKey, StorageChoice, Workspace};
 use crate::{Error, Result};
 
@@ -135,25 +136,73 @@ pub(crate) fn keep_the_rest(metamodel: &[u8], game: &[u8], before: &[u8]) -> Res
 /// where `replace` (the place and the reference there now) says so.
 fn put_references(
     metamodel: &[u8],
-    from: &[u8],
+    from_data: &[u8],
     replace: impl Fn(usize, [u32; 4]) -> bool,
 ) -> Result<Vec<u8>> {
     let mut data = metamodel.to_vec();
     let (now, from) = (
         create::metamodel_references(metamodel)?,
-        create::metamodel_references(from)?,
+        create::metamodel_references(from_data)?,
     );
     let shape = |t: u32| matches!(t, TYPE_HKX | TYPE_HKX_REFERENCE);
     let same = |a: u32, b: u32| a == b || shape(a) && shape(b);
     if now.len() < from.len() || now.iter().zip(&from).any(|(a, b)| !same(a.0, b.0)) {
         return Ok(data);
     }
+    let mut put = HashSet::new();
     for (place, (old, new)) in now.iter().zip(&from).enumerate() {
         if old != new && shape(old.0) && shape(new.0) && replace(place, old.1) {
             create::set_metamodel_reference(&mut data, place, &new.1)?;
+            put.insert(place);
+        }
+    }
+    // The space of a collision goes with the collision.
+    let spaces = client_spaces(from_data)?;
+    for (at, places) in client_spaces(metamodel)? {
+        let same = spaces.iter().find(|s| s.1 == places);
+        if let Some((from_at, _)) = same
+            && places.iter().all(|p| put.contains(p))
+        {
+            let value = io::read_u32(from_data, *from_at, Endian::Little)?;
+            data[at..at + 4].copy_from_slice(&value.to_le_bytes());
         }
     }
     Ok(data)
+}
+
+/// The `ClientSpace` properties of a metamodel: where the value lies in its
+/// data and which references (their places) are the collision of the parts
+/// that have the property.
+///
+/// With `ClientSpace` the game puts the bodies by the object that shows the
+/// whole model, not by the metamodel that names them (`docs/formats/havok.md`
+/// §1.3).
+fn client_spaces(metamodel: &[u8]) -> Result<Vec<(usize, Vec<usize>)>> {
+    let model = MetaModel::parse(metamodel)?;
+    let table = io::read_u32(metamodel, 0x40, Endian::Little)? as usize;
+    let mut out: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
+    for part in &model.parts {
+        let of = |name: &str| {
+            let mut found = part.properties.iter().copied();
+            found.find(|&p| {
+                (model.properties.get(p))
+                    .is_some_and(|p| p.class == "CollisionHavok4Part" && p.name == name)
+            })
+        };
+        if let (Some(space), Some(shape)) = (of("ClientSpace"), of("CollisionModel"))
+            && let PropValue::Resource(place) = model.properties[shape].value
+        {
+            let places = out.entry(space).or_default();
+            if !places.contains(&place) {
+                places.push(place);
+            }
+        }
+    }
+    let stride = crate::resource::metamodel::STRIDES[3];
+    Ok(out
+        .into_iter()
+        .map(|(p, places)| (table + stride * p, places))
+        .collect())
 }
 
 /// GUIDs of the meshes a metamodel shows.
@@ -272,6 +321,17 @@ pub fn attach_to(
         names: Default::default(),
     };
     let references = crate::create::rewrite_references(TYPE_METAMODEL, &mut data, &remap)?;
+    // The new shapes lie in the space of the meshes. Collision of the game in
+    // the space of the object is of a metamodel nested in it.
+    let now = create::metamodel_references(&data)?;
+    for (at, places) in client_spaces(&data)? {
+        if places
+            .iter()
+            .all(|&p| now.get(p).is_some_and(|r| r.1 == ids))
+        {
+            data[at..at + 4].fill(0);
+        }
+    }
     Ok(NewCollision {
         resource,
         metamodel: data,

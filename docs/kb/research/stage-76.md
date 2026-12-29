@@ -25,7 +25,7 @@ updated: 2026-11-16
 
 ## Что осталось
 
-- [Неразобранные блоки и поля](../questions/save-undecoded-chunks.md): остались `mobface`, биты `first-success` и отдельные поля.
+- [Неразобранные блоки и поля](../questions/save-undecoded-chunks.md): остались биты `first-success` и отдельные поля.
 - Закрыто 2026-12-29: [когда срабатывает автосохранение](../questions/autosave-trigger.md), [какую точку возврата хранит сохранение](../questions/save-player-position.md).
 - `profiles.dat` не разбирался; записи сохранений в тулките нет.
 

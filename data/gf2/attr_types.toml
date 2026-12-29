@@ -1288,6 +1288,7 @@ attrs = [
 [packet.WorldGraphPartition]
 hash = "108dea4e"
 attrs = [
+  { i = 0, type = "bool", conf = "exe", seen = "16/16", source = "data/gf2/class_behavior.toml: reader 0x0088A960" },
   { i = 1, type = "ref:WorldGraphMetrics", conf = "data", seen = "28/28" },
 ]
 

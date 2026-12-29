@@ -3,10 +3,10 @@ type: exe
 status: known
 confidence: exe
 editions: ["1.0.789.0"]
-stages: [84]
-sources: ["docs/formats/wgi.md", "docs/analysis/new-resources.md §3.5", "docs/analysis/new-resources.md §3.6", "docs/formats/simgroup.md §1.1", "docs/analysis/game-bench.md §33"]
+stages: [84, 89]
+sources: ["docs/formats/wgi.md", "docs/analysis/new-resources.md §3.5", "docs/analysis/new-resources.md §3.6", "docs/formats/simgroup.md §1.1", "docs/analysis/game-bench.md §33", "docs/analysis/world.md"]
 tags: [exe, streams, zones, wgi]
-updated: 2026-11-16
+updated: 2026-12-29
 ---
 # Мировая сетка: функции и данные
 
@@ -19,6 +19,7 @@ updated: 2026-11-16
 | `0x0112E242` | данные: отладочный флаг «точка интереса — камера» | wgi.md §4 |
 | `0x0088A960` | приоритеты ячеек раздела: `(1 − d / R) · 100`, 500 у ячеек «всегда», +5 загруженным | wgi.md §4 |
 | `0x0088BB70` | загрузка раздела: по убыванию приоритета, порог 10, лимит числа и бюджет по `data_size`; выгрузка остальных | wgi.md §4 |
+| `0x0088B2B0` | сортировка ячеек по приоритету | world.md §1 |
 | `0x00888080` | вес ячейки: `data_size` потока и его включённых дочерних | wgi.md §4 |
 | `0x0088AE10` | запрос потока ячейки (`0x00404280`) после предпосылок из таблицы потоков сетки | wgi.md §5 |
 | `0x0088AF60` | выгрузка потока ячейки и счётчики предпосылок | wgi.md §5 |
@@ -32,6 +33,9 @@ updated: 2026-11-16
 | `0x0088F290` | конструктор `WorldGraphMetrics` (фабрика `0x00683B30`): по умолчанию 50 МБ, 64 потока | wgi.md §4 |
 | `0x0088ED50` | читатель атрибутов мер: 0 — маска LOD, 4 — бюджет в МБ, 5, 6 — лимит потоков | wgi.md §4 |
 | `0x0088E230` | читатель `WorldGraphManualLoadSet` (конструктор `0x0088E0E0`): три группы GUID потоков, флаги, память, GUID мер | new-resources.md §3.6 |
+| `0x0088E980` | обработчик `WorldGraphManualLoadSet`: включить набор, послать «загружено» или «снят» | world.md §1 |
+| `0x0088E6D0` | обработчик `WorldGraphCommands` (читатель `0x0088E040`) | world.md §1 |
+| `0x008900D0` | читатель `ZoneRenderLOD`; маска LOD — от мер раздела | world.md §2 |
 | `0x0088A7B0` | приоритеты потоков включённого набора: 900+, 800+, 0 | new-resources.md §3.6 |
 | `0x00890A80` | конструктор `ZoneStreamEnable` (фабрика `0x00687F30`, размер 0x1D0) | wgi.md §6 |
 | `0x00890BD0` | читатель `ZoneStreamEnable`: атрибут 0 → SDBM → узел ячейки (`+0x1C0`) | wgi.md §6 |
@@ -45,7 +49,7 @@ updated: 2026-11-16
 
 ## Что неизвестно
 
-- Что делает коробка потока, зарегистрированная `0x00429430`; флаги ячеек `0x02` и `0x04` — см. [вопрос](../questions/wgi-cell-flags-and-stream-box.md).
+- Связанная ячейка в игре не проверена — см. [вопрос](../questions/wgi-cell-flags-and-stream-box.md). Коробки потоков — [отдельная заметка](zone-arrival.md).
 - Имена сообщений `0x01206A20` (перестройка раздела), `0x012069C4` (тик) и `0x01206780` (из выгрузки потока) не установлены.
 
 ## Подробнее

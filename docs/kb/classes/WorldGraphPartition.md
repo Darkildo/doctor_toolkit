@@ -1,12 +1,12 @@
 ---
 type: class
 status: partial
-confidence: data
+confidence: exe
 editions: ["1.0.789.0"]
-stages: [72, 73]
-sources: ["data/gf2/sim_classes.txt", "data/gf2/simgroup_schema.txt", "data/gf2/logic_schema.toml", "data/gf2/attr_types.toml"]
+stages: [72, 73, 79]
+sources: ["data/gf2/sim_classes.txt", "data/gf2/simgroup_schema.txt", "data/gf2/logic_schema.toml", "data/gf2/attr_types.toml", "data/gf2/class_behavior.toml"]
 tags: [simgroup, class, action]
-updated: 2026-11-16
+updated: 2026-12-29
 ---
 # Класс `WorldGraphPartition`
 
@@ -15,7 +15,20 @@ updated: 2026-11-16
 - Хэш класса: `0x108dea4e` — SDBM имени `WorldGraphPartition` в нижнем регистре.
 - Класс объектов; категория в графе логики: `action`.
 - Пакеты нового объекта, базовый класс первым (в скобках — число атрибутов): [CAttributeHandler](CAttributeHandler.md) (1), [Base](Base.md) (1), [WorldGraphPartition](WorldGraphPartition.md) (4).
-- Поведение класса (обработчики сообщений, обновление) здесь не описано: см. ручной раздел и карту [логики](../maps/logic.md).
+- Поведение прочитано в коде `godfather2.exe`: раздел «Поведение» ниже.
+
+## Поведение
+
+Раздел мировой сетки: свои ресурсы wgi (до 10, в ссылках объекта) и меры. Раз в кадр решает, какие потоки держать (0x0088A960, 0x0088BB70).
+
+- Код класса прочитан частично: что осталось — в списке ниже (`data/gf2/class_behavior.toml`; адреса — издание 1.0.789.0).
+- Код: конструктор `0x00888D20`, читатель атрибутов `0x00887E40`, обработчик сообщений `0x0088C9C0`.
+- Обновление: Раз в кадр из менеджера сетки (0x0088D6E0).
+- Когда срабатывает: Не срабатывает.
+
+Что не выяснено:
+
+- Атрибуты 2 и 3 читатель пропускает; радиус из атрибута 2 PC не берёт.
 
 ## Атрибуты
 
@@ -23,9 +36,18 @@ updated: 2026-11-16
 
 | № | Вид | Роль | Имя | Смысл | Уверенность | Значений |
 |---:|---|---|---|---|---|---:|
-| 0 | int | — | — | — | — | 16 |
-| 1 | guid | ссылка на объект (GUID) | — | [`Ref<WorldGraphMetrics>`](WorldGraphMetrics.md) | роль: data, смысл: data | 28 |
+| 0 | int | параметр | `enabled` | `Bool` | имя: exe, смысл: exe | 16 |
+| 1 | guid | ссылка на объект (GUID) | `metrics` | [`Ref<WorldGraphMetrics>`](WorldGraphMetrics.md) | роль: data, имя: exe, смысл: data | 28 |
 | 2 | float | — | — | — | — | 4 |
+
+## Атрибуты по коду
+
+Как значение использует код читателя класса (`data/gf2/class_behavior.toml`): вид — `int`, `float`, `bool` (важно только «ноль или нет»), `flags` (проверяются отдельные биты), `enum`, `hash`, `string`, `guid`, `vec3`, `matrix`, `msg_in` (сообщение, которое объект слушает), `msg_out` (сообщение, которое он шлёт); поле — куда читатель кладёт значение в объекте. Атрибут, которого в пакете объекта нет, читатель получает как 0 или пустую строку. Уверенность `guess` — имя условное.
+
+| № | Имя | Вид по коду | Поле | Что делает | Код | Уверенность |
+|---:|---|---|---|---|---|---|
+| 0 | `enabled` | bool | `+0xAD` | Включён ли раздел: у выключенного приоритет всех ячеек 0, зоны выгружаются. | `0x0088A960` | exe |
+| 1 | `metrics` | guid | `+0x278` | Объект WorldGraphMetrics с маской и бюджетом. | `0x0088C9C0` | exe |
 
 ## Подробнее
 

@@ -87,6 +87,11 @@ pub struct PartMorph {
 /// The most morph targets of a record the game applies (`0x00459EE0`).
 const MAX_MORPHS: usize = 64;
 
+/// The most vertices of a record with morph targets: the game moves them in
+/// two fixed buffers, 64 KiB for the vertices (`0x01164080`) and 32 KiB for
+/// the positions (`0x01174080`), and does not check the count.
+const MAX_MORPH_VERTICES: usize = 2048;
+
 /// What [`build`] needs besides the parts.
 #[derive(Debug, Clone, Default)]
 pub struct BuildOptions<'a> {
@@ -715,9 +720,15 @@ struct Chunk {
     bones: Vec<u16>,
 }
 
-/// Splits a part so that every chunk has at most 65 535 vertices and, for
+/// Splits a part so that every chunk has at most 65 535 vertices
+/// ([`MAX_MORPH_VERTICES`] if the game moves them by morph targets) and, for
 /// skinned parts, at most [`MAX_PALETTE`] palette bones.
 fn split(part: &PartGeometry, kind: RecordKind, warnings: &mut Vec<String>) -> Vec<Chunk> {
+    let most_vertices = if kind != RecordKind::Static && !part.morphs.is_empty() {
+        MAX_MORPH_VERTICES
+    } else {
+        MAX_VERTICES - 2
+    };
     let mut chunks = Vec::new();
     let mut current = Chunk {
         triangles: Vec::new(),
@@ -744,7 +755,7 @@ fn split(part: &PartGeometry, kind: RecordKind, warnings: &mut Vec<String>) -> V
         new_bones.sort_unstable();
         new_bones.dedup();
         if !current.triangles.is_empty()
-            && (current.vertices.len() + new_vertices > MAX_VERTICES - 2
+            && (current.vertices.len() + new_vertices > most_vertices
                 || current.bones.len() + new_bones.len() > MAX_PALETTE)
         {
             chunks.push(std::mem::replace(
@@ -1797,6 +1808,62 @@ mod tests {
             warnings.iter().any(|w| w.contains("with bones only")),
             "{warnings:?}"
         );
+    }
+
+    #[test]
+    fn records_with_morph_targets_fit_the_buffers_of_the_game() {
+        const TRIANGLES: usize = 1000;
+        let built = |names: &[&str]| {
+            let n = 3 * TRIANGLES;
+            let part = PartGeometry {
+                name: "coat".into(),
+                positions: (0..n)
+                    .map(|i| [(i / 3) as f32, (i % 3) as f32, (i % 2) as f32])
+                    .collect(),
+                triangles: (0..n as u32)
+                    .step_by(3)
+                    .map(|i| [i, i + 1, i + 2])
+                    .collect(),
+                skin: Some(vec![([5, 0, 0, 0], [1.0, 0.0, 0.0, 0.0]); n]),
+                morphs: (names.iter())
+                    .map(|name| PartMorph {
+                        name: (*name).into(),
+                        deltas: vec![[0.0, 0.5, 0.0]; n],
+                    })
+                    .collect(),
+                ..quad("coat", 0.0)
+            };
+            let (image, _) = build(
+                &[PartGeometry {
+                    normals: None,
+                    tangents: None,
+                    uv0: None,
+                    uv1: None,
+                    colors: None,
+                    ..part
+                }],
+                &BuildOptions {
+                    name: "coat".into(),
+                    skeleton: Some((0..10).collect()),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+            decoded(&image)
+        };
+        let model = built(&["fat"]);
+        assert_eq!(model.records.len(), 2);
+        let mut moved = 0;
+        for r in &model.records {
+            let vertices = model.vertices(r).unwrap().positions.len();
+            assert!(vertices <= MAX_MORPH_VERTICES, "{vertices}");
+            let morphs = model.morphs(r).unwrap();
+            assert_eq!(morphs[0].deltas.len(), vertices);
+            moved += vertices;
+        }
+        assert_eq!(moved, 3 * TRIANGLES);
+        // Nothing moves these vertices: one record.
+        assert_eq!(built(&[]).records.len(), 1);
     }
 
     #[test]

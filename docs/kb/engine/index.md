@@ -6,7 +6,7 @@ editions: ["1.0.789.0"]
 stages: [72]
 sources: ["docs/kb/engine"]
 tags: [index]
-updated: 2026-12-25
+updated: 2026-12-29
 ---
 # Движок: подсистемы
 
@@ -35,7 +35,7 @@ updated: 2026-12-25
 | [Как менеджер модов ставит код мода](native-mod-install.md) | known | bench | 81 |
 | [Платформа нативных модов (`doctor_platform.asi`)](native-mods.md) | partial | bench | 80, 81, 115, 116, 117, 118 |
 | [Навигационный граф и укрытия](navigation-graph.md) | partial | data | 72, 39, 40, 42, 45, 89 |
-| [Физика: Havok и коллизии](physics.md) | partial | data | 72, 18, 37, 47, 60 |
+| [Физика: Havok и коллизии](physics.md) | partial | data | 72, 18, 37, 47, 60, 96 |
 | [Рендер](render.md) | partial | exe | 72, 35, 58, 59, 66, 69, 70, 101 |
 | [Образ ресурса после загрузки: что остаётся в памяти](resource-images.md) | partial | bench | 100 |
 | [Объектная модель: SimGroup, классы, GUID](simgroup-objects.md) | partial | exe | 72, 27, 34, 39, 47, 49, 84 |
@@ -43,7 +43,7 @@ updated: 2026-12-25
 | [Время суток, свет и погода](time-of-day.md) | partial | bench | 72, 48, 58, 59, 66, 70 |
 | [Интерфейс: APX (Apt), шрифты, строки](ui-apt.md) | partial | exe | 72, 18, 40, 58, 114, 94 |
 | [Видео: ролики `.vp6`](video.md) | known | exe | 72, 31 |
-| [Зоны мира и их подгрузка](zones.md) | known | bench | 72, 5, 24, 45, 48, 58, 60, 63, 84 |
+| [Зоны мира и их подгрузка](zones.md) | known | bench | 72, 5, 24, 45, 48, 58, 60, 63, 84, 89 |
 
 <!-- kb:manual:begin -->
 ## Заметки

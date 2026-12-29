@@ -15,7 +15,10 @@
 //!   `0xCDB9D42B`, [`crate::resource::treemodel`]) at `TreeModelPart.CMD_LoadMatrix`;
 //!   `MinimapPart.Model` (the map icon) is skipped;
 //!   `CollisionHavok4Part.CollisionModel` is the collision (`hkx`) of the
-//!   object, in the same space as its meshes; `EARSLight` and
+//!   object, in the same space as its meshes, or, with
+//!   `CollisionHavok4Part.ClientSpace`, in the space of the object that shows
+//!   the whole model, whatever nested metamodel names it
+//!   (`docs/formats/havok.md` §1.3); `EARSLight` and
 //!   `TODEARSLight` parts are lights ([`Light`], `renderer.md` §10.9).
 //!
 //! Every reference is resolved by its GUID
@@ -226,13 +229,16 @@ pub trait MetaModels {
 pub fn expand(id: u32, source: &mut dyn MetaModels) -> ModelDesc {
     let mut out = ModelDesc::default();
     let mut stack = Vec::new();
-    expand_into(id, &IDENTITY, None, source, &mut stack, &mut out);
+    expand_into(id, [&IDENTITY; 2], None, source, &mut stack, &mut out);
     out
 }
 
+/// `spaces`: where the metamodel stands and where the object that shows it
+/// stands. They differ only inside `MetaModelPart`: an `Entity` part is an
+/// object of its own.
 fn expand_into(
     id: u32,
-    parent: &RowMatrix,
+    spaces: [&RowMatrix; 2],
     lod: Option<LodRange>,
     source: &mut dyn MetaModels,
     stack: &mut Vec<u32>,
@@ -246,6 +252,7 @@ fn expand_into(
         return;
     };
     out.metamodels += 1;
+    let [parent, client] = spaces;
     stack.push(id);
     for (state, state_lod) in selected_states(&mm) {
         let lod = intersect(lod, state_lod);
@@ -261,6 +268,8 @@ fn expand_into(
             let mut nested = None;
             let mut tree = None;
             let mut collision = None;
+            let mut own_object = false;
+            let mut client_space = false;
             for &p in &part.properties {
                 let Some(prop) = mm.properties.get(p) else {
                     continue;
@@ -280,6 +289,7 @@ fn expand_into(
                         mesh = resource(v).filter(|r| r.type_id.0 == TYPE_MESH);
                     }
                     ("Entity", "CMD_SetModel", v) | ("MetaModelPart", "fileName", v) => {
+                        own_object = prop.class == "Entity";
                         nested = resource(v).filter(|r| r.type_id.0 == TYPE_METAMODEL);
                     }
                     ("TreeModelPart", "TreeModel", v) => {
@@ -289,6 +299,9 @@ fn expand_into(
                         collision = resource(v).filter(|r| {
                             r.type_id.0 == TYPE_HKX_REFERENCE || r.type_id.0 == TYPE_HKX
                         });
+                    }
+                    ("CollisionHavok4Part", "ClientSpace", PropValue::Bool(v)) => {
+                        client_space = *v;
                     }
                     _ => {}
                 }
@@ -308,7 +321,8 @@ fn expand_into(
                 });
             }
             if let Some(r) = nested {
-                expand_into(r.target_id(), &placed, lod, source, stack, out);
+                let spaces = [&placed, if own_object { &placed } else { client }];
+                expand_into(r.target_id(), spaces, lod, source, stack, out);
             }
             if let Some(r) = tree {
                 out.trees.push(Marker {
@@ -319,7 +333,7 @@ fn expand_into(
             if let Some(r) = collision {
                 out.collisions.push(Marker {
                     resource: r.target_id(),
-                    matrix: placed,
+                    matrix: if client_space { *client } else { placed },
                 });
             }
         }

@@ -26,6 +26,7 @@ updated: 2026-11-16
 - [Потоки `.str` и их загрузка](../engine/stream-loading.md) — потоки, TOC, новые потоки; адреса: [менеджер потоков](../exe/stream-manager.md), [загрузчик ресурсов](../exe/resource-loader.md).
 - [Файлы](../engine/file-system.md) — как игра открывает и читает файлы, архивы; адреса: [файловая система](../exe/game-filesystem.md), перехваты [открытия](../exe/file-open-hooks.md) и [чтения](../exe/file-read-hooks.md).
 - [Зоны мира](../engine/zones.md) — мировая сетка `wgi`, выбор зон по положению игрока, `ZoneStreamEnable`, свой поток в сетке; адреса: [мировая сетка](../exe/world-grid.md); опыт: [новый поток в сетке](../experiments/world-grid-new-zone.md).
+- [Прибытие зоны и видимость потоков](../exe/zone-arrival.md) — планировщик главного потока, коробки потоков; общий разбор — [мир: зоны, трафик, вода](../../analysis/world.md).
 - [Память](../engine/memory.md) — политики памяти ресурсов, LAA.
 
 ## Картинка и звук

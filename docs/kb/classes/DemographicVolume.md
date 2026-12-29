@@ -1,12 +1,12 @@
 ---
 type: class
 status: partial
-confidence: data
+confidence: exe
 editions: ["1.0.789.0"]
-stages: [72, 73]
-sources: ["data/gf2/sim_classes.txt", "data/gf2/simgroup_schema.txt", "data/gf2/logic_schema.toml", "data/gf2/attr_types.toml"]
+stages: [72, 73, 79]
+sources: ["data/gf2/sim_classes.txt", "data/gf2/simgroup_schema.txt", "data/gf2/logic_schema.toml", "data/gf2/attr_types.toml", "data/gf2/class_behavior.toml"]
 tags: [simgroup, class, object]
-updated: 2026-11-16
+updated: 2026-12-29
 ---
 # Класс `DemographicVolume`
 
@@ -15,7 +15,20 @@ updated: 2026-11-16
 - Хэш класса: `0x73354dbf` — SDBM имени `DemographicVolume` в нижнем регистре.
 - Класс объектов; категория в графе логики: `object`.
 - Пакеты нового объекта, базовый класс первым (в скобках — число атрибутов): [CAttributeHandler](CAttributeHandler.md) (1), [Base](Base.md) (1), [CSystemCommands](CSystemCommands.md) (5), [DemographicVolume](DemographicVolume.md) (2).
-- Поведение класса (обработчики сообщений, обновление) здесь не описано: см. ручной раздел и карту [логики](../maps/logic.md).
+- Поведение прочитано в коде `godfather2.exe`: раздел «Поведение» ниже.
+
+## Поведение
+
+Коробка района: пока игрок в ней, действует её DemographicRegion. Размер и поворот — матрица объекта (0x0078E8A0). 127 объектов.
+
+- Код класса прочитан частично: что осталось — в списке ниже (`data/gf2/class_behavior.toml`; адреса — издание 1.0.789.0).
+- Код: читатель атрибутов `0x0078E6B0`.
+- Обновление: нет
+- Когда срабатывает: Не срабатывает.
+
+Что не выяснено:
+
+- Чтение атрибута 1 не найдено (в данных 1 у двух объектов).
 
 ## Атрибуты
 
@@ -23,8 +36,17 @@ updated: 2026-11-16
 
 | № | Вид | Роль | Имя | Смысл | Уверенность | Значений |
 |---:|---|---|---|---|---|---:|
-| 0 | guid | ссылка на объект (GUID) | — | [`Ref<DemographicRegion>`](DemographicRegion.md) | роль: data, смысл: data | 107 |
-| 1 | int | — | — | — | — | 2 |
+| 0 | guid | ссылка на объект (GUID) | `region` | [`Ref<DemographicRegion>`](DemographicRegion.md) | роль: data, имя: exe, смысл: data | 107 |
+| 1 | int | параметр | `value_a0` | — | имя: guess | 2 |
+
+## Атрибуты по коду
+
+Как значение использует код читателя класса (`data/gf2/class_behavior.toml`): вид — `int`, `float`, `bool` (важно только «ноль или нет»), `flags` (проверяются отдельные биты), `enum`, `hash`, `string`, `guid`, `vec3`, `matrix`, `msg_in` (сообщение, которое объект слушает), `msg_out` (сообщение, которое он шлёт); поле — куда читатель кладёт значение в объекте. Атрибут, которого в пакете объекта нет, читатель получает как 0 или пустую строку. Уверенность `guess` — имя условное.
+
+| № | Имя | Вид по коду | Поле | Что делает | Код | Уверенность |
+|---:|---|---|---|---|---|---|
+| 0 | `region` | guid | `+0x90` | Объект DemographicRegion. | `0x0078E6B0` | exe |
+| 1 | `value_a0` | int | `+0xA0` | Хранится как есть; чтение не найдено. | `0x0078E6B0` | guess |
 
 ## Подробнее
 

@@ -1,22 +1,18 @@
 ---
 type: question
-status: unknown
-confidence: data
+status: known
+confidence: exe
 editions: ["1.0.789.0"]
 stages: [72, 96]
-sources: ["docs/formats/metamodel.md §5"]
+sources: ["docs/formats/metamodel.md §2.1", "godfather2.exe 0x00483410, 0x00482680, 0x004826F0"]
 tags: [question, metamodel]
-updated: 2026-11-16
+updated: 2026-12-29
 ---
 # Значение 1 в середине `ComponentList` metamodel
 
-В `ComponentList` встречается значение 1 между хэшами классов (`9f3fa445, 1, dc51ebb1`). Его смысл не известен.
+1 — число компонентов. Список — `{номер набора, число, классы компонентов}`; в игре это всегда один `StandardDamageComponent` (`dc51ebb1`). Номер набора `9f3fa445` — SDBM байтов массива классов, а не класс SimGroup.
 
-## Следующий шаг
-
-Разобрать чтение `ComponentList` в Ghidra.
-
-Запланировано: [Этап 96: Персонажи, модели, физика](../research/stage-96.md).
+Готовый набор игра ищет по номеру (`0x00482680`), поэтому после правки классов номер надо пересчитать. Класс, которого нет в реестре компонентов, игра не проверяет (`0x00482CE0` вернёт −1) — ожидается падение, в игре не пробовали.
 
 ## Связанное
 

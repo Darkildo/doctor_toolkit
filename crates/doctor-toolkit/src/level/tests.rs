@@ -245,6 +245,66 @@ fn models_expand_into_meshes_nested_models_lods_and_trees() {
 }
 
 #[test]
+fn collision_in_client_space_stands_by_the_object() {
+    use crate::resource::hkx::TYPE_HKX;
+
+    // The object shows 1, which nests 2 with a matrix, which nests 3 with
+    // one; 4 is an object of its own, in 1.
+    let mut fake = Fake::default();
+    let nest = |id: u32, parts: &[(&str, &str, &str, u32, f32)]| {
+        let mut mm = empty(id);
+        for (kind, class, name, target, x) in parts {
+            mm.resources.push(resource(TYPE_METAMODEL, *target));
+            let model = PropValue::Resource(mm.resources.len() - 1);
+            let at = PropValue::Matrix(translation(*x, 0.0, 0.0));
+            let properties = vec![
+                property(class, name, model),
+                property("CSystemCommands", "CMD_LoadMatrix", at),
+            ];
+            Fake::part(&mut mm, ("State", "State"), kind, properties);
+        }
+        for (client, shape) in [(false, 0x100 + id), (true, 0x200 + id)] {
+            mm.resources.push(resource(TYPE_HKX, shape));
+            let shape = PropValue::Resource(mm.resources.len() - 1);
+            let class = "CollisionHavok4Part";
+            let mut properties = vec![property(class, "CollisionModel", shape)];
+            if client {
+                properties.push(property(class, "ClientSpace", PropValue::Bool(true)));
+            }
+            Fake::part(&mut mm, ("State", "State"), class, properties);
+        }
+        Arc::new(mm)
+    };
+    let nested = ("MetaModelPart", "MetaModelPart", "fileName");
+    let object = ("Destructible", "Entity", "CMD_SetModel");
+    let one = [
+        (nested.0, nested.1, nested.2, 2, 10.0),
+        (object.0, object.1, object.2, 4, 100.0),
+    ];
+    fake.0.insert(1, nest(1, &one));
+    fake.0
+        .insert(2, nest(2, &[(nested.0, nested.1, nested.2, 3, 5.0)]));
+    fake.0.insert(3, nest(3, &[]));
+    fake.0.insert(4, nest(4, &[]));
+    let desc = model::expand(1, &mut fake);
+    let mut at: Vec<_> = (desc.collisions.iter())
+        .map(|c| (c.resource, c.matrix[3][0]))
+        .collect();
+    at.sort_by_key(|c| c.0);
+    let expected = [
+        (0x101, 0.0),
+        (0x102, 10.0),
+        (0x103, 15.0),
+        (0x104, 100.0),
+        (0x201, 0.0),
+        (0x202, 0.0),
+        (0x203, 0.0),
+        (0x204, 100.0),
+    ];
+    assert_eq!(at, expected);
+}
+
+#[test]
 fn nested_models_resolve_by_guid_not_by_path_hash() {
     // As in the game: the path hash names the unsplit original (20), the
     // GUID the split metamodel of the same level of detail (21).

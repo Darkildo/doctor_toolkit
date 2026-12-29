@@ -3,10 +3,10 @@ type: system
 status: partial
 confidence: data
 editions: ["1.0.789.0"]
-stages: [72, 17, 24, 45, 65]
-sources: ["docs/formats/characters.md §1–§5, §7, §8", "docs/analysis/game-bench.md §20.2", "docs/analysis/queens.md §4", "docs/analysis/new-characters.md §8", "docs/analysis/game-bench.md §86"]
+stages: [72, 17, 24, 45, 65, 96]
+sources: ["docs/formats/characters.md §1–§5, §7, §8", "docs/analysis/game-bench.md §20.2", "docs/analysis/queens.md §4", "docs/analysis/new-characters.md §8", "docs/analysis/game-bench.md §86, §105"]
 tags: [characters, partsdb, mobface, materials, npc]
-updated: 2026-12-25
+updated: 2026-12-29
 ---
 # Персонажи
 
@@ -16,12 +16,12 @@ updated: 2026-12-25
 
 - База (`partsdb`) описывает группу персонажей; набор — один тип персонажа (`wrk_0001`, `_all` у игрока). Основной поток — `gf2/globalfolder/characters/allcharacters`; все 1 194 набора персонажей собираются.
 - Сборка: в каждом слоте набора берётся один вариант (игра — случайно) — список частей; часть хранит id ресурсов `mesh` (слот 0 — `_lod1`, слот 1 — `_lod2`).
-- Теги: часть с тегом скрывается, если тег «поставлен» (`untuckedShirtCulled` — ремень скрыт, `hatCulled` — волосы скрыты); в игре это делают меню `mobface`.
+- Теги: часть с тегом скрывается, если тег «поставлен» (`untuckedShirtCulled` — ремень скрыт, `hatCulled` — волосы скрыты); в игре это делают меню `mobface`, и только у игрока и его команды: у NPC теги не работают ([разбор](../questions/npc-hide-tags.md)).
 - Внешность: выбор пресета набора даёт список замен материалов «материал меша → материал вместо него» и, возможно, блендер; для отдельных частей набор задаёт кандидатов материала (`stripe_dress` → 10 расцветок).
 - Морфы: блендер — веса морф-целей `fat`, `skinny`, `muscular`, `scrawny` и 32 лицевых (`headnawd`, `eyesize`, …); хэш морф-цели — SDBM имени.
 - Материалы одежды по умолчанию отладочные (`g_TintColor0..2` = красный, зелёный, синий): основная текстура — маска оттенков (`gf_char_tint_mask_*`, 2 488 материалов в `allcharacters`); настоящие цвета приходят заменами пресетов. Игра возводит цвета в степень 2.2 при загрузке материала (`0x009DA3B0`).
 - Кожа и глаза — `g_SkinTintColor`, `g_EyeTintColor`; у NPC цвета «зашиты» в материалы — новых цветов без новых материалов не получить.
-- `mobface` — один ресурс в `globals_global` (`FboM`, версия 9): 13 палитр (`mobfaceshirts`, `tintskin`, `tinthair`, `tinteyes`, …), 16 ползунков лица, 11 разделов меню.
+- `mobface` — один ресурс в `globals_global` (`FboM`, версия 9): 13 палитр (`mobfaceshirts`, `tintskin`, `tinthair`, `tinteyes`, …), 16 ползунков лица, 11 разделов меню с деревом пунктов девяти видов; внешность игрока и семи членов команды хранит блок сохранения `mobface` ([разбор](../questions/mobface-menu-items.md), [адреса](../exe/character-build.md)).
 - В SimGroup: `PartedAnimated` атрибут 2 — набор (`lwd_0165_business`, `crosato_0001_main`), 0 и 1 — пресет и элемент; `Animated` 2 — id рига; шаблон NPC — `SimNpc` (атрибут 1 → `CommonNPC`) в `globals_global`.
 - Проверено в игре: новая одежда и цвета на NPC; шляпа `a_hat_fedora` и новая часть `doctor_jacket` на игроке при старте `-stream`.
 - С человеком не заговорить, пока в 7,07 м от игрока стоит закрытая бронированная машина (`FuncSpawn` «monopoly_armor_car_spawn», 19 мест): её действие младше разговора и не имеет подсказки (`0x007E1DD0`, `0x007E0710`); `npc check` называет такое место ([разбор](../../analysis/new-characters.md) §8).
@@ -30,8 +30,6 @@ updated: 2026-12-25
 ## Что неизвестно
 
 - Функция id мешей (SDBM строки с неизвестным префиксом).
-- Пункты меню `mobface` и связь «пункт → теги и параметры».
-- Кто ставит теги скрытия у NPC (вероятно, части с определёнными именами).
 - ~~Почему в проверке не появился капо `crosato_0051`~~ — он уже стоял [у себя дома](../questions/capo-crosato-0051-missing.md).
 
 ## Подробнее

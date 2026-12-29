@@ -6,7 +6,7 @@ editions: ["1.0.789.0"]
 stages: [72, 73]
 sources: ["data/gf2/sim_classes.txt", "data/gf2/simgroup_schema.txt", "data/gf2/logic_schema.toml", "data/gf2/attr_types.toml"]
 tags: [simgroup, class]
-updated: 2026-11-16
+updated: 2026-12-29
 ---
 # Класс `Sentient`
 
@@ -28,14 +28,14 @@ updated: 2026-11-16
 | 3 | int | — | — | — | — | 101 |
 | 4 | guid | ссылка на ресурс | — | [`Res<hkx>`](../resources/hkx.md) | роль: data, смысл: data | 101 |
 | 5 | guid | ссылка на ресурс | — | [`Res<pad>`](../resources/pad.md) | роль: data, смысл: data | 101 |
-| 6 | float | — | — | — | — | 101 |
-| 7 | float | — | — | — | — | 101 |
-| 8 | float | — | — | — | — | 101 |
-| 9 | float | — | — | — | — | 101 |
-| 10 | float | — | — | — | — | 101 |
-| 11 | float | — | — | — | — | 101 |
-| 12 | float | — | — | — | — | 101 |
-| 13 | float | — | — | — | — | 101 |
+| 6 | float | параметр | `stand_height` | — | имя: exe | 101 |
+| 7 | float | параметр | `stand_radius` | — | имя: exe | 101 |
+| 8 | float | параметр | `lying_height` | — | имя: exe | 101 |
+| 9 | float | параметр | `lying_radius` | — | имя: exe | 101 |
+| 10 | float | параметр | `posture_1_height` | — | имя: exe | 101 |
+| 11 | float | параметр | `posture_1_radius` | — | имя: exe | 101 |
+| 12 | float | параметр | `low_height` | — | имя: exe | 101 |
+| 13 | float | параметр | `low_radius` | — | имя: exe | 101 |
 | 14 | float | — | — | — | — | 101 |
 | 15 | float | — | — | — | — | 101 |
 | 16 | float | — | — | — | — | 101 |

@@ -149,7 +149,7 @@ pub const CHUNKS: &[ChunkInfo] = &[
     chunk(
         0x87E0_3A5D,
         "mobface",
-        "the player's face and body (MobFace, 0x009BE6A0); the id is sdbm(\"mobface\")",
+        "looks of the player and seven crew members (MobFace, 0x009BE6A0); the id is sdbm(\"mobface\")",
     ),
     chunk(
         0xC14C_90E8,

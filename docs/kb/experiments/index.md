@@ -14,7 +14,7 @@ updated: 2026-12-29
 
 Опыты в запущенной игре на стенде: что проверяли и что получилось.
 
-Заметок: 86 (`known` — 58, `partial` — 28).
+Заметок: 88 (`known` — 60, `partial` — 28).
 
 | Заметка | Статус | Уверенность | Этапы |
 |---|---|---|---|
@@ -24,6 +24,7 @@ updated: 2026-12-29
 | [Найденные проблемы стенда и их решения](bench-problems.md) | known | bench | 72, 14, 15, 24, 33, 34, 63 |
 | [Устройство стенда проверки в игре](bench-setup.md) | known | bench | 72, 14, 15, 24, 32, 33 |
 | [Одежда и цвета персонажей: правки баз partsdb в игре](character-clothes-and-colours.md) | known | bench | 72, 17, 24, 45 |
+| [Внешность из сохранения, капсула игрока и фильтр столкновений](characters-and-collision-on-bench.md) | known | bench | 96 |
 | [Дочерний поток не открывается вместе с родителем](child-stream-not-opened.md) | known | bench | 72, 5, 14, 24, 45, 84 |
 | [Опыт: состояние объектов логических классов в запущенной игре](class-state-in-game.md) | known | bench | 79 |
 | [Клоны, новая модель из glTF и поток через StreamSet видны в игре](clones-gltf-model-streamset.md) | known | bench | 72, 5, 10, 24 |
@@ -102,6 +103,7 @@ updated: 2026-12-29
 | [Оружие в руке: выдача, параметры Gun и новая модель](weapon-in-hand.md) | known | bench | 72, 10, 45, 63 |
 | [Мир и состояние игры вживую (этап 48)](world-and-game-state.md) | known | bench | 72, 48 |
 | [Новый поток в мировой сетке, дочерний поток и `ZoneStreamEnable`](world-grid-new-zone.md) | known | bench | 84 |
+| [Зоны, коробки, прохожие, вода и обломки на стенде](world-zones-water-traffic.md) | known | bench | 89 |
 | [Стоимость загрузки зон: телепорты на 800 м](zone-loading-cost.md) | partial | bench | 72, 58 |
 | [ZoneStreamEnable не грузит новый поток, EnableDisableStreams — грузит](zone-stream-enable-new-stream.md) | known | bench | 72, 60, 84 |
 

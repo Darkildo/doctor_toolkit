@@ -5,9 +5,11 @@
 //! What the game needs of each part, and where that is known from:
 //!
 //! - Ground: a `ZoneRenderLOD` with a metamodel of one `High` state, a
-//!   `ModelPart` and a `CollisionHavok4Part` with `collisionLayer` = 1 and
-//!   `ClientSpace`: without it no traffic appears (game-bench.md §72). The
-//!   metamodels of the ground of the cities are the templates ([`CITIES`]).
+//!   `ModelPart` and a `CollisionHavok4Part` with `collisionLayer` = 1:
+//!   without it no traffic appears (game-bench.md §72). `ClientSpace` only
+//!   says whose matrix places the shape (docs/formats/havok.md §1.3); the
+//!   ground of the game has it. The metamodels of the ground of the cities are
+//!   the templates ([`CITIES`]).
 //! - The collision has the EA material of the streets, surface 18
 //!   (docs/analysis/queens.md §2): cars sink into other ones.
 //! - Materials of the city lie in the streams of its zones, not in a stream

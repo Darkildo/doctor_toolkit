@@ -6,7 +6,7 @@ editions: ["1.0.789.0"]
 stages: [89]
 sources: ["план исследований: решение владельца от 2026-11-16", "docs/analysis/game-bench.md §72"]
 tags: [research, vehicles, traffic]
-updated: 2026-12-24
+updated: 2026-12-29
 ---
 # Этап 89: Транспорт и трафик
 
@@ -24,7 +24,8 @@ updated: 2026-12-24
 - Граф дорог для новой суши: `graph-roads`, MCP `graph_roads`, кнопка в редакторе; [машины едут по нему в игре](../experiments/new-land-traffic.md).
 - Полностью новая машина со своей моделью: `car create`, мастер «New car»; [ездит в игре](../experiments/new-car-own-model.md).
 - Места для припаркованных машин: `graph-roads`, список `parking`; [проверено в Нью-Йорке](../questions/vehicle-graph-for-new-land.md).
-- Не сделано: полиция и погоня на новых дорогах, `ZoneWorld` и `ZoneRenderLOD.1`.
+- Мир (2026-12-29): загрузка зон, коробки потоков, прохожие, вода, обломки — [разбор](../../analysis/world.md), [опыт](../experiments/world-zones-water-traffic.md).
+- Не сделано: полиция и погоня на новых дорогах.
 
 ## Вопросы этапа
 

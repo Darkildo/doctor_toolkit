@@ -4818,6 +4818,21 @@ min = 0.0
 max = 10.0
 
 [[tunable]]
+id = "world.draw_distance"
+category = "world"
+label = "World: draw distance"
+description = "How far the world is drawn, m (1024): houses and land beyond it vanish. Tried in the game: at 150 the houses beyond 150 m were gone. It does not change how far zones are loaded."
+source = "simgroup"
+resource = "gf2/globals_global:simgroup:00000000"
+class = "ZoneWorld"
+attribute = 3
+objects = ["dda7c7301f6d40d44b4552534c414b45"]  # ZoneWorld
+object_names = ["ZoneWorld"]
+kind = "float"
+min = 50.0
+max = 10000.0
+
+[[tunable]]
 id = "world.rivals.turn_max"
 category = "world"
 label = "Rival families: longest wait between moves"

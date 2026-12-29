@@ -3,10 +3,10 @@ type: engine
 status: known
 confidence: bench
 editions: ["1.0.789.0"]
-stages: [72, 5, 24, 45, 48, 58, 60, 63, 84]
+stages: [72, 5, 24, 45, 48, 58, 60, 63, 84, 89]
 sources: ["docs/formats/wgi.md", "docs/analysis/new-resources.md §3.5", "docs/analysis/new-resources.md §3.6", "docs/analysis/game-bench.md §33", "docs/analysis/queens.md §1", "docs/analysis/queens.md §3", "docs/analysis/performance.md §4", "docs/analysis/performance.md §6", "docs/levels.md §1", "docs/levels.md §11.1", "docs/analysis/live-link.md §13.3", "docs/formats/metamodel.md §1", "docs/formats/simgroup.md §5", "docs/analysis/live-link.md §5", "docs/analysis/live-link.md §12.2"]
 tags: [zones, wgi, world-grid, lod, streaming]
-updated: 2026-11-16
+updated: 2026-12-29
 ---
 # Зоны мира и их подгрузка
 
@@ -27,17 +27,19 @@ updated: 2026-11-16
 - Цена: телепорт на 800 м в Гаване — число потоков 63 → 38 → 70 за ~3 с, 24–26 МБ, около 200 чтений; чтение идёт на отдельном потоке; самый длинный кадр 26–60 мс, с холодного диска 118 мс. Ходьба и езда грузят зоны по одной.
 - Одна зона вручную ([модуль связи](live-module.md)): `filler_056_01` (зона `yuri/high`) — выгрузка за 1 кадр, загрузка за 3–33 кадра.
 - Земля улиц — в коллизии зон `medium` (см. [физика](physics.md)): раздел средней детализации грузит их до 450 м от игрока, пока хватает его 20 МБ.
-- Границы мира: объёмы `TriggerHurt` с `boundary_fade_out` под водой (11 в `gf2/queens/local`) — игрок в воде гаснет и возвращается.
+- Границы мира: объёмы `TriggerHurt` с `boundary_fade_out` под водой есть в файлах, но без `Base.0` игра их не создаёт ([вода](../questions/ground-zones-and-water-collision.md)).
+- Коробка ячейки — проверка видимости: меньше 16 видимых точек, и поток скрыт целиком. Она должна охватывать геометрию ([вопрос](../questions/wgi-cell-flags-and-stream-box.md)).
+- Дальность отрисовки — `ZoneWorld.3` (1024 м), параметр `world.draw_distance`.
+- Пришедшую зону главный поток разбирает порциями, 6 мс на кадр ([прибытие зоны](../exe/zone-arrival.md)).
 
 ## Что неизвестно
 
-- [Флаги ячеек `0x02` и `0x04`, связанная ячейка, коробка потока](../questions/wgi-cell-flags-and-stream-box.md).
-- Смысл атрибутов [`ZoneWorld`, `ZoneRenderLOD.1`](../questions/zoneworld-and-traffic-attributes.md): радиусы загрузки зон задаёт не `ZoneWorld`.
-- [Что делает главный поток в кадр прибытия зоны](../questions/main-thread-zone-arrival.md).
+- Вклад каждой работы главного потока в рывок [не измерен](../questions/main-thread-zone-arrival.md).
 - В игре не проверены ячейки в сетках средней и низкой детализации и новая ячейка в Майами (Гавана и Нью-Йорк проверены).
 
 ## Подробнее
 
+- [Мир: зоны, трафик, вода](../../analysis/world.md)
 - [Формат `wgi`](../../formats/wgi.md)
 - [Новые ресурсы и потоки](../../analysis/new-resources.md) §3.5, §3.6
 - [Стенд проверки в игре](../../analysis/game-bench.md) §33

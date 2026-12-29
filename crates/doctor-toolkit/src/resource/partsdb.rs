@@ -1021,12 +1021,19 @@ pub struct Selection {
     pub items: HashMap<usize, usize>,
     /// Candidate per `(part, material hash)`.
     pub materials: HashMap<(usize, u32), usize>,
-    /// Culling tags in effect, in addition to the ones derived from the parts.
+    /// Culling tags in effect; for the player's database in addition to the
+    /// ones derived from the parts ([`tags_set_by`]).
     pub tags: Vec<String>,
 }
 
-/// The culling tags a part sets when it is worn, by slot and name (the game
-/// sets them from the menus of `mobface`; this is an approximation).
+/// The database `mobface` dresses the player from: the only one whose
+/// culling tags the game looks at (`0x009C2860`). Characters of every other
+/// database wear all the parts of their variants (`0x0099B320`).
+pub const PLAYER_DB: &str = "player";
+
+/// The culling tags a part of [`PLAYER_DB`] sets when it is worn, by slot and
+/// name (the game sets them from the items of `mobface`,
+/// [`super::mobface::ItemKind::Tag`]; this is an approximation).
 pub fn tags_set_by(slot: &str, part: &str) -> Vec<&'static str> {
     let part = part.to_ascii_lowercase();
     let mut tags = Vec::new();
@@ -1052,6 +1059,7 @@ impl PartsDb {
         let mut out = Assembly::default();
         let mut parts = Vec::new();
         let mut tags: Vec<String> = selection.tags.clone();
+        let dressed_by_menus = self.name.eq_ignore_ascii_case(PLAYER_DB);
         for choice in &set.choices {
             let Some(&first) = choice.variants.first() else {
                 continue;
@@ -1068,7 +1076,7 @@ impl PartsDb {
                 if !parts.contains(&p) {
                     parts.push(p);
                     let slot = self.parts[p].slot.map_or("", |s| self.slots[s].as_str());
-                    if !self.parts[p].mesh_ids().any(|_| true) {
+                    if !dressed_by_menus || !self.parts[p].mesh_ids().any(|_| true) {
                         continue;
                     }
                     tags.extend(
@@ -1285,12 +1293,19 @@ pub(crate) mod tests {
         assert_eq!(a.morphs, vec![("fat".to_owned(), 0.75)]);
         assert_eq!(PartsDb::resolve_material(&a, 0, 9), 10);
         assert_eq!(PartsDb::resolve_material(&a, 1, 1), 2);
-        // A hat hides the hair.
+        // A hat hides the hair of the player and of nobody else.
         let mut sel = Selection::default();
         sel.variants.insert(1, 1);
+        let name = std::mem::replace(&mut db.name, PLAYER_DB.into());
         let a = db.assemble(0, &sel).unwrap();
         assert_eq!(a.parts, vec![0, 2]);
         assert_eq!(a.culled, vec![1]);
+        db.name = name;
+        let a = db.assemble(0, &sel).unwrap();
+        assert_eq!(a.parts, vec![0, 1, 2]);
+        // Unless told to.
+        sel.tags.push("hatCulled".into());
+        assert_eq!(db.assemble(0, &sel).unwrap().culled, vec![1]);
 
         let p = db
             .add_part(Part {

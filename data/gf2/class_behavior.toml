@@ -2344,7 +2344,8 @@ summary = "TriggerBase, который при срабатывании (iMsgTrig
 update = "нет своего: касания и интервал повтора — из TriggerBase (атрибут 10 задаёт частоту урона)"
 fires = "По iMsgTrigger с непустой сущностью в данных; iMsgReverseTrigger урона не наносит."
 open = [
-  "Смысл полей +0x30 и +0x38 данных iMsgDamage (атрибуты 1 и 2) у получателя не прочитан.",
+  "Поле +0x38 данных iMsgDamage (атрибут 2) у получателя не прочитано; виды урона, кроме 11, не разобраны.",
+  "Границы городов (boundary_fade_out) — такие же объекты, но без Base.0: игра их не создаёт, проверено в Нью-Йорке.",
   "Слот +0x78 интерфейса Entity (условие отправки урона) не прочитан.",
 ]
 
@@ -2368,12 +2369,12 @@ conf = "exe"
 [[class.TriggerHurt.attr]]
 packet = "TriggerHurt"
 i = 1
-name = "damage_param_30"
-kind = "int"
+name = "damage_type"
+kind = "enum"
 field = "+0x234"
-does = "Кладётся как есть в поле +0x30 данных iMsgDamage; по умолчанию 0. В данных 11, 4, 6, 5, 3 — похоже на перечисление вида урона; смысл не прочитан, имя — по месту записи."
+does = "Вид урона, поле +0x30 данных iMsgDamage; по умолчанию 0. 11 — убить сразу, сколько бы ни было здоровья и хотя игрок неуязвим (0x009AF340 берёт урон равным всему здоровью); машине такой урон оставляет 1 единицу, она горит и взрывается (0x00858960). Проверено в игре: 11 убивает игрока, 10 единиц вида 4 — нет. В данных 11, 4, 6, 5, 3."
 addr = "0x00904940"
-conf = "guess"
+conf = "exe"
 
 [[class.TriggerHurt.attr]]
 packet = "TriggerHurt"
@@ -5501,10 +5502,9 @@ ctor = "0x008BA220"
 reader = "0x008BB320"
 handler = "0x008BADD0"
 summary = "Разрушаемый предмет мира: по iMsgPostSpawnInitialize берёт компонент здоровья и встаёт на учёт как цель; при привязке к зданию (venue) ломается вместе с ним и получает урон при отключении электричества."
-update = "не найдено: подписок на тики в конструкторе, читателе 0x008B9590 и обработчике нет; iMsgBroadcastDestructibleDanger сам себя перезаводит через очередь раз в 1 с"
+update = "Такт 0x008BA680 сравнивает место с исходным (+0x198 — X, +0x19C — Z, запомнены в 0x008B8E20): сдвинут по земле больше чем на 0,71 м или наклонён больше чем на 30° — шлёт самому себе iMsgDamage (0x008B9050) на всё здоровье, предмет ломается; iMsgBroadcastDestructibleDanger сам себя перезаводит через очередь раз в 1 с"
 fires = "Сообщений из атрибутов не шлёт. iMsgHandleStimulus (0x008B9170) и iMsgDamage самому себе (0x008B9050) — см. реакции."
 open = [
-  "Урон и смерть идут через базовый обработчик Entity 0x0046EFC0 (iMsgDamage) и виртуальные методы (+0x154, компонент здоровья +0x210); они не прочитаны.",
   "Использование полей атрибутов 2, 6, 8, 9, 10-20 не читалось: записано только, куда читатель их кладёт.",
   "Внутренние биты флагов +0x18C, в которые читатель раскладывает биты атрибута 7 (10, 14, 18, 19, 20, 23, 24, 17, 25), прочитаны только для 19 и 24.",
   "Методы таблицы 0x008B8680, 0x008B9A40, 0x008B9A50, 0x008B8570, 0x008BBA90, 0x008B88C0, 0x008B8650, 0x008B8270 не читались.",
@@ -5873,6 +5873,176 @@ conf = "exe"
 
 [[class.StreamSet.attr]]
 packet = "StreamSet"
+i = 3
+name = "stream_1"
+kind = "guid"
+field = "+0x94"
+does = "То же, что атрибут 2: поток 1."
+addr = "0x0047F960"
+conf = "exe"
+
+[[class.StreamSet.attr]]
+packet = "StreamSet"
+i = 4
+name = "stream_2"
+kind = "guid"
+field = "+0x94"
+does = "То же, что атрибут 2: поток 2."
+addr = "0x0047F960"
+conf = "exe"
+
+[[class.StreamSet.attr]]
+packet = "StreamSet"
+i = 5
+name = "stream_3"
+kind = "guid"
+field = "+0x94"
+does = "То же, что атрибут 2: поток 3."
+addr = "0x0047F960"
+conf = "exe"
+
+[[class.StreamSet.attr]]
+packet = "StreamSet"
+i = 6
+name = "stream_4"
+kind = "guid"
+field = "+0x94"
+does = "То же, что атрибут 2: поток 4."
+addr = "0x0047F960"
+conf = "exe"
+
+[[class.StreamSet.attr]]
+packet = "StreamSet"
+i = 7
+name = "stream_5"
+kind = "guid"
+field = "+0x94"
+does = "То же, что атрибут 2: поток 5."
+addr = "0x0047F960"
+conf = "exe"
+
+[[class.StreamSet.attr]]
+packet = "StreamSet"
+i = 8
+name = "stream_6"
+kind = "guid"
+field = "+0x94"
+does = "То же, что атрибут 2: поток 6."
+addr = "0x0047F960"
+conf = "exe"
+
+[[class.StreamSet.attr]]
+packet = "StreamSet"
+i = 9
+name = "stream_7"
+kind = "guid"
+field = "+0x94"
+does = "То же, что атрибут 2: поток 7."
+addr = "0x0047F960"
+conf = "exe"
+
+[[class.StreamSet.attr]]
+packet = "StreamSet"
+i = 10
+name = "stream_8"
+kind = "guid"
+field = "+0x94"
+does = "То же, что атрибут 2: поток 8."
+addr = "0x0047F960"
+conf = "exe"
+
+[[class.StreamSet.attr]]
+packet = "StreamSet"
+i = 11
+name = "stream_9"
+kind = "guid"
+field = "+0x94"
+does = "То же, что атрибут 2: поток 9."
+addr = "0x0047F960"
+conf = "exe"
+
+[[class.StreamSet.attr]]
+packet = "StreamSet"
+i = 12
+name = "stream_10"
+kind = "guid"
+field = "+0x94"
+does = "То же, что атрибут 2: поток 10."
+addr = "0x0047F960"
+conf = "exe"
+
+[[class.StreamSet.attr]]
+packet = "StreamSet"
+i = 13
+name = "stream_11"
+kind = "guid"
+field = "+0x94"
+does = "То же, что атрибут 2: поток 11."
+addr = "0x0047F960"
+conf = "exe"
+
+[[class.StreamSet.attr]]
+packet = "StreamSet"
+i = 14
+name = "stream_12"
+kind = "guid"
+field = "+0x94"
+does = "То же, что атрибут 2: поток 12."
+addr = "0x0047F960"
+conf = "exe"
+
+[[class.StreamSet.attr]]
+packet = "StreamSet"
+i = 15
+name = "stream_13"
+kind = "guid"
+field = "+0x94"
+does = "То же, что атрибут 2: поток 13."
+addr = "0x0047F960"
+conf = "exe"
+
+[[class.StreamSet.attr]]
+packet = "StreamSet"
+i = 16
+name = "stream_14"
+kind = "guid"
+field = "+0x94"
+does = "То же, что атрибут 2: поток 14."
+addr = "0x0047F960"
+conf = "exe"
+
+[[class.StreamSet.attr]]
+packet = "StreamSet"
+i = 17
+name = "stream_15"
+kind = "guid"
+field = "+0x94"
+does = "То же, что атрибут 2: поток 15."
+addr = "0x0047F960"
+conf = "exe"
+
+[[class.StreamSet.attr]]
+packet = "StreamSet"
+i = 18
+name = "stream_16"
+kind = "guid"
+field = "+0x94"
+does = "То же, что атрибут 2: поток 16."
+addr = "0x0047F960"
+conf = "exe"
+
+[[class.StreamSet.attr]]
+packet = "StreamSet"
+i = 19
+name = "stream_17"
+kind = "guid"
+field = "+0x94"
+does = "То же, что атрибут 2: поток 17."
+addr = "0x0047F960"
+conf = "exe"
+
+[[class.StreamSet.attr]]
+packet = "StreamSet"
 i = 20
 name = "nested_set_0"
 kind = "guid"
@@ -5956,6 +6126,36 @@ name = "enable_stream_0"
 kind = "hash"
 field = "+0x60"
 does = "Атрибуты 2-5 — до четырёх хэшей записей TOC (или хэшей групп SimGroup), которые нужно включить. Значения 0 и 0xFE16702F пропускаются; счётчик — байт +0x66; хэши лежат в начале массива +0x60."
+addr = "0x00812980"
+conf = "exe"
+
+[[class.EnableDisableStreams.attr]]
+packet = "EnableDisableStreams"
+i = 3
+name = "enable_stream_1"
+kind = "hash"
+field = "+0x60"
+does = "То же, что атрибут 2: поток 1."
+addr = "0x00812980"
+conf = "exe"
+
+[[class.EnableDisableStreams.attr]]
+packet = "EnableDisableStreams"
+i = 4
+name = "enable_stream_2"
+kind = "hash"
+field = "+0x60"
+does = "То же, что атрибут 2: поток 2."
+addr = "0x00812980"
+conf = "exe"
+
+[[class.EnableDisableStreams.attr]]
+packet = "EnableDisableStreams"
+i = 5
+name = "enable_stream_3"
+kind = "hash"
+field = "+0x60"
+does = "То же, что атрибут 2: поток 3."
 addr = "0x00812980"
 conf = "exe"
 
@@ -7281,6 +7481,1656 @@ does = "Косинус-порог наклона опоры под колесо�
 addr = "0x0054601F"
 conf = "exe"
 
+[class.ZoneWorld]
+status = "partial"
+ctor = "0x004783F0"
+reader = "0x004787B0"
+handler = "0x00478720"
+summary = "Один объект на игру (*0x012233AC): список отрисовки зон и плоскости отсечения камеры. Радиусов загрузки зон здесь нет — их задаёт мировая сетка. Второй объект лежит в gf2/frontend и действует в главном меню."
+update = "На iMsgRunningTick обходит записи зон и двигает плавное появление LOD (слот +0x158, 0x004BA420); на iMsgPreRender ставит плоскости отсечения камеры (0x00422E80)."
+fires = "Не срабатывает."
+open = [
+  "Атрибуты 47–52 читатель пропускает.",
+  "Наборы тумана 4–46 хранятся, их чтение не найдено; смысл полей — по числам.",
+  "Чтение цвета (атрибут 1) не найдено.",
+]
+
+[[class.ZoneWorld.attr]]
+packet = "ZoneWorld"
+i = 0
+name = "max_zone_drawables"
+kind = "int"
+field = "+0x58"
+does = "Сколько записей ZoneRender держит список отрисовки (по умолчанию 50): на это число выделяется массив указателей."
+addr = "0x004787B0"
+conf = "exe"
+
+[[class.ZoneWorld.attr]]
+packet = "ZoneWorld"
+i = 1
+name = "clear_colour"
+kind = "int"
+field = "+0x64"
+does = "Цвет, четыре байта; в данных ff800000. По месту хранения — цвет фона; чтение не найдено."
+addr = "0x004787B0"
+conf = "guess"
+
+[[class.ZoneWorld.attr]]
+packet = "ZoneWorld"
+i = 2
+name = "near_clip"
+kind = "float"
+field = "+0x6C"
+does = "Ближняя плоскость отсечения камеры, м (0,1): первое число 0x00422E80 на iMsgPreRender."
+addr = "0x00422E80"
+conf = "exe"
+
+[[class.ZoneWorld.attr]]
+packet = "ZoneWorld"
+i = 3
+name = "far_clip"
+kind = "float"
+field = "+0x68"
+does = "Дальняя плоскость отсечения камеры, м (1024): всё, что дальше, не рисуется. Проверено в игре: при 150 пропали дома дальше 150 м. «Взгляд дона» ставит свои плоскости (0x00478670, 0x00478680)."
+addr = "0x00422E80"
+conf = "exe"
+
+[[class.ZoneWorld.attr]]
+packet = "ZoneWorld"
+i = 4
+name = "fog0_type"
+kind = "enum"
+field = "+0x70"
+does = "Вид тумана набора 0, 0…3. Хранится, но чтение не найдено: туман города задаёт SetFogMessage."
+addr = "0x004787B0"
+conf = "guess"
+
+[[class.ZoneWorld.attr]]
+packet = "ZoneWorld"
+i = 5
+name = "fog0_near_0"
+kind = "float"
+field = "+0x74"
+does = "Туман, набор 0, слой 0: начало, м (имя — по числам и месту в таблице). Хранится, но чтение не найдено: туман города задаёт SetFogMessage."
+addr = "0x004787B0"
+conf = "guess"
+
+[[class.ZoneWorld.attr]]
+packet = "ZoneWorld"
+i = 6
+name = "fog0_far_0"
+kind = "float"
+field = "+0x84"
+does = "Туман, набор 0, слой 0: конец, м (имя — по числам и месту в таблице). Хранится, но чтение не найдено: туман города задаёт SetFogMessage."
+addr = "0x004787B0"
+conf = "guess"
+
+[[class.ZoneWorld.attr]]
+packet = "ZoneWorld"
+i = 7
+name = "fog0_density_0"
+kind = "float"
+field = "+0x94"
+does = "Туман, набор 0, слой 0: плотность (имя — по числам и месту в таблице). Хранится, но чтение не найдено: туман города задаёт SetFogMessage."
+addr = "0x004787B0"
+conf = "guess"
+
+[[class.ZoneWorld.attr]]
+packet = "ZoneWorld"
+i = 8
+name = "fog0_colour_0"
+kind = "int"
+field = "+0xA4"
+does = "Туман, набор 0, слой 0: цвет (имя — по числам и месту в таблице). Хранится, но чтение не найдено: туман города задаёт SetFogMessage."
+addr = "0x004787B0"
+conf = "guess"
+
+[[class.ZoneWorld.attr]]
+packet = "ZoneWorld"
+i = 9
+name = "fog0_near_1"
+kind = "float"
+field = "+0x78"
+does = "Туман, набор 0, слой 1: начало, м (имя — по числам и месту в таблице). Хранится, но чтение не найдено: туман города задаёт SetFogMessage."
+addr = "0x004787B0"
+conf = "guess"
+
+[[class.ZoneWorld.attr]]
+packet = "ZoneWorld"
+i = 10
+name = "fog0_far_1"
+kind = "float"
+field = "+0x88"
+does = "Туман, набор 0, слой 1: конец, м (имя — по числам и месту в таблице). Хранится, но чтение не найдено: туман города задаёт SetFogMessage."
+addr = "0x004787B0"
+conf = "guess"
+
+[[class.ZoneWorld.attr]]
+packet = "ZoneWorld"
+i = 11
+name = "fog0_density_1"
+kind = "float"
+field = "+0x98"
+does = "Туман, набор 0, слой 1: плотность (имя — по числам и месту в таблице). Хранится, но чтение не найдено: туман города задаёт SetFogMessage."
+addr = "0x004787B0"
+conf = "guess"
+
+[[class.ZoneWorld.attr]]
+packet = "ZoneWorld"
+i = 12
+name = "fog0_colour_1"
+kind = "int"
+field = "+0xA8"
+does = "Туман, набор 0, слой 1: цвет (имя — по числам и месту в таблице). Хранится, но чтение не найдено: туман города задаёт SetFogMessage."
+addr = "0x004787B0"
+conf = "guess"
+
+[[class.ZoneWorld.attr]]
+packet = "ZoneWorld"
+i = 13
+name = "fog0_near_2"
+kind = "float"
+field = "+0x7C"
+does = "Туман, набор 0, слой 2: начало, м (имя — по числам и месту в таблице). Хранится, но чтение не найдено: туман города задаёт SetFogMessage."
+addr = "0x004787B0"
+conf = "guess"
+
+[[class.ZoneWorld.attr]]
+packet = "ZoneWorld"
+i = 14
+name = "fog0_far_2"
+kind = "float"
+field = "+0x8C"
+does = "Туман, набор 0, слой 2: конец, м (имя — по числам и месту в таблице). Хранится, но чтение не найдено: туман города задаёт SetFogMessage."
+addr = "0x004787B0"
+conf = "guess"
+
+[[class.ZoneWorld.attr]]
+packet = "ZoneWorld"
+i = 15
+name = "fog0_density_2"
+kind = "float"
+field = "+0x9C"
+does = "Туман, набор 0, слой 2: плотность (имя — по числам и месту в таблице). Хранится, но чтение не найдено: туман города задаёт SetFogMessage."
+addr = "0x004787B0"
+conf = "guess"
+
+[[class.ZoneWorld.attr]]
+packet = "ZoneWorld"
+i = 16
+name = "fog0_colour_2"
+kind = "int"
+field = "+0xAC"
+does = "Туман, набор 0, слой 2: цвет (имя — по числам и месту в таблице). Хранится, но чтение не найдено: туман города задаёт SetFogMessage."
+addr = "0x004787B0"
+conf = "guess"
+
+[[class.ZoneWorld.attr]]
+packet = "ZoneWorld"
+i = 17
+name = "fog0_near_3"
+kind = "float"
+field = "+0x80"
+does = "Туман, набор 0, слой 3: начало, м (имя — по числам и месту в таблице). Хранится, но чтение не найдено: туман города задаёт SetFogMessage."
+addr = "0x004787B0"
+conf = "guess"
+
+[[class.ZoneWorld.attr]]
+packet = "ZoneWorld"
+i = 18
+name = "fog0_far_3"
+kind = "float"
+field = "+0x90"
+does = "Туман, набор 0, слой 3: конец, м (имя — по числам и месту в таблице). Хранится, но чтение не найдено: туман города задаёт SetFogMessage."
+addr = "0x004787B0"
+conf = "guess"
+
+[[class.ZoneWorld.attr]]
+packet = "ZoneWorld"
+i = 19
+name = "fog0_density_3"
+kind = "float"
+field = "+0xA0"
+does = "Туман, набор 0, слой 3: плотность (имя — по числам и месту в таблице). Хранится, но чтение не найдено: туман города задаёт SetFogMessage."
+addr = "0x004787B0"
+conf = "guess"
+
+[[class.ZoneWorld.attr]]
+packet = "ZoneWorld"
+i = 20
+name = "fog0_colour_3"
+kind = "int"
+field = "+0xB0"
+does = "Туман, набор 0, слой 3: цвет (имя — по числам и месту в таблице). Хранится, но чтение не найдено: туман города задаёт SetFogMessage."
+addr = "0x004787B0"
+conf = "guess"
+
+[[class.ZoneWorld.attr]]
+packet = "ZoneWorld"
+i = 21
+name = "fog2_type"
+kind = "enum"
+field = "+0x118"
+does = "Вид тумана набора 2, 0…3. Хранится, но чтение не найдено: туман города задаёт SetFogMessage."
+addr = "0x004787B0"
+conf = "guess"
+
+[[class.ZoneWorld.attr]]
+packet = "ZoneWorld"
+i = 22
+name = "fog2_near_0"
+kind = "float"
+field = "+0x11C"
+does = "Туман, набор 2, слой 0: начало, м (имя — по числам и месту в таблице). Хранится, но чтение не найдено: туман города задаёт SetFogMessage."
+addr = "0x004787B0"
+conf = "guess"
+
+[[class.ZoneWorld.attr]]
+packet = "ZoneWorld"
+i = 23
+name = "fog2_far_0"
+kind = "float"
+field = "+0x12C"
+does = "Туман, набор 2, слой 0: конец, м (имя — по числам и месту в таблице). Хранится, но чтение не найдено: туман города задаёт SetFogMessage."
+addr = "0x004787B0"
+conf = "guess"
+
+[[class.ZoneWorld.attr]]
+packet = "ZoneWorld"
+i = 24
+name = "fog2_near_1"
+kind = "float"
+field = "+0x120"
+does = "Туман, набор 2, слой 1: начало, м (имя — по числам и месту в таблице). Хранится, но чтение не найдено: туман города задаёт SetFogMessage."
+addr = "0x004787B0"
+conf = "guess"
+
+[[class.ZoneWorld.attr]]
+packet = "ZoneWorld"
+i = 25
+name = "fog2_far_1"
+kind = "float"
+field = "+0x130"
+does = "Туман, набор 2, слой 1: конец, м (имя — по числам и месту в таблице). Хранится, но чтение не найдено: туман города задаёт SetFogMessage."
+addr = "0x004787B0"
+conf = "guess"
+
+[[class.ZoneWorld.attr]]
+packet = "ZoneWorld"
+i = 26
+name = "fog2_near_2"
+kind = "float"
+field = "+0x124"
+does = "Туман, набор 2, слой 2: начало, м (имя — по числам и месту в таблице). Хранится, но чтение не найдено: туман города задаёт SetFogMessage."
+addr = "0x004787B0"
+conf = "guess"
+
+[[class.ZoneWorld.attr]]
+packet = "ZoneWorld"
+i = 27
+name = "fog2_far_2"
+kind = "float"
+field = "+0x134"
+does = "Туман, набор 2, слой 2: конец, м (имя — по числам и месту в таблице). Хранится, но чтение не найдено: туман города задаёт SetFogMessage."
+addr = "0x004787B0"
+conf = "guess"
+
+[[class.ZoneWorld.attr]]
+packet = "ZoneWorld"
+i = 28
+name = "fog2_near_3"
+kind = "float"
+field = "+0x128"
+does = "Туман, набор 2, слой 3: начало, м (имя — по числам и месту в таблице). Хранится, но чтение не найдено: туман города задаёт SetFogMessage."
+addr = "0x004787B0"
+conf = "guess"
+
+[[class.ZoneWorld.attr]]
+packet = "ZoneWorld"
+i = 29
+name = "fog2_far_3"
+kind = "float"
+field = "+0x138"
+does = "Туман, набор 2, слой 3: конец, м (имя — по числам и месту в таблице). Хранится, но чтение не найдено: туман города задаёт SetFogMessage."
+addr = "0x004787B0"
+conf = "guess"
+
+[[class.ZoneWorld.attr]]
+packet = "ZoneWorld"
+i = 30
+name = "fog2_colour_0"
+kind = "int"
+field = "+0x14C"
+does = "Туман, набор 2, слой 0: цвет (имя — по числам и месту в таблице). Хранится, но чтение не найдено: туман города задаёт SetFogMessage."
+addr = "0x004787B0"
+conf = "guess"
+
+[[class.ZoneWorld.attr]]
+packet = "ZoneWorld"
+i = 31
+name = "fog2_colour_1"
+kind = "int"
+field = "+0x150"
+does = "Туман, набор 2, слой 1: цвет (имя — по числам и месту в таблице). Хранится, но чтение не найдено: туман города задаёт SetFogMessage."
+addr = "0x004787B0"
+conf = "guess"
+
+[[class.ZoneWorld.attr]]
+packet = "ZoneWorld"
+i = 32
+name = "fog2_colour_2"
+kind = "int"
+field = "+0x154"
+does = "Туман, набор 2, слой 2: цвет (имя — по числам и месту в таблице). Хранится, но чтение не найдено: туман города задаёт SetFogMessage."
+addr = "0x004787B0"
+conf = "guess"
+
+[[class.ZoneWorld.attr]]
+packet = "ZoneWorld"
+i = 33
+name = "fog2_colour_3"
+kind = "int"
+field = "+0x158"
+does = "Туман, набор 2, слой 3: цвет (имя — по числам и месту в таблице). Хранится, но чтение не найдено: туман города задаёт SetFogMessage."
+addr = "0x004787B0"
+conf = "guess"
+
+[[class.ZoneWorld.attr]]
+packet = "ZoneWorld"
+i = 34
+name = "fog1_type"
+kind = "enum"
+field = "+0xC4"
+does = "Вид тумана набора 1, 0…3. Хранится, но чтение не найдено: туман города задаёт SetFogMessage."
+addr = "0x004787B0"
+conf = "guess"
+
+[[class.ZoneWorld.attr]]
+packet = "ZoneWorld"
+i = 35
+name = "fog1_near_0"
+kind = "float"
+field = "+0xC8"
+does = "Туман, набор 1, слой 0: начало, м (имя — по числам и месту в таблице). Хранится, но чтение не найдено: туман города задаёт SetFogMessage."
+addr = "0x004787B0"
+conf = "guess"
+
+[[class.ZoneWorld.attr]]
+packet = "ZoneWorld"
+i = 36
+name = "fog1_far_0"
+kind = "float"
+field = "+0xD8"
+does = "Туман, набор 1, слой 0: конец, м (имя — по числам и месту в таблице). Хранится, но чтение не найдено: туман города задаёт SetFogMessage."
+addr = "0x004787B0"
+conf = "guess"
+
+[[class.ZoneWorld.attr]]
+packet = "ZoneWorld"
+i = 37
+name = "fog1_near_1"
+kind = "float"
+field = "+0xCC"
+does = "Туман, набор 1, слой 1: начало, м (имя — по числам и месту в таблице). Хранится, но чтение не найдено: туман города задаёт SetFogMessage."
+addr = "0x004787B0"
+conf = "guess"
+
+[[class.ZoneWorld.attr]]
+packet = "ZoneWorld"
+i = 38
+name = "fog1_far_1"
+kind = "float"
+field = "+0xDC"
+does = "Туман, набор 1, слой 1: конец, м (имя — по числам и месту в таблице). Хранится, но чтение не найдено: туман города задаёт SetFogMessage."
+addr = "0x004787B0"
+conf = "guess"
+
+[[class.ZoneWorld.attr]]
+packet = "ZoneWorld"
+i = 39
+name = "fog1_near_2"
+kind = "float"
+field = "+0xD0"
+does = "Туман, набор 1, слой 2: начало, м (имя — по числам и месту в таблице). Хранится, но чтение не найдено: туман города задаёт SetFogMessage."
+addr = "0x004787B0"
+conf = "guess"
+
+[[class.ZoneWorld.attr]]
+packet = "ZoneWorld"
+i = 40
+name = "fog1_far_2"
+kind = "float"
+field = "+0xE0"
+does = "Туман, набор 1, слой 2: конец, м (имя — по числам и месту в таблице). Хранится, но чтение не найдено: туман города задаёт SetFogMessage."
+addr = "0x004787B0"
+conf = "guess"
+
+[[class.ZoneWorld.attr]]
+packet = "ZoneWorld"
+i = 41
+name = "fog1_near_3"
+kind = "float"
+field = "+0xD4"
+does = "Туман, набор 1, слой 3: начало, м (имя — по числам и месту в таблице). Хранится, но чтение не найдено: туман города задаёт SetFogMessage."
+addr = "0x004787B0"
+conf = "guess"
+
+[[class.ZoneWorld.attr]]
+packet = "ZoneWorld"
+i = 42
+name = "fog1_far_3"
+kind = "float"
+field = "+0xE4"
+does = "Туман, набор 1, слой 3: конец, м (имя — по числам и месту в таблице). Хранится, но чтение не найдено: туман города задаёт SetFogMessage."
+addr = "0x004787B0"
+conf = "guess"
+
+[[class.ZoneWorld.attr]]
+packet = "ZoneWorld"
+i = 43
+name = "fog1_colour_0"
+kind = "int"
+field = "+0xF8"
+does = "Туман, набор 1, слой 0: цвет (имя — по числам и месту в таблице). Хранится, но чтение не найдено: туман города задаёт SetFogMessage."
+addr = "0x004787B0"
+conf = "guess"
+
+[[class.ZoneWorld.attr]]
+packet = "ZoneWorld"
+i = 44
+name = "fog1_colour_1"
+kind = "int"
+field = "+0xFC"
+does = "Туман, набор 1, слой 1: цвет (имя — по числам и месту в таблице). Хранится, но чтение не найдено: туман города задаёт SetFogMessage."
+addr = "0x004787B0"
+conf = "guess"
+
+[[class.ZoneWorld.attr]]
+packet = "ZoneWorld"
+i = 45
+name = "fog1_colour_2"
+kind = "int"
+field = "+0x100"
+does = "Туман, набор 1, слой 2: цвет (имя — по числам и месту в таблице). Хранится, но чтение не найдено: туман города задаёт SetFogMessage."
+addr = "0x004787B0"
+conf = "guess"
+
+[[class.ZoneWorld.attr]]
+packet = "ZoneWorld"
+i = 46
+name = "fog1_colour_3"
+kind = "int"
+field = "+0x104"
+does = "Туман, набор 1, слой 3: цвет (имя — по числам и месту в таблице). Хранится, но чтение не найдено: туман города задаёт SetFogMessage."
+addr = "0x004787B0"
+conf = "guess"
+
+[class.ZoneRender]
+status = "partial"
+reader = "0x004BA560"
+summary = "Общая часть объектов-оболочек зоны (ZoneRenderLOD): к какому уровню детализации относится модель и как она появляется."
+update = "Плавное появление и смена LOD — слот +0x158 (0x004BA420), зовёт ZoneWorld раз в такт."
+fires = "Не срабатывает."
+open = [
+  "Читатели байтов +0x19E…+0x1A0 (атрибуты 0, 2, 3) не найдены.",
+]
+
+[[class.ZoneRender.attr]]
+packet = "ZoneRender"
+i = 4
+name = "fade_band"
+kind = "float"
+field = "+0x1B0"
+does = "Ширина полосы (м), в которой LOD плавно появляется; сверху ограничена долей радиуса +0x190."
+addr = "0x004BA560"
+conf = "exe"
+
+[[class.ZoneRender.attr]]
+packet = "ZoneRender"
+i = 5
+name = "lod_mask"
+kind = "flags"
+field = "+0x1A8"
+does = "Маска LOD модели; если её нет и нет бита 1 (2) атрибута 6, берётся WorldGraphMetrics.5 раздела."
+addr = "0x004BA560"
+conf = "exe"
+
+[[class.ZoneRender.attr]]
+packet = "ZoneRender"
+i = 6
+name = "flags"
+kind = "flags"
+field = "+0x1AC"
+does = "Флаги отрисовки; бит 1 (2) — маска LOD уже задана. Остальные биты не разобраны."
+addr = "0x004BA560"
+conf = "exe"
+
+[class.ZoneRenderLOD]
+status = "partial"
+reader = "0x008900D0"
+summary = "Оболочка зоны: террейн, дома, внешний вид заведения. Модель берётся по номеру из списка ресурсов группы; объект привязывается к коробке потока и скрывается вместе с ней (0x004294A0)."
+update = "Плавное появление — см. ZoneRender."
+fires = "Не срабатывает."
+open = [
+  "Как меняется вид заведения по его состоянию, здесь не прочитано.",
+]
+
+[[class.ZoneRenderLOD.attr]]
+packet = "ZoneRenderLOD"
+i = 0
+name = "model_index"
+kind = "int"
+does = "Номер модели в списке ресурсов своей группы SimGroup (0x00890E40)."
+addr = "0x00890E40"
+conf = "exe"
+
+[[class.ZoneRenderLOD.attr]]
+packet = "ZoneRenderLOD"
+i = 1
+name = "venue_id"
+kind = "int"
+field = "+0x1DC"
+does = "Номер заведения, чью оболочку показывает объект (заведение ищет 0x006B0EE0). В файлах у всех 168 объектов из потоков одного заведения равен его номеру."
+addr = "0x008900D0"
+conf = "exe"
+
+[class.WorldGraphMetrics]
+status = "partial"
+ctor = "0x0088F290"
+reader = "0x0088ED50"
+summary = "Меры раздела мировой сетки: какие LOD он грузит, сколько мегабайт и потоков держит. Радиус ставится кодом по маске: 200, 500, 2000 или 5000 м (0x0088C9C0)."
+update = "нет"
+fires = "Не срабатывает."
+open = [
+  "Атрибуты 1–3 не читаются (вероятно, бюджеты других платформ).",
+  "Что маска +0x1A8 меняет в отрисовке оболочки, не прочитано.",
+]
+
+[[class.WorldGraphMetrics.attr]]
+packet = "WorldGraphMetrics"
+i = 0
+name = "lod_mask"
+kind = "flags"
+field = "+0x5C"
+does = "Бит 0 (1): высокая детализация, радиус 200 м. Бит 1 (2): средняя, 500 м. Бит 2 (4): низкая, 2000 м. Иначе 5000 м. Бит 4 (16) стоит вместе с битом 0."
+addr = "0x0088C9C0"
+conf = "exe"
+
+[[class.WorldGraphMetrics.attr]]
+packet = "WorldGraphMetrics"
+i = 4
+name = "budget_mb"
+kind = "int"
+field = "+0x50"
+does = "Бюджет раздела в мегабайтах: сумма data_size из TOC у загруженных ячеек и их включённых дочерних потоков. Первая ячейка, которая не влезла, останавливает обход (0x0088BB70)."
+addr = "0x0088ED50"
+conf = "exe"
+
+[[class.WorldGraphMetrics.attr]]
+packet = "WorldGraphMetrics"
+i = 5
+name = "default_lod_mask"
+kind = "flags"
+field = "+0x54"
+does = "Маска LOD для оболочек (ZoneRenderLOD) из потоков этого раздела, если у них нет своей (ZoneRender.5): 0x008900D0 находит узел потока и берёт маску отсюда. В данных всегда 2."
+addr = "0x008900D0"
+conf = "exe"
+
+[[class.WorldGraphMetrics.attr]]
+packet = "WorldGraphMetrics"
+i = 6
+name = "max_streams"
+kind = "int"
+field = "+0x58"
+does = "Наибольшее число ячеек, загруженных разделом (64)."
+addr = "0x0088BB70"
+conf = "exe"
+
+[class.WorldGraphPartition]
+status = "partial"
+ctor = "0x00888D20"
+reader = "0x00887E40"
+handler = "0x0088C9C0"
+summary = "Раздел мировой сетки: свои ресурсы wgi (до 10, в ссылках объекта) и меры. Раз в кадр решает, какие потоки держать (0x0088A960, 0x0088BB70)."
+update = "Раз в кадр из менеджера сетки (0x0088D6E0)."
+fires = "Не срабатывает."
+open = [
+  "Атрибуты 2 и 3 читатель пропускает; радиус из атрибута 2 PC не берёт.",
+]
+
+[[class.WorldGraphPartition.attr]]
+packet = "WorldGraphPartition"
+i = 0
+name = "enabled"
+kind = "bool"
+field = "+0xAD"
+does = "Включён ли раздел: у выключенного приоритет всех ячеек 0, зоны выгружаются."
+addr = "0x0088A960"
+conf = "exe"
+
+[[class.WorldGraphPartition.attr]]
+packet = "WorldGraphPartition"
+i = 1
+name = "metrics"
+kind = "guid"
+field = "+0x278"
+does = "Объект WorldGraphMetrics с маской и бюджетом."
+addr = "0x0088C9C0"
+conf = "exe"
+
+[class.WorldGraphManualLoadSet]
+status = "partial"
+ctor = "0x0088E0E0"
+reader = "0x0088E230"
+handler = "0x0088E980"
+summary = "Ручной режим мировой сетки на время ролика или задания: какие потоки держать, а какие не грузить, где бы ни был игрок. 32 объекта в игре."
+update = "нет: потоки набора учитывает раздел сетки каждый кадр (0x0088A7B0)"
+fires = "По атрибуту 0; ответ — атрибут 1 или 82."
+open = [
+  "В игре набор не проверялся.",
+]
+
+[[class.WorldGraphManualLoadSet.attr]]
+packet = "WorldGraphManualLoadSet"
+i = 0
+name = "activate"
+kind = "msg_in"
+field = "+0x50"
+does = "Включить набор."
+addr = "0x0088E230"
+conf = "exe"
+
+[[class.WorldGraphManualLoadSet.attr]]
+packet = "WorldGraphManualLoadSet"
+i = 1
+name = "on_loaded"
+kind = "msg_out"
+field = "+0x58"
+does = "Шлётся, когда все потоки набора загружены."
+addr = "0x0088E980"
+conf = "exe"
+
+[[class.WorldGraphManualLoadSet.attr]]
+packet = "WorldGraphManualLoadSet"
+i = 2
+name = "stream_0"
+kind = "guid"
+field = "+0x68"
+does = "GUID потока 0 первой группы (до 50): пока набор включён, приоритет 900 и выше, расстояние не важно."
+addr = "0x0088A7B0"
+conf = "exe"
+
+[[class.WorldGraphManualLoadSet.attr]]
+packet = "WorldGraphManualLoadSet"
+i = 3
+name = "stream_1"
+kind = "guid"
+field = "+0x68"
+does = "GUID потока 1 первой группы (до 50): пока набор включён, приоритет 900 и выше, расстояние не важно."
+addr = "0x0088A7B0"
+conf = "exe"
+
+[[class.WorldGraphManualLoadSet.attr]]
+packet = "WorldGraphManualLoadSet"
+i = 4
+name = "stream_2"
+kind = "guid"
+field = "+0x68"
+does = "GUID потока 2 первой группы (до 50): пока набор включён, приоритет 900 и выше, расстояние не важно."
+addr = "0x0088A7B0"
+conf = "exe"
+
+[[class.WorldGraphManualLoadSet.attr]]
+packet = "WorldGraphManualLoadSet"
+i = 5
+name = "stream_3"
+kind = "guid"
+field = "+0x68"
+does = "GUID потока 3 первой группы (до 50): пока набор включён, приоритет 900 и выше, расстояние не важно."
+addr = "0x0088A7B0"
+conf = "exe"
+
+[[class.WorldGraphManualLoadSet.attr]]
+packet = "WorldGraphManualLoadSet"
+i = 6
+name = "stream_4"
+kind = "guid"
+field = "+0x68"
+does = "GUID потока 4 первой группы (до 50): пока набор включён, приоритет 900 и выше, расстояние не важно."
+addr = "0x0088A7B0"
+conf = "exe"
+
+[[class.WorldGraphManualLoadSet.attr]]
+packet = "WorldGraphManualLoadSet"
+i = 7
+name = "stream_5"
+kind = "guid"
+field = "+0x68"
+does = "GUID потока 5 первой группы (до 50): пока набор включён, приоритет 900 и выше, расстояние не важно."
+addr = "0x0088A7B0"
+conf = "exe"
+
+[[class.WorldGraphManualLoadSet.attr]]
+packet = "WorldGraphManualLoadSet"
+i = 8
+name = "stream_6"
+kind = "guid"
+field = "+0x68"
+does = "GUID потока 6 первой группы (до 50): пока набор включён, приоритет 900 и выше, расстояние не важно."
+addr = "0x0088A7B0"
+conf = "exe"
+
+[[class.WorldGraphManualLoadSet.attr]]
+packet = "WorldGraphManualLoadSet"
+i = 9
+name = "stream_7"
+kind = "guid"
+field = "+0x68"
+does = "GUID потока 7 первой группы (до 50): пока набор включён, приоритет 900 и выше, расстояние не важно."
+addr = "0x0088A7B0"
+conf = "exe"
+
+[[class.WorldGraphManualLoadSet.attr]]
+packet = "WorldGraphManualLoadSet"
+i = 10
+name = "stream_8"
+kind = "guid"
+field = "+0x68"
+does = "GUID потока 8 первой группы (до 50): пока набор включён, приоритет 900 и выше, расстояние не важно."
+addr = "0x0088A7B0"
+conf = "exe"
+
+[[class.WorldGraphManualLoadSet.attr]]
+packet = "WorldGraphManualLoadSet"
+i = 11
+name = "stream_9"
+kind = "guid"
+field = "+0x68"
+does = "GUID потока 9 первой группы (до 50): пока набор включён, приоритет 900 и выше, расстояние не важно."
+addr = "0x0088A7B0"
+conf = "exe"
+
+[[class.WorldGraphManualLoadSet.attr]]
+packet = "WorldGraphManualLoadSet"
+i = 12
+name = "stream_10"
+kind = "guid"
+field = "+0x68"
+does = "GUID потока 10 первой группы (до 50): пока набор включён, приоритет 900 и выше, расстояние не важно."
+addr = "0x0088A7B0"
+conf = "exe"
+
+[[class.WorldGraphManualLoadSet.attr]]
+packet = "WorldGraphManualLoadSet"
+i = 13
+name = "stream_11"
+kind = "guid"
+field = "+0x68"
+does = "GUID потока 11 первой группы (до 50): пока набор включён, приоритет 900 и выше, расстояние не важно."
+addr = "0x0088A7B0"
+conf = "exe"
+
+[[class.WorldGraphManualLoadSet.attr]]
+packet = "WorldGraphManualLoadSet"
+i = 14
+name = "stream_12"
+kind = "guid"
+field = "+0x68"
+does = "GUID потока 12 первой группы (до 50): пока набор включён, приоритет 900 и выше, расстояние не важно."
+addr = "0x0088A7B0"
+conf = "exe"
+
+[[class.WorldGraphManualLoadSet.attr]]
+packet = "WorldGraphManualLoadSet"
+i = 15
+name = "stream_13"
+kind = "guid"
+field = "+0x68"
+does = "GUID потока 13 первой группы (до 50): пока набор включён, приоритет 900 и выше, расстояние не важно."
+addr = "0x0088A7B0"
+conf = "exe"
+
+[[class.WorldGraphManualLoadSet.attr]]
+packet = "WorldGraphManualLoadSet"
+i = 16
+name = "stream_14"
+kind = "guid"
+field = "+0x68"
+does = "GUID потока 14 первой группы (до 50): пока набор включён, приоритет 900 и выше, расстояние не важно."
+addr = "0x0088A7B0"
+conf = "exe"
+
+[[class.WorldGraphManualLoadSet.attr]]
+packet = "WorldGraphManualLoadSet"
+i = 17
+name = "stream_15"
+kind = "guid"
+field = "+0x68"
+does = "GUID потока 15 первой группы (до 50): пока набор включён, приоритет 900 и выше, расстояние не важно."
+addr = "0x0088A7B0"
+conf = "exe"
+
+[[class.WorldGraphManualLoadSet.attr]]
+packet = "WorldGraphManualLoadSet"
+i = 18
+name = "stream_16"
+kind = "guid"
+field = "+0x68"
+does = "GUID потока 16 первой группы (до 50): пока набор включён, приоритет 900 и выше, расстояние не важно."
+addr = "0x0088A7B0"
+conf = "exe"
+
+[[class.WorldGraphManualLoadSet.attr]]
+packet = "WorldGraphManualLoadSet"
+i = 19
+name = "stream_17"
+kind = "guid"
+field = "+0x68"
+does = "GUID потока 17 первой группы (до 50): пока набор включён, приоритет 900 и выше, расстояние не важно."
+addr = "0x0088A7B0"
+conf = "exe"
+
+[[class.WorldGraphManualLoadSet.attr]]
+packet = "WorldGraphManualLoadSet"
+i = 20
+name = "stream_18"
+kind = "guid"
+field = "+0x68"
+does = "GUID потока 18 первой группы (до 50): пока набор включён, приоритет 900 и выше, расстояние не важно."
+addr = "0x0088A7B0"
+conf = "exe"
+
+[[class.WorldGraphManualLoadSet.attr]]
+packet = "WorldGraphManualLoadSet"
+i = 21
+name = "stream_19"
+kind = "guid"
+field = "+0x68"
+does = "GUID потока 19 первой группы (до 50): пока набор включён, приоритет 900 и выше, расстояние не важно."
+addr = "0x0088A7B0"
+conf = "exe"
+
+[[class.WorldGraphManualLoadSet.attr]]
+packet = "WorldGraphManualLoadSet"
+i = 22
+name = "stream_20"
+kind = "guid"
+field = "+0x68"
+does = "GUID потока 20 первой группы (до 50): пока набор включён, приоритет 900 и выше, расстояние не важно."
+addr = "0x0088A7B0"
+conf = "exe"
+
+[[class.WorldGraphManualLoadSet.attr]]
+packet = "WorldGraphManualLoadSet"
+i = 23
+name = "stream_21"
+kind = "guid"
+field = "+0x68"
+does = "GUID потока 21 первой группы (до 50): пока набор включён, приоритет 900 и выше, расстояние не важно."
+addr = "0x0088A7B0"
+conf = "exe"
+
+[[class.WorldGraphManualLoadSet.attr]]
+packet = "WorldGraphManualLoadSet"
+i = 24
+name = "stream_22"
+kind = "guid"
+field = "+0x68"
+does = "GUID потока 22 первой группы (до 50): пока набор включён, приоритет 900 и выше, расстояние не важно."
+addr = "0x0088A7B0"
+conf = "exe"
+
+[[class.WorldGraphManualLoadSet.attr]]
+packet = "WorldGraphManualLoadSet"
+i = 25
+name = "stream_23"
+kind = "guid"
+field = "+0x68"
+does = "GUID потока 23 первой группы (до 50): пока набор включён, приоритет 900 и выше, расстояние не важно."
+addr = "0x0088A7B0"
+conf = "exe"
+
+[[class.WorldGraphManualLoadSet.attr]]
+packet = "WorldGraphManualLoadSet"
+i = 26
+name = "stream_24"
+kind = "guid"
+field = "+0x68"
+does = "GUID потока 24 первой группы (до 50): пока набор включён, приоритет 900 и выше, расстояние не важно."
+addr = "0x0088A7B0"
+conf = "exe"
+
+[[class.WorldGraphManualLoadSet.attr]]
+packet = "WorldGraphManualLoadSet"
+i = 27
+name = "stream_25"
+kind = "guid"
+field = "+0x68"
+does = "GUID потока 25 первой группы (до 50): пока набор включён, приоритет 900 и выше, расстояние не важно."
+addr = "0x0088A7B0"
+conf = "exe"
+
+[[class.WorldGraphManualLoadSet.attr]]
+packet = "WorldGraphManualLoadSet"
+i = 28
+name = "stream_26"
+kind = "guid"
+field = "+0x68"
+does = "GUID потока 26 первой группы (до 50): пока набор включён, приоритет 900 и выше, расстояние не важно."
+addr = "0x0088A7B0"
+conf = "exe"
+
+[[class.WorldGraphManualLoadSet.attr]]
+packet = "WorldGraphManualLoadSet"
+i = 29
+name = "stream_27"
+kind = "guid"
+field = "+0x68"
+does = "GUID потока 27 первой группы (до 50): пока набор включён, приоритет 900 и выше, расстояние не важно."
+addr = "0x0088A7B0"
+conf = "exe"
+
+[[class.WorldGraphManualLoadSet.attr]]
+packet = "WorldGraphManualLoadSet"
+i = 30
+name = "stream_28"
+kind = "guid"
+field = "+0x68"
+does = "GUID потока 28 первой группы (до 50): пока набор включён, приоритет 900 и выше, расстояние не важно."
+addr = "0x0088A7B0"
+conf = "exe"
+
+[[class.WorldGraphManualLoadSet.attr]]
+packet = "WorldGraphManualLoadSet"
+i = 31
+name = "stream_29"
+kind = "guid"
+field = "+0x68"
+does = "GUID потока 29 первой группы (до 50): пока набор включён, приоритет 900 и выше, расстояние не важно."
+addr = "0x0088A7B0"
+conf = "exe"
+
+[[class.WorldGraphManualLoadSet.attr]]
+packet = "WorldGraphManualLoadSet"
+i = 32
+name = "stream_30"
+kind = "guid"
+field = "+0x68"
+does = "GUID потока 30 первой группы (до 50): пока набор включён, приоритет 900 и выше, расстояние не важно."
+addr = "0x0088A7B0"
+conf = "exe"
+
+[[class.WorldGraphManualLoadSet.attr]]
+packet = "WorldGraphManualLoadSet"
+i = 33
+name = "stream_31"
+kind = "guid"
+field = "+0x68"
+does = "GUID потока 31 первой группы (до 50): пока набор включён, приоритет 900 и выше, расстояние не важно."
+addr = "0x0088A7B0"
+conf = "exe"
+
+[[class.WorldGraphManualLoadSet.attr]]
+packet = "WorldGraphManualLoadSet"
+i = 34
+name = "stream_32"
+kind = "guid"
+field = "+0x68"
+does = "GUID потока 32 первой группы (до 50): пока набор включён, приоритет 900 и выше, расстояние не важно."
+addr = "0x0088A7B0"
+conf = "exe"
+
+[[class.WorldGraphManualLoadSet.attr]]
+packet = "WorldGraphManualLoadSet"
+i = 35
+name = "stream_33"
+kind = "guid"
+field = "+0x68"
+does = "GUID потока 33 первой группы (до 50): пока набор включён, приоритет 900 и выше, расстояние не важно."
+addr = "0x0088A7B0"
+conf = "exe"
+
+[[class.WorldGraphManualLoadSet.attr]]
+packet = "WorldGraphManualLoadSet"
+i = 36
+name = "stream_34"
+kind = "guid"
+field = "+0x68"
+does = "GUID потока 34 первой группы (до 50): пока набор включён, приоритет 900 и выше, расстояние не важно."
+addr = "0x0088A7B0"
+conf = "exe"
+
+[[class.WorldGraphManualLoadSet.attr]]
+packet = "WorldGraphManualLoadSet"
+i = 37
+name = "stream_35"
+kind = "guid"
+field = "+0x68"
+does = "GUID потока 35 первой группы (до 50): пока набор включён, приоритет 900 и выше, расстояние не важно."
+addr = "0x0088A7B0"
+conf = "exe"
+
+[[class.WorldGraphManualLoadSet.attr]]
+packet = "WorldGraphManualLoadSet"
+i = 38
+name = "stream_36"
+kind = "guid"
+field = "+0x68"
+does = "GUID потока 36 первой группы (до 50): пока набор включён, приоритет 900 и выше, расстояние не важно."
+addr = "0x0088A7B0"
+conf = "exe"
+
+[[class.WorldGraphManualLoadSet.attr]]
+packet = "WorldGraphManualLoadSet"
+i = 39
+name = "stream_37"
+kind = "guid"
+field = "+0x68"
+does = "GUID потока 37 первой группы (до 50): пока набор включён, приоритет 900 и выше, расстояние не важно."
+addr = "0x0088A7B0"
+conf = "exe"
+
+[[class.WorldGraphManualLoadSet.attr]]
+packet = "WorldGraphManualLoadSet"
+i = 40
+name = "stream_38"
+kind = "guid"
+field = "+0x68"
+does = "GUID потока 38 первой группы (до 50): пока набор включён, приоритет 900 и выше, расстояние не важно."
+addr = "0x0088A7B0"
+conf = "exe"
+
+[[class.WorldGraphManualLoadSet.attr]]
+packet = "WorldGraphManualLoadSet"
+i = 41
+name = "stream_39"
+kind = "guid"
+field = "+0x68"
+does = "GUID потока 39 первой группы (до 50): пока набор включён, приоритет 900 и выше, расстояние не важно."
+addr = "0x0088A7B0"
+conf = "exe"
+
+[[class.WorldGraphManualLoadSet.attr]]
+packet = "WorldGraphManualLoadSet"
+i = 42
+name = "stream_40"
+kind = "guid"
+field = "+0x68"
+does = "GUID потока 40 первой группы (до 50): пока набор включён, приоритет 900 и выше, расстояние не важно."
+addr = "0x0088A7B0"
+conf = "exe"
+
+[[class.WorldGraphManualLoadSet.attr]]
+packet = "WorldGraphManualLoadSet"
+i = 43
+name = "stream_41"
+kind = "guid"
+field = "+0x68"
+does = "GUID потока 41 первой группы (до 50): пока набор включён, приоритет 900 и выше, расстояние не важно."
+addr = "0x0088A7B0"
+conf = "exe"
+
+[[class.WorldGraphManualLoadSet.attr]]
+packet = "WorldGraphManualLoadSet"
+i = 44
+name = "stream_42"
+kind = "guid"
+field = "+0x68"
+does = "GUID потока 42 первой группы (до 50): пока набор включён, приоритет 900 и выше, расстояние не важно."
+addr = "0x0088A7B0"
+conf = "exe"
+
+[[class.WorldGraphManualLoadSet.attr]]
+packet = "WorldGraphManualLoadSet"
+i = 45
+name = "stream_43"
+kind = "guid"
+field = "+0x68"
+does = "GUID потока 43 первой группы (до 50): пока набор включён, приоритет 900 и выше, расстояние не важно."
+addr = "0x0088A7B0"
+conf = "exe"
+
+[[class.WorldGraphManualLoadSet.attr]]
+packet = "WorldGraphManualLoadSet"
+i = 46
+name = "stream_44"
+kind = "guid"
+field = "+0x68"
+does = "GUID потока 44 первой группы (до 50): пока набор включён, приоритет 900 и выше, расстояние не важно."
+addr = "0x0088A7B0"
+conf = "exe"
+
+[[class.WorldGraphManualLoadSet.attr]]
+packet = "WorldGraphManualLoadSet"
+i = 47
+name = "stream_45"
+kind = "guid"
+field = "+0x68"
+does = "GUID потока 45 первой группы (до 50): пока набор включён, приоритет 900 и выше, расстояние не важно."
+addr = "0x0088A7B0"
+conf = "exe"
+
+[[class.WorldGraphManualLoadSet.attr]]
+packet = "WorldGraphManualLoadSet"
+i = 48
+name = "stream_46"
+kind = "guid"
+field = "+0x68"
+does = "GUID потока 46 первой группы (до 50): пока набор включён, приоритет 900 и выше, расстояние не важно."
+addr = "0x0088A7B0"
+conf = "exe"
+
+[[class.WorldGraphManualLoadSet.attr]]
+packet = "WorldGraphManualLoadSet"
+i = 49
+name = "stream_47"
+kind = "guid"
+field = "+0x68"
+does = "GUID потока 47 первой группы (до 50): пока набор включён, приоритет 900 и выше, расстояние не важно."
+addr = "0x0088A7B0"
+conf = "exe"
+
+[[class.WorldGraphManualLoadSet.attr]]
+packet = "WorldGraphManualLoadSet"
+i = 50
+name = "stream_48"
+kind = "guid"
+field = "+0x68"
+does = "GUID потока 48 первой группы (до 50): пока набор включён, приоритет 900 и выше, расстояние не важно."
+addr = "0x0088A7B0"
+conf = "exe"
+
+[[class.WorldGraphManualLoadSet.attr]]
+packet = "WorldGraphManualLoadSet"
+i = 51
+name = "stream_49"
+kind = "guid"
+field = "+0x68"
+does = "GUID потока 49 первой группы (до 50): пока набор включён, приоритет 900 и выше, расстояние не важно."
+addr = "0x0088A7B0"
+conf = "exe"
+
+[[class.WorldGraphManualLoadSet.attr]]
+packet = "WorldGraphManualLoadSet"
+i = 52
+name = "low_stream_0"
+kind = "guid"
+field = "+0x68"
+does = "GUID потока 0 второй группы (до 8): приоритет 800 и выше."
+addr = "0x0088A7B0"
+conf = "exe"
+
+[[class.WorldGraphManualLoadSet.attr]]
+packet = "WorldGraphManualLoadSet"
+i = 53
+name = "low_stream_1"
+kind = "guid"
+field = "+0x68"
+does = "GUID потока 1 второй группы (до 8): приоритет 800 и выше."
+addr = "0x0088A7B0"
+conf = "exe"
+
+[[class.WorldGraphManualLoadSet.attr]]
+packet = "WorldGraphManualLoadSet"
+i = 54
+name = "low_stream_2"
+kind = "guid"
+field = "+0x68"
+does = "GUID потока 2 второй группы (до 8): приоритет 800 и выше."
+addr = "0x0088A7B0"
+conf = "exe"
+
+[[class.WorldGraphManualLoadSet.attr]]
+packet = "WorldGraphManualLoadSet"
+i = 55
+name = "low_stream_3"
+kind = "guid"
+field = "+0x68"
+does = "GUID потока 3 второй группы (до 8): приоритет 800 и выше."
+addr = "0x0088A7B0"
+conf = "exe"
+
+[[class.WorldGraphManualLoadSet.attr]]
+packet = "WorldGraphManualLoadSet"
+i = 56
+name = "low_stream_4"
+kind = "guid"
+field = "+0x68"
+does = "GUID потока 4 второй группы (до 8): приоритет 800 и выше."
+addr = "0x0088A7B0"
+conf = "exe"
+
+[[class.WorldGraphManualLoadSet.attr]]
+packet = "WorldGraphManualLoadSet"
+i = 57
+name = "low_stream_5"
+kind = "guid"
+field = "+0x68"
+does = "GUID потока 5 второй группы (до 8): приоритет 800 и выше."
+addr = "0x0088A7B0"
+conf = "exe"
+
+[[class.WorldGraphManualLoadSet.attr]]
+packet = "WorldGraphManualLoadSet"
+i = 58
+name = "low_stream_6"
+kind = "guid"
+field = "+0x68"
+does = "GUID потока 6 второй группы (до 8): приоритет 800 и выше."
+addr = "0x0088A7B0"
+conf = "exe"
+
+[[class.WorldGraphManualLoadSet.attr]]
+packet = "WorldGraphManualLoadSet"
+i = 59
+name = "low_stream_7"
+kind = "guid"
+field = "+0x68"
+does = "GUID потока 7 второй группы (до 8): приоритет 800 и выше."
+addr = "0x0088A7B0"
+conf = "exe"
+
+[[class.WorldGraphManualLoadSet.attr]]
+packet = "WorldGraphManualLoadSet"
+i = 60
+name = "blocked_stream_0"
+kind = "guid"
+field = "+0x68"
+does = "GUID потока 0 третьей группы (до 20): приоритет 0, поток выгружается и не грузится."
+addr = "0x0088A7B0"
+conf = "exe"
+
+[[class.WorldGraphManualLoadSet.attr]]
+packet = "WorldGraphManualLoadSet"
+i = 61
+name = "blocked_stream_1"
+kind = "guid"
+field = "+0x68"
+does = "GUID потока 1 третьей группы (до 20): приоритет 0, поток выгружается и не грузится."
+addr = "0x0088A7B0"
+conf = "exe"
+
+[[class.WorldGraphManualLoadSet.attr]]
+packet = "WorldGraphManualLoadSet"
+i = 62
+name = "blocked_stream_2"
+kind = "guid"
+field = "+0x68"
+does = "GUID потока 2 третьей группы (до 20): приоритет 0, поток выгружается и не грузится."
+addr = "0x0088A7B0"
+conf = "exe"
+
+[[class.WorldGraphManualLoadSet.attr]]
+packet = "WorldGraphManualLoadSet"
+i = 63
+name = "blocked_stream_3"
+kind = "guid"
+field = "+0x68"
+does = "GUID потока 3 третьей группы (до 20): приоритет 0, поток выгружается и не грузится."
+addr = "0x0088A7B0"
+conf = "exe"
+
+[[class.WorldGraphManualLoadSet.attr]]
+packet = "WorldGraphManualLoadSet"
+i = 64
+name = "blocked_stream_4"
+kind = "guid"
+field = "+0x68"
+does = "GUID потока 4 третьей группы (до 20): приоритет 0, поток выгружается и не грузится."
+addr = "0x0088A7B0"
+conf = "exe"
+
+[[class.WorldGraphManualLoadSet.attr]]
+packet = "WorldGraphManualLoadSet"
+i = 65
+name = "blocked_stream_5"
+kind = "guid"
+field = "+0x68"
+does = "GUID потока 5 третьей группы (до 20): приоритет 0, поток выгружается и не грузится."
+addr = "0x0088A7B0"
+conf = "exe"
+
+[[class.WorldGraphManualLoadSet.attr]]
+packet = "WorldGraphManualLoadSet"
+i = 66
+name = "blocked_stream_6"
+kind = "guid"
+field = "+0x68"
+does = "GUID потока 6 третьей группы (до 20): приоритет 0, поток выгружается и не грузится."
+addr = "0x0088A7B0"
+conf = "exe"
+
+[[class.WorldGraphManualLoadSet.attr]]
+packet = "WorldGraphManualLoadSet"
+i = 67
+name = "blocked_stream_7"
+kind = "guid"
+field = "+0x68"
+does = "GUID потока 7 третьей группы (до 20): приоритет 0, поток выгружается и не грузится."
+addr = "0x0088A7B0"
+conf = "exe"
+
+[[class.WorldGraphManualLoadSet.attr]]
+packet = "WorldGraphManualLoadSet"
+i = 68
+name = "blocked_stream_8"
+kind = "guid"
+field = "+0x68"
+does = "GUID потока 8 третьей группы (до 20): приоритет 0, поток выгружается и не грузится."
+addr = "0x0088A7B0"
+conf = "exe"
+
+[[class.WorldGraphManualLoadSet.attr]]
+packet = "WorldGraphManualLoadSet"
+i = 69
+name = "blocked_stream_9"
+kind = "guid"
+field = "+0x68"
+does = "GUID потока 9 третьей группы (до 20): приоритет 0, поток выгружается и не грузится."
+addr = "0x0088A7B0"
+conf = "exe"
+
+[[class.WorldGraphManualLoadSet.attr]]
+packet = "WorldGraphManualLoadSet"
+i = 70
+name = "blocked_stream_10"
+kind = "guid"
+field = "+0x68"
+does = "GUID потока 10 третьей группы (до 20): приоритет 0, поток выгружается и не грузится."
+addr = "0x0088A7B0"
+conf = "exe"
+
+[[class.WorldGraphManualLoadSet.attr]]
+packet = "WorldGraphManualLoadSet"
+i = 71
+name = "blocked_stream_11"
+kind = "guid"
+field = "+0x68"
+does = "GUID потока 11 третьей группы (до 20): приоритет 0, поток выгружается и не грузится."
+addr = "0x0088A7B0"
+conf = "exe"
+
+[[class.WorldGraphManualLoadSet.attr]]
+packet = "WorldGraphManualLoadSet"
+i = 72
+name = "blocked_stream_12"
+kind = "guid"
+field = "+0x68"
+does = "GUID потока 12 третьей группы (до 20): приоритет 0, поток выгружается и не грузится."
+addr = "0x0088A7B0"
+conf = "exe"
+
+[[class.WorldGraphManualLoadSet.attr]]
+packet = "WorldGraphManualLoadSet"
+i = 73
+name = "blocked_stream_13"
+kind = "guid"
+field = "+0x68"
+does = "GUID потока 13 третьей группы (до 20): приоритет 0, поток выгружается и не грузится."
+addr = "0x0088A7B0"
+conf = "exe"
+
+[[class.WorldGraphManualLoadSet.attr]]
+packet = "WorldGraphManualLoadSet"
+i = 74
+name = "blocked_stream_14"
+kind = "guid"
+field = "+0x68"
+does = "GUID потока 14 третьей группы (до 20): приоритет 0, поток выгружается и не грузится."
+addr = "0x0088A7B0"
+conf = "exe"
+
+[[class.WorldGraphManualLoadSet.attr]]
+packet = "WorldGraphManualLoadSet"
+i = 75
+name = "blocked_stream_15"
+kind = "guid"
+field = "+0x68"
+does = "GUID потока 15 третьей группы (до 20): приоритет 0, поток выгружается и не грузится."
+addr = "0x0088A7B0"
+conf = "exe"
+
+[[class.WorldGraphManualLoadSet.attr]]
+packet = "WorldGraphManualLoadSet"
+i = 76
+name = "blocked_stream_16"
+kind = "guid"
+field = "+0x68"
+does = "GUID потока 16 третьей группы (до 20): приоритет 0, поток выгружается и не грузится."
+addr = "0x0088A7B0"
+conf = "exe"
+
+[[class.WorldGraphManualLoadSet.attr]]
+packet = "WorldGraphManualLoadSet"
+i = 77
+name = "blocked_stream_17"
+kind = "guid"
+field = "+0x68"
+does = "GUID потока 17 третьей группы (до 20): приоритет 0, поток выгружается и не грузится."
+addr = "0x0088A7B0"
+conf = "exe"
+
+[[class.WorldGraphManualLoadSet.attr]]
+packet = "WorldGraphManualLoadSet"
+i = 78
+name = "blocked_stream_18"
+kind = "guid"
+field = "+0x68"
+does = "GUID потока 18 третьей группы (до 20): приоритет 0, поток выгружается и не грузится."
+addr = "0x0088A7B0"
+conf = "exe"
+
+[[class.WorldGraphManualLoadSet.attr]]
+packet = "WorldGraphManualLoadSet"
+i = 79
+name = "blocked_stream_19"
+kind = "guid"
+field = "+0x68"
+does = "GUID потока 19 третьей группы (до 20): приоритет 0, поток выгружается и не грузится."
+addr = "0x0088A7B0"
+conf = "exe"
+
+[[class.WorldGraphManualLoadSet.attr]]
+packet = "WorldGraphManualLoadSet"
+i = 80
+name = "flags"
+kind = "flags"
+field = "+0x83"
+does = "Бит 0 (1): грузить только потоки набора, остальные ячейки раздела не считать. Бит 1 (2): включить группы SimGroup (0x00447D00). Бит 2 (4) ставит сама игра."
+addr = "0x0088E980"
+conf = "exe"
+
+[[class.WorldGraphManualLoadSet.attr]]
+packet = "WorldGraphManualLoadSet"
+i = 81
+name = "slot"
+kind = "int"
+field = "+0x84"
+does = "Место в очереди менеджера, 0–2; действует включённый набор с наименьшим номером."
+addr = "0x0088E980"
+conf = "exe"
+
+[[class.WorldGraphManualLoadSet.attr]]
+packet = "WorldGraphManualLoadSet"
+i = 82
+name = "on_cancelled"
+kind = "msg_out"
+field = "+0x60"
+does = "Шлётся, если набор сняли до конца загрузки."
+addr = "0x0088E980"
+conf = "exe"
+
+[[class.WorldGraphManualLoadSet.attr]]
+packet = "WorldGraphManualLoadSet"
+i = 83
+name = "reserve_mb"
+kind = "int"
+field = "+0x6C"
+does = "Сколько мегабайт отнять от бюджета раздела, пока набор включён."
+addr = "0x0088BB70"
+conf = "exe"
+
+[[class.WorldGraphManualLoadSet.attr]]
+packet = "WorldGraphManualLoadSet"
+i = 84
+name = "metrics"
+kind = "guid"
+field = "+0x70"
+does = "Меры, к разделу которых относится набор."
+addr = "0x0088E230"
+conf = "exe"
+
+[class.WorldGraphCommands]
+status = "partial"
+reader = "0x0088E040"
+handler = "0x0088E6D0"
+summary = "Команда мировой сетке по сообщению: сбросить ручной набор или включить и выключить остановку сетки. В файлах игры таких объектов нет."
+update = "нет"
+fires = "По атрибуту 0."
+open = [
+  "Что именно останавливает 0x0088D570, не разобрано.",
+]
+
+[[class.WorldGraphCommands.attr]]
+packet = "WorldGraphCommands"
+i = 0
+name = "activate"
+kind = "msg_in"
+does = "Выполнить команду."
+addr = "0x0088E6D0"
+conf = "exe"
+
+[[class.WorldGraphCommands.attr]]
+packet = "WorldGraphCommands"
+i = 1
+name = "command"
+kind = "enum"
+does = "0 — снять набор (0x0088D4F0) и включить сетку, 1 — 0x0088D570(1), 2 — 0x0088D570(0)."
+addr = "0x0088E6D0"
+conf = "exe"
+
+[class.DemographicVolume]
+status = "partial"
+reader = "0x0078E6B0"
+summary = "Коробка района: пока игрок в ней, действует её DemographicRegion. Размер и поворот — матрица объекта (0x0078E8A0). 127 объектов."
+update = "нет"
+fires = "Не срабатывает."
+open = [
+  "Чтение атрибута 1 не найдено (в данных 1 у двух объектов).",
+]
+
+[[class.DemographicVolume.attr]]
+packet = "DemographicVolume"
+i = 0
+name = "region"
+kind = "guid"
+field = "+0x90"
+does = "Объект DemographicRegion."
+addr = "0x0078E6B0"
+conf = "exe"
+
+[[class.DemographicVolume.attr]]
+packet = "DemographicVolume"
+i = 1
+name = "value_a0"
+kind = "int"
+field = "+0xA0"
+does = "Хранится как есть; чтение не найдено."
+addr = "0x0078E6B0"
+conf = "guess"
+
+[class.City]
+status = "partial"
+ctor = "0x008491D0"
+reader = "0x008492F0"
+handler = "0x0046C6A0"
+summary = "Город. Читая атрибуты, объект сам добавляет себя в список менеджера городов (0x00849F80) — в exe города не перечислены. Закрытый город (бит 0 слова +0x58) в войне не участвует: на его заведения семьи не нападают."
+update = "нет"
+fires = "Атрибут 8 — при переезде в этот город."
+open = [
+  "Атрибуты 9 и 10 читаются в +0xB0 и +0xB4; в файлах их нет.",
+]
+
+[[class.City.attr]]
+packet = "City"
+i = 0
+name = "name"
+kind = "string"
+field = "+0x5C"
+does = "Имя; его SDBM (+0x50) — хэш города (newyork, florida, cuba), по которому его находят другие объекты; то же число стоит у заведений."
+addr = "0x008492F0"
+conf = "exe"
+
+[[class.City.attr]]
+packet = "City"
+i = 1
+name = "map_min_x"
+kind = "float"
+field = "+0xA0"
+does = "Рамка карты: наименьший X, м; в неё игра зажимает точку (0x00848FB0)."
+addr = "0x008492F0"
+conf = "exe"
+
+[[class.City.attr]]
+packet = "City"
+i = 2
+name = "map_max_x"
+kind = "float"
+field = "+0xA4"
+does = "Рамка карты: наибольший X, м."
+addr = "0x008492F0"
+conf = "exe"
+
+[[class.City.attr]]
+packet = "City"
+i = 3
+name = "map_min_z"
+kind = "float"
+field = "+0xA8"
+does = "Рамка карты: наименьший Z, м."
+addr = "0x008492F0"
+conf = "exe"
+
+[[class.City.attr]]
+packet = "City"
+i = 4
+name = "map_max_z"
+kind = "float"
+field = "+0xAC"
+does = "Рамка карты: наибольший Z, м."
+addr = "0x008492F0"
+conf = "exe"
+
+[[class.City.attr]]
+packet = "City"
+i = 5
+name = "title"
+kind = "hash"
+field = "+0x54"
+does = "Хэш строки названия."
+addr = "0x008492F0"
+conf = "exe"
+
+[[class.City.attr]]
+packet = "City"
+i = 6
+name = "map_partition"
+kind = "guid"
+field = "+0x84"
+does = "WorldGraphPartition карты «Взгляда дона»."
+addr = "0x008492F0"
+conf = "exe"
+
+[[class.City.attr]]
+packet = "City"
+i = 8
+name = "travel"
+kind = "msg_out"
+field = "+0x7C"
+does = "Сообщение перелёта в город: tele_to_NY, tele_to_FLA, tele_to_CUBA."
+addr = "0x008492F0"
+conf = "exe"
+
 [class.TrafficManager]
 status = "partial"
 reader = "0x0083C5D1"
@@ -7288,8 +9138,8 @@ summary = "Общая часть менеджеров машин, припарк
 update = "При каждом такте: число своих объектов сравнивается с пределом (0x0083C160), затем ищется место на ребре или в узле графа (0x0083D5A0, 0x0083DF00)."
 fires = "Не срабатывает."
 open = [
-  "Атрибуты 6 и 12 читаются, но их дальнейшее использование не найдено; атрибут 10 только ограничивается сверху атрибутом 11.",
-  "Биты 4 и 5 атрибута 14 не прочитаны; значение бит 1, 2, 9, 10 и 14–19 прочитано в коде, на стенде не проверено.",
+  "Атрибуты 10 и 12 после загрузки никто не читает: 10 только ограничивается сверху атрибутом 11.",
+  "Биты атрибута 14 прочитаны в коде, на стенде не проверены.",
 ]
 
 [[class.TrafficManager.attr]]
@@ -7350,6 +9200,16 @@ kind = "float"
 field = "+0x68"
 does = "Наименьшее расстояние (м) между появляющимися (в поле — квадрат)."
 addr = "0x0083C5D1"
+conf = "exe"
+
+[[class.TrafficManager.attr]]
+packet = "TrafficManager"
+i = 6
+name = "group"
+kind = "hash"
+field = "+0xF4"
+does = "Именованная группа объектов (0x0043C1C0): созданные объекты попадают в неё, а промежуток (атрибут 5) проверяется по её членам (0x0083CE40)."
+addr = "0x0083CE40"
 conf = "exe"
 
 [[class.TrafficManager.attr]]
@@ -7420,7 +9280,7 @@ i = 14
 name = "flags"
 kind = "flags"
 field = "+0xA8"
-does = "Бит 0 (1): после ухода объекта снова ждать паузу. Бит 1 (2): только узлы с битом 0 свойства 0x48043505. Бит 2 (4): не смотреть, виден ли игроку. Бит 3 (8): сам никого не создаёт. Бит 9 (512): предел делится на 4. Бит 10 (1024): появление вдоль рёбер, а не в узлах. Бит 14 (16384): не проверять, свободно ли место."
+does = "Бит 0 (1): после ухода объекта снова ждать паузу. Бит 1 (2): только узлы с битом 0 свойства 0x48043505. Бит 2 (4): не смотреть, виден ли игроку. Бит 3 (8): сам никого не создаёт. Бит 9 (512): предел делится на 4. Бит 10 (1024): появление вдоль рёбер, а не в узлах. Бит 14 (16384): не проверять, свободно ли место. Бит 4 (16): в первый такт создать сразу всё число (0x0083EBB0). Бит 5 (32): вне поля зрения действует предел атрибута 3, а не 4, когда атрибут 2 не больше 0. Бит 17 (131072): промежуток растёт со скоростью игрока."
 addr = "0x0083C5D1"
 conf = "exe"
 
@@ -11394,7 +13254,7 @@ summary = "Погоня за игроком (*0x0112AF68), одна на игр�
 update = "0x008FB910: часы погони (в зоне преступления — со скоростью ChaseConfig.14), выбор уровня, появление машин, заслоны; в полицейской машине часы стоят"
 fires = "iMsgChaseStarted в начале, iMsgChaseEnded, атрибут 3 и iMsgSetChaseComplete в конце."
 open = [
-  "Пакеты трафика (b7d515f0 и 977d39dc) у этого класса — от менеджера дорожного трафика, здесь не названы.",
+  "Пакеты трафика у этого класса — общие: их 22 атрибута названы в TrafficManager (19) и VehicleTrafficManager (3); погоня ставит и снимает бит 3 флагов (0x008FAC30, 0x008FB4F0).",
   "Как первый аргумент 0x008FAC30 меняет рассылку при конце погони, не прочитано.",
 ]
 
@@ -14216,89 +16076,6 @@ kind = "msg_out"
 field = "+0x1DC"
 does = "Шлётся один раз, когда разбито столько предметов, сколько задано атрибутом 37."
 addr = "0x006AEBE0"
-conf = "exe"
-
-[class.City]
-status = "partial"
-ctor = "0x008491D0"
-reader = "0x008492F0"
-handler = "0x0046C6A0"
-summary = "Город: имя, границы, точка входа. Закрытый город (бит 0 слова +0x58) в войне не участвует: на его заведения семьи не нападают."
-update = "нет"
-fires = "Атрибут 8 — при переезде в этот город."
-open = [
-  "Атрибут 5 — хэш, использование не искалось.",
-  "Атрибуты 9 и 10 в файлах игры не заданы.",
-]
-
-[[class.City.attr]]
-packet = "City"
-i = 0
-name = "name"
-kind = "string"
-field = "+0x50"
-does = "Имя города; хранится SDBM: newyork, florida, cuba. То же число стоит у заведений."
-addr = "0x008492F0"
-conf = "exe"
-
-[[class.City.attr]]
-packet = "City"
-i = 1
-name = "min_x"
-kind = "float"
-field = "+0xA0"
-does = "Граница города по X (0x00849010, 0x00848FB0)."
-addr = "0x008492F0"
-conf = "exe"
-
-[[class.City.attr]]
-packet = "City"
-i = 2
-name = "max_x"
-kind = "float"
-field = "+0xA4"
-does = "Граница города по X."
-addr = "0x008492F0"
-conf = "exe"
-
-[[class.City.attr]]
-packet = "City"
-i = 3
-name = "min_z"
-kind = "float"
-field = "+0xA8"
-does = "Граница города по Z."
-addr = "0x008492F0"
-conf = "exe"
-
-[[class.City.attr]]
-packet = "City"
-i = 4
-name = "max_z"
-kind = "float"
-field = "+0xAC"
-does = "Граница города по Z."
-addr = "0x008492F0"
-conf = "exe"
-
-[[class.City.attr]]
-packet = "City"
-i = 6
-name = "arrival_door"
-kind = "guid"
-field = "+0x84"
-does = "GUID объекта, у которого появляется игрок при переезде."
-addr = "0x008492F0"
-conf = "guess"
-
-[[class.City.attr]]
-packet = "City"
-i = 8
-name = "teleport"
-kind = "msg_out"
-field = "+0x7C"
-does = "tele_to_NY, tele_to_FLA, tele_to_CUBA."
-addr = "0x008492F0"
 conf = "exe"
 
 [class.ChangeCitySettings]

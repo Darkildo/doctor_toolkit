@@ -30,7 +30,7 @@ updated: 2026-12-29
 
 ## Что неизвестно
 
-- Содержимое `mobface` и имена битов `first-success`, часть полей остальных блоков: [вопрос](../questions/save-undecoded-chunks.md).
+- Имена битов `first-success`, часть полей остальных блоков: [вопрос](../questions/save-undecoded-chunks.md).
 - Файл `profiles.dat` и запись сохранений тулкитом — не делались.
 
 ## Подробнее

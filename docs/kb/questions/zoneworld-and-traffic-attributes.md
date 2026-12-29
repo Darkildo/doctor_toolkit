@@ -1,33 +1,32 @@
 ---
 type: question
 status: partial
-confidence: exe
+confidence: bench
 editions: ["1.0.789.0"]
 stages: [72, 84, 89]
-sources: ["docs/analysis/performance.md §9", "docs/analysis/performance.md §6", "data/gf2/class_behavior.toml"]
+sources: ["docs/analysis/world.md §2, §5", "docs/analysis/game-bench.md §104", "data/gf2/class_behavior.toml", "docs/analysis/performance.md §6"]
 tags: [question, zones, traffic]
-updated: 2026-12-25
+updated: 2026-12-29
 ---
 # Смысл атрибутов `ZoneWorld`, `ZoneRenderLOD.1`, `TrafficManager.*`
 
-`TrafficManager.*` разобран на этапе 89: расстояния, паузы, флаги и сообщения — в заметке [класса](../classes/TrafficManager.md). Плотность машин и людей задаёт не он, а район [DemographicRegion](../classes/DemographicRegion.md): поэтому опыт с `TrafficManager.11` разницы не дал ([объяснение](../experiments/traffic-density-no-effect.md)).
+Всё, что меняет игру, разобрано:
 
-`ZoneRenderLOD.1` — номер заведения, чью оболочку показывает объект: во всех 168 объектах в потоках одного заведения он равен номеру из имени потока (`venue_110`). У маркеров «Взгляда дона» он либо равен номеру (55 из 102), либо не задан: маркер находят по GUID записи. Копия заведения с новым номером [работает в игре](new-venue-by-hand.md); читатель в коде не разобран.
+- [ZoneWorld](../classes/ZoneWorld.md): 0 — предел записей отрисовки, 2 и 3 — ближняя и дальняя плоскости отсечения. Дальняя (1024 м) — дальность отрисовки: при 150 дома дальше 150 м пропали. Она в мастере параметров (`world.draw_distance`). Радиусы загрузки зон задаёт не `ZoneWorld`, а мировая сетка.
+- `ZoneRenderLOD.1` — номер заведения, чью оболочку показывает объект (`0x006B0EE0`); 0 — номер модели в списке ресурсов группы.
+- [TrafficManager](../classes/TrafficManager.md) назван весь. Атрибут 6 — именованная группа, по ней меряется промежуток; 10 и 12 после загрузки никто не читает.
+- 22 атрибута пакетов трафика у [ChaseManager](../classes/ChaseManager.md) — те же, что у менеджеров трафика.
+- Плотность задаёт район [DemographicRegion](../classes/DemographicRegion.md), теперь проверено и на прохожих: 30…40 вместо 5…10 — до 29 человек вместо 10.
 
-`ZoneWorld` остаётся без ответа: числа есть, читатели не разобраны.
-
-Этап 84 показал, что радиусы и бюджеты загрузки зон задаёт не `ZoneWorld`, а мировая сетка: радиус раздела по маске `WorldGraphMetrics` (200 / 500 / 2 000 / 5 000 м), бюджет — его атрибут 4 ([зоны](../engine/zones.md)). Читатели `ZoneWorld` и `ZoneRenderLOD` на этапах 84 и 89 не разбирались.
+Осталось: наборы тумана `ZoneWorld` 4–46 хранятся, но читатель не найден; 47–52 игра пропускает; что меняют `VehicleTrafficManager` 1 и 2 (похоже на грязь), не установлено.
 
 ## Следующий шаг
 
-Разобрать читатели `ZoneWorld` в Ghidra.
-
-Запланировано: [Этап 84: Загрузка зон](../research/stage-84.md), [Этап 89: Транспорт и трафик](../research/stage-89.md).
+Поставить `VehicleTrafficManager` 1 и 2 на крайние значения и сравнить снимки машин трафика.
 
 ## Связанное
 
-- [Зоны мира и их подгрузка](../engine/zones.md)
+- [Мир: зоны, трафик, вода](../../analysis/world.md) §2, §5
 - [Транспорт и трафик](../systems/vehicles.md)
-- [Класс `TrafficManager`](../classes/TrafficManager.md)
-- [Плотность машин и пешеходов: атрибуты TrafficManager не дали разницы](../experiments/traffic-density-no-effect.md)
-- [docs/analysis/performance.md](../../analysis/performance.md) §6, §9
+- [Плотность: почему правка TrafficManager не дала разницы](../experiments/traffic-density-no-effect.md)
+- [Опыт на стенде](../experiments/world-zones-water-traffic.md)

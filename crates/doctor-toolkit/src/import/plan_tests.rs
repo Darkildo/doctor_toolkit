@@ -1150,3 +1150,82 @@ fn a_second_import_is_measured_against_the_model_of_the_game() {
 /// States and levels of detail the target lacks.
 #[path = "new_states_tests.rs"]
 mod new_states;
+
+/// `metamodel` with `ClientSpace` in the part of its reference `place`.
+fn with_client_space(metamodel: &[u8], place: usize) -> Vec<u8> {
+    let mut d = metamodel.to_vec();
+    let word = |d: &[u8], at: usize| u32::from_le_bytes(d[at..at + 4].try_into().unwrap());
+    let put = |d: &mut Vec<u8>, at: usize, v: usize| {
+        d[at..at + 4].copy_from_slice(&(v as u32).to_le_bytes());
+    };
+    let (old, parts) = (word(&d, 0x40) as usize, word(&d, 0x48) as usize);
+    let count = usize::from(d[0x5E]);
+    // The properties once more at the end, with one more, and the lists.
+    let table = d.len();
+    d.extend_from_within(old..old + 0x18 * count);
+    d.resize(table + 0x18 * (count + 1), 0);
+    put(&mut d, 0x40, table);
+    d[0x5E] += 1;
+    let space = table + 0x18 * count;
+    let name = d.len();
+    d.extend_from_slice(b"ClientSpace\0");
+    put(&mut d, space, 1);
+    put(&mut d, space + 4, name);
+    let class = word(&d, table + 0x18 * place + 8) as usize;
+    put(&mut d, space + 8, class);
+    put(&mut d, space + 0x14, 1);
+    for i in 0..count {
+        let list = d.len();
+        put(&mut d, parts + 0x24 * i + 0x1C, list);
+        d.extend_from_slice(&((table + 0x18 * i) as u32).to_le_bytes());
+        if i == place {
+            d.extend_from_slice(&(space as u32).to_le_bytes());
+            d[parts + 0x24 * i + 0x20] = 2;
+        }
+    }
+    let size = d.len();
+    put(&mut d, 8, size);
+    d
+}
+
+#[test]
+fn new_collision_lies_in_the_space_of_the_model() {
+    use crate::create::UsedIds;
+    use crate::import::collision;
+    use crate::resource::hkx::collision::{CollisionKind, CollisionMesh, DEFAULT_MATERIAL};
+    use crate::resource::metamodel::{MetaModel, PropValue};
+
+    let states: &[Shape<'_>] = &[
+        ("near", &[], MESHES[0], Some(HKX[0])),
+        ("broken", &[], MESHES[2], Some(HKX[1])),
+    ];
+    let game = with_client_space(&metamodel(0x3001, states), 1);
+    let spaces = |data: &[u8]| -> Vec<PropValue> {
+        let m = MetaModel::parse(data).unwrap();
+        let all = m.properties.into_iter();
+        all.filter(|p| p.name == "ClientSpace")
+            .map(|p| p.value)
+            .collect()
+    };
+    assert_eq!(spaces(&game), [PropValue::Bool(true)]);
+    let (a, b) = ([0.0; 3], [1.0, 1.0, 0.0]);
+    let mut mesh = CollisionMesh::default();
+    mesh.append(
+        &[a, b, [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]],
+        &[[0, 1, 2], [0, 1, 3]],
+    );
+    let attach = |id: u32| {
+        let refs = [[id; 4]];
+        let mut used = UsedIds::default();
+        let kind = CollisionKind::Box;
+        collision::attach_to(&game, &mesh, kind, DEFAULT_MATERIAL, &mut used, "t", &refs)
+            .unwrap()
+            .metamodel
+    };
+    // The other state's collision stays where the game has it.
+    assert_eq!(spaces(&attach(HKX[1])), [PropValue::Bool(true)]);
+    let new = attach(HKX[0]);
+    assert_eq!(spaces(&new), [PropValue::Bool(false)]);
+    // Taking the collision of the game back takes its space back.
+    assert_eq!(collision::as_in_the_game(&new, &game).unwrap(), game);
+}

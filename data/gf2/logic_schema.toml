@@ -1094,12 +1094,13 @@ attrs = [
 hash = "324b32cb"
 attrs = [
   { i = 0, pin = "param", name = "name", name_conf = "exe", kind = "string" },
-  { i = 1, pin = "param", name = "min_x", name_conf = "exe", kind = "float" },
-  { i = 2, pin = "param", name = "max_x", name_conf = "exe", kind = "float" },
-  { i = 3, pin = "param", name = "min_z", name_conf = "exe", kind = "float" },
-  { i = 4, pin = "param", name = "max_z", name_conf = "exe", kind = "float" },
-  { i = 6, pin = "link", conf = "data", name = "arrival_door", name_conf = "guess", kind = "guid" },
-  { i = 8, pin = "out", conf = "exe", name = "teleport", name_conf = "exe", kind = "string" },
+  { i = 1, pin = "param", name = "map_min_x", name_conf = "exe", kind = "float" },
+  { i = 2, pin = "param", name = "map_max_x", name_conf = "exe", kind = "float" },
+  { i = 3, pin = "param", name = "map_min_z", name_conf = "exe", kind = "float" },
+  { i = 4, pin = "param", name = "map_max_z", name_conf = "exe", kind = "float" },
+  { i = 5, pin = "param", name = "title", name_conf = "exe", kind = "hash" },
+  { i = 6, pin = "link", conf = "data", name = "map_partition", name_conf = "exe", kind = "guid" },
+  { i = 8, pin = "out", conf = "exe", name = "travel", name_conf = "exe", kind = "string" },
 ]
 
 [packet.ClassMessageFilter]
@@ -1497,7 +1498,8 @@ attrs = [
 [packet.DemographicVolume]
 hash = "73354dbf"
 attrs = [
-  { i = 0, pin = "link", conf = "data", kind = "guid" },
+  { i = 0, pin = "link", conf = "data", name = "region", name_conf = "exe", kind = "guid" },
+  { i = 1, pin = "param", name = "value_a0", name_conf = "guess", kind = "int" },
 ]
 
 [packet.Destructible]
@@ -1637,6 +1639,9 @@ attrs = [
   { i = 0, pin = "in", conf = "exe", name = "activate", name_conf = "exe", kind = "string" },
   { i = 1, pin = "in", conf = "exe", name = "deactivate", name_conf = "exe", kind = "string" },
   { i = 2, pin = "param", name = "enable_stream_0", name_conf = "exe", kind = "hash" },
+  { i = 3, pin = "param", name = "enable_stream_1", name_conf = "exe", kind = "hash" },
+  { i = 4, pin = "param", name = "enable_stream_2", name_conf = "exe", kind = "hash" },
+  { i = 5, pin = "param", name = "enable_stream_3", name_conf = "exe" },
   { i = 7, pin = "param", name = "disable_stream_0", name_conf = "exe", kind = "hash" },
   { i = 17, pin = "param", name = "flags", name_conf = "exe", kind = "int" },
   { i = 18, pin = "param", name = "priority", name_conf = "exe" },
@@ -2423,6 +2428,14 @@ hash = "55859efa"
 attrs = [
   { i = 4, pin = "asset", conf = "data", kind = "guid" },
   { i = 5, pin = "asset", conf = "data", kind = "guid" },
+  { i = 6, pin = "param", name = "stand_height", name_conf = "exe", kind = "float" },
+  { i = 7, pin = "param", name = "stand_radius", name_conf = "exe", kind = "float" },
+  { i = 8, pin = "param", name = "lying_height", name_conf = "exe", kind = "float" },
+  { i = 9, pin = "param", name = "lying_radius", name_conf = "exe", kind = "float" },
+  { i = 10, pin = "param", name = "posture_1_height", name_conf = "exe", kind = "float" },
+  { i = 11, pin = "param", name = "posture_1_radius", name_conf = "exe", kind = "float" },
+  { i = 12, pin = "param", name = "low_height", name_conf = "exe", kind = "float" },
+  { i = 13, pin = "param", name = "low_radius", name_conf = "exe", kind = "float" },
   { i = 63, pin = "asset", conf = "data", kind = "guid" },
   { i = 72, pin = "asset", conf = "data", kind = "guid" },
 ]
@@ -2580,6 +2593,23 @@ attrs = [
   { i = 0, pin = "in", conf = "exe", name = "load", name_conf = "exe" },
   { i = 1, pin = "out", conf = "exe", name = "on_loaded", name_conf = "exe" },
   { i = 2, pin = "param", name = "stream_0", name_conf = "exe", kind = "guid" },
+  { i = 3, pin = "param", name = "stream_1", name_conf = "exe", kind = "guid" },
+  { i = 4, pin = "param", name = "stream_2", name_conf = "exe", kind = "guid" },
+  { i = 5, pin = "param", name = "stream_3", name_conf = "exe", kind = "guid" },
+  { i = 6, pin = "param", name = "stream_4", name_conf = "exe", kind = "guid" },
+  { i = 7, pin = "param", name = "stream_5", name_conf = "exe" },
+  { i = 8, pin = "param", name = "stream_6", name_conf = "exe", kind = "guid" },
+  { i = 9, pin = "param", name = "stream_7", name_conf = "exe" },
+  { i = 10, pin = "param", name = "stream_8", name_conf = "exe" },
+  { i = 11, pin = "param", name = "stream_9", name_conf = "exe", kind = "guid" },
+  { i = 12, pin = "param", name = "stream_10", name_conf = "exe" },
+  { i = 13, pin = "param", name = "stream_11", name_conf = "exe" },
+  { i = 14, pin = "param", name = "stream_12", name_conf = "exe" },
+  { i = 15, pin = "param", name = "stream_13", name_conf = "exe" },
+  { i = 16, pin = "param", name = "stream_14", name_conf = "exe" },
+  { i = 17, pin = "param", name = "stream_15", name_conf = "exe" },
+  { i = 18, pin = "param", name = "stream_16", name_conf = "exe" },
+  { i = 19, pin = "param", name = "stream_17", name_conf = "exe", kind = "guid" },
   { i = 20, pin = "param", name = "nested_set_0", name_conf = "exe" },
   { i = 21, pin = "param", name = "nested_set_1", name_conf = "exe" },
   { i = 23, pin = "param", name = "stream_flag_0", name_conf = "guess" },
@@ -2725,6 +2755,7 @@ attrs = [
   { i = 3, pin = "param", name = "spawn_min_visible", name_conf = "exe", kind = "float" },
   { i = 4, pin = "param", name = "spawn_max_visible", name_conf = "exe", kind = "float" },
   { i = 5, pin = "param", name = "separation", name_conf = "exe", kind = "float" },
+  { i = 6, pin = "param", name = "group", name_conf = "exe" },
   { i = 7, pin = "param", name = "despawn_hidden", name_conf = "exe", kind = "float" },
   { i = 8, pin = "param", name = "spawn_delay_min", name_conf = "exe", kind = "float" },
   { i = 9, pin = "param", name = "spawn_delay_max", name_conf = "exe", kind = "float" },
@@ -2814,7 +2845,7 @@ attrs = [
 hash = "f26bb307"
 attrs = [
   { i = 0, pin = "param", name = "damage", name_conf = "exe", kind = "float" },
-  { i = 1, pin = "param", name = "damage_param_30", name_conf = "guess", kind = "int" },
+  { i = 1, pin = "param", name = "damage_type", name_conf = "exe", kind = "int" },
   { i = 2, pin = "param", name = "damage_param_38", name_conf = "guess", kind = "int" },
   { i = 3, pin = "param", name = "flags", name_conf = "exe", kind = "int" },
 ]
@@ -3181,24 +3212,190 @@ attrs = [
   { i = 3, pin = "param", name = "witness_radius", name_conf = "exe", kind = "float" },
 ]
 
+[packet.WorldGraphCommands]
+hash = "38e83f04"
+attrs = [
+  { i = 0, pin = "in", conf = "exe", name = "activate", name_conf = "exe" },
+  { i = 1, pin = "param", name = "command", name_conf = "exe" },
+]
+
 [packet.WorldGraphManualLoadSet]
 hash = "999826da"
 attrs = [
-  { i = 0, pin = "in", conf = "exe", kind = "string" },
-  { i = 1, pin = "out", conf = "exe", kind = "string" },
-  { i = 84, pin = "link", conf = "data", kind = "guid" },
+  { i = 0, pin = "in", conf = "exe", name = "activate", name_conf = "exe", kind = "string" },
+  { i = 1, pin = "out", conf = "exe", name = "on_loaded", name_conf = "exe", kind = "string" },
+  { i = 2, pin = "param", name = "stream_0", name_conf = "exe", kind = "guid" },
+  { i = 3, pin = "param", name = "stream_1", name_conf = "exe", kind = "guid" },
+  { i = 4, pin = "param", name = "stream_2", name_conf = "exe", kind = "guid" },
+  { i = 5, pin = "param", name = "stream_3", name_conf = "exe", kind = "guid" },
+  { i = 6, pin = "param", name = "stream_4", name_conf = "exe", kind = "guid" },
+  { i = 7, pin = "param", name = "stream_5", name_conf = "exe", kind = "guid" },
+  { i = 8, pin = "param", name = "stream_6", name_conf = "exe", kind = "guid" },
+  { i = 9, pin = "param", name = "stream_7", name_conf = "exe", kind = "guid" },
+  { i = 10, pin = "param", name = "stream_8", name_conf = "exe", kind = "guid" },
+  { i = 11, pin = "param", name = "stream_9", name_conf = "exe", kind = "guid" },
+  { i = 12, pin = "param", name = "stream_10", name_conf = "exe", kind = "guid" },
+  { i = 13, pin = "param", name = "stream_11", name_conf = "exe", kind = "guid" },
+  { i = 14, pin = "param", name = "stream_12", name_conf = "exe", kind = "guid" },
+  { i = 15, pin = "param", name = "stream_13", name_conf = "exe", kind = "guid" },
+  { i = 16, pin = "param", name = "stream_14", name_conf = "exe", kind = "guid" },
+  { i = 17, pin = "param", name = "stream_15", name_conf = "exe", kind = "guid" },
+  { i = 18, pin = "param", name = "stream_16", name_conf = "exe", kind = "guid" },
+  { i = 19, pin = "param", name = "stream_17", name_conf = "exe", kind = "guid" },
+  { i = 20, pin = "param", name = "stream_18", name_conf = "exe", kind = "guid" },
+  { i = 21, pin = "param", name = "stream_19", name_conf = "exe", kind = "guid" },
+  { i = 22, pin = "param", name = "stream_20", name_conf = "exe", kind = "guid" },
+  { i = 23, pin = "param", name = "stream_21", name_conf = "exe", kind = "guid" },
+  { i = 24, pin = "param", name = "stream_22", name_conf = "exe", kind = "guid" },
+  { i = 25, pin = "param", name = "stream_23", name_conf = "exe", kind = "guid" },
+  { i = 26, pin = "param", name = "stream_24", name_conf = "exe", kind = "guid" },
+  { i = 27, pin = "param", name = "stream_25", name_conf = "exe", kind = "guid" },
+  { i = 28, pin = "param", name = "stream_26", name_conf = "exe", kind = "guid" },
+  { i = 29, pin = "param", name = "stream_27", name_conf = "exe", kind = "guid" },
+  { i = 30, pin = "param", name = "stream_28", name_conf = "exe", kind = "guid" },
+  { i = 31, pin = "param", name = "stream_29", name_conf = "exe", kind = "guid" },
+  { i = 32, pin = "param", name = "stream_30", name_conf = "exe", kind = "guid" },
+  { i = 33, pin = "param", name = "stream_31", name_conf = "exe", kind = "guid" },
+  { i = 34, pin = "param", name = "stream_32", name_conf = "exe", kind = "guid" },
+  { i = 35, pin = "param", name = "stream_33", name_conf = "exe", kind = "guid" },
+  { i = 36, pin = "param", name = "stream_34", name_conf = "exe", kind = "guid" },
+  { i = 37, pin = "param", name = "stream_35", name_conf = "exe", kind = "guid" },
+  { i = 38, pin = "param", name = "stream_36", name_conf = "exe", kind = "guid" },
+  { i = 39, pin = "param", name = "stream_37", name_conf = "exe", kind = "guid" },
+  { i = 40, pin = "param", name = "stream_38", name_conf = "exe", kind = "guid" },
+  { i = 41, pin = "param", name = "stream_39", name_conf = "exe", kind = "guid" },
+  { i = 42, pin = "param", name = "stream_40", name_conf = "exe", kind = "guid" },
+  { i = 43, pin = "param", name = "stream_41", name_conf = "exe", kind = "guid" },
+  { i = 44, pin = "param", name = "stream_42", name_conf = "exe", kind = "guid" },
+  { i = 45, pin = "param", name = "stream_43", name_conf = "exe", kind = "guid" },
+  { i = 46, pin = "param", name = "stream_44", name_conf = "exe", kind = "guid" },
+  { i = 47, pin = "param", name = "stream_45", name_conf = "exe", kind = "guid" },
+  { i = 48, pin = "param", name = "stream_46", name_conf = "exe" },
+  { i = 49, pin = "param", name = "stream_47", name_conf = "exe" },
+  { i = 50, pin = "param", name = "stream_48", name_conf = "exe" },
+  { i = 51, pin = "param", name = "stream_49", name_conf = "exe" },
+  { i = 52, pin = "param", name = "low_stream_0", name_conf = "exe" },
+  { i = 53, pin = "param", name = "low_stream_1", name_conf = "exe" },
+  { i = 54, pin = "param", name = "low_stream_2", name_conf = "exe" },
+  { i = 55, pin = "param", name = "low_stream_3", name_conf = "exe" },
+  { i = 56, pin = "param", name = "low_stream_4", name_conf = "exe" },
+  { i = 57, pin = "param", name = "low_stream_5", name_conf = "exe" },
+  { i = 58, pin = "param", name = "low_stream_6", name_conf = "exe" },
+  { i = 59, pin = "param", name = "low_stream_7", name_conf = "exe" },
+  { i = 60, pin = "param", name = "blocked_stream_0", name_conf = "exe", kind = "guid" },
+  { i = 61, pin = "param", name = "blocked_stream_1", name_conf = "exe" },
+  { i = 62, pin = "param", name = "blocked_stream_2", name_conf = "exe" },
+  { i = 63, pin = "param", name = "blocked_stream_3", name_conf = "exe" },
+  { i = 64, pin = "param", name = "blocked_stream_4", name_conf = "exe" },
+  { i = 65, pin = "param", name = "blocked_stream_5", name_conf = "exe" },
+  { i = 66, pin = "param", name = "blocked_stream_6", name_conf = "exe" },
+  { i = 67, pin = "param", name = "blocked_stream_7", name_conf = "exe" },
+  { i = 68, pin = "param", name = "blocked_stream_8", name_conf = "exe" },
+  { i = 69, pin = "param", name = "blocked_stream_9", name_conf = "exe" },
+  { i = 70, pin = "param", name = "blocked_stream_10", name_conf = "exe" },
+  { i = 71, pin = "param", name = "blocked_stream_11", name_conf = "exe" },
+  { i = 72, pin = "param", name = "blocked_stream_12", name_conf = "exe" },
+  { i = 73, pin = "param", name = "blocked_stream_13", name_conf = "exe" },
+  { i = 74, pin = "param", name = "blocked_stream_14", name_conf = "exe" },
+  { i = 75, pin = "param", name = "blocked_stream_15", name_conf = "exe" },
+  { i = 76, pin = "param", name = "blocked_stream_16", name_conf = "exe" },
+  { i = 77, pin = "param", name = "blocked_stream_17", name_conf = "exe" },
+  { i = 78, pin = "param", name = "blocked_stream_18", name_conf = "exe" },
+  { i = 79, pin = "param", name = "blocked_stream_19", name_conf = "exe" },
+  { i = 80, pin = "param", name = "flags", name_conf = "exe", kind = "int" },
+  { i = 81, pin = "param", name = "slot", name_conf = "exe" },
+  { i = 82, pin = "out", conf = "exe", name = "on_cancelled", name_conf = "exe" },
+  { i = 83, pin = "param", name = "reserve_mb", name_conf = "exe", kind = "int" },
+  { i = 84, pin = "link", conf = "data", name = "metrics", name_conf = "exe", kind = "guid" },
+]
+
+[packet.WorldGraphMetrics]
+hash = "ceb9b7e7"
+attrs = [
+  { i = 0, pin = "param", name = "lod_mask", name_conf = "exe", kind = "int" },
+  { i = 4, pin = "param", name = "budget_mb", name_conf = "exe", kind = "int" },
+  { i = 5, pin = "param", name = "default_lod_mask", name_conf = "exe", kind = "int" },
+  { i = 6, pin = "param", name = "max_streams", name_conf = "exe", kind = "int" },
 ]
 
 [packet.WorldGraphPartition]
 hash = "108dea4e"
 attrs = [
-  { i = 1, pin = "link", conf = "data", kind = "guid" },
+  { i = 0, pin = "param", name = "enabled", name_conf = "exe", kind = "int" },
+  { i = 1, pin = "link", conf = "data", name = "metrics", name_conf = "exe", kind = "guid" },
+]
+
+[packet.ZoneRender]
+hash = "77a210a2"
+attrs = [
+  { i = 4, pin = "param", name = "fade_band", name_conf = "exe", kind = "float" },
+  { i = 5, pin = "param", name = "lod_mask", name_conf = "exe", kind = "int" },
+  { i = 6, pin = "param", name = "flags", name_conf = "exe", kind = "int" },
+]
+
+[packet.ZoneRenderLOD]
+hash = "f5d7aeff"
+attrs = [
+  { i = 0, pin = "param", name = "model_index", name_conf = "exe", kind = "string" },
+  { i = 1, pin = "param", name = "venue_id", name_conf = "exe", kind = "int" },
 ]
 
 [packet.ZoneStreamEnable]
 hash = "c8f2456f"
 attrs = [
   { i = 0, pin = "param", name = "cell_name", name_conf = "exe", kind = "string" },
+]
+
+[packet.ZoneWorld]
+hash = "0cc92646"
+attrs = [
+  { i = 0, pin = "param", name = "max_zone_drawables", name_conf = "exe", kind = "int" },
+  { i = 1, pin = "param", name = "clear_colour", name_conf = "guess", kind = "hash" },
+  { i = 2, pin = "param", name = "near_clip", name_conf = "exe", kind = "float" },
+  { i = 3, pin = "param", name = "far_clip", name_conf = "exe", kind = "float" },
+  { i = 4, pin = "param", name = "fog0_type", name_conf = "guess" },
+  { i = 5, pin = "param", name = "fog0_near_0", name_conf = "guess", kind = "float" },
+  { i = 6, pin = "param", name = "fog0_far_0", name_conf = "guess", kind = "float" },
+  { i = 7, pin = "param", name = "fog0_density_0", name_conf = "guess" },
+  { i = 8, pin = "param", name = "fog0_colour_0", name_conf = "guess" },
+  { i = 9, pin = "param", name = "fog0_near_1", name_conf = "guess", kind = "float" },
+  { i = 10, pin = "param", name = "fog0_far_1", name_conf = "guess", kind = "float" },
+  { i = 11, pin = "param", name = "fog0_density_1", name_conf = "guess" },
+  { i = 12, pin = "param", name = "fog0_colour_1", name_conf = "guess" },
+  { i = 13, pin = "param", name = "fog0_near_2", name_conf = "guess", kind = "float" },
+  { i = 14, pin = "param", name = "fog0_far_2", name_conf = "guess", kind = "float" },
+  { i = 15, pin = "param", name = "fog0_density_2", name_conf = "guess" },
+  { i = 16, pin = "param", name = "fog0_colour_2", name_conf = "guess" },
+  { i = 17, pin = "param", name = "fog0_near_3", name_conf = "guess", kind = "float" },
+  { i = 18, pin = "param", name = "fog0_far_3", name_conf = "guess", kind = "float" },
+  { i = 19, pin = "param", name = "fog0_density_3", name_conf = "guess" },
+  { i = 20, pin = "param", name = "fog0_colour_3", name_conf = "guess" },
+  { i = 21, pin = "param", name = "fog2_type", name_conf = "guess" },
+  { i = 22, pin = "param", name = "fog2_near_0", name_conf = "guess", kind = "float" },
+  { i = 23, pin = "param", name = "fog2_far_0", name_conf = "guess", kind = "float" },
+  { i = 24, pin = "param", name = "fog2_near_1", name_conf = "guess", kind = "float" },
+  { i = 25, pin = "param", name = "fog2_far_1", name_conf = "guess", kind = "float" },
+  { i = 26, pin = "param", name = "fog2_near_2", name_conf = "guess", kind = "float" },
+  { i = 27, pin = "param", name = "fog2_far_2", name_conf = "guess", kind = "float" },
+  { i = 28, pin = "param", name = "fog2_near_3", name_conf = "guess", kind = "float" },
+  { i = 29, pin = "param", name = "fog2_far_3", name_conf = "guess", kind = "float" },
+  { i = 30, pin = "param", name = "fog2_colour_0", name_conf = "guess" },
+  { i = 31, pin = "param", name = "fog2_colour_1", name_conf = "guess" },
+  { i = 32, pin = "param", name = "fog2_colour_2", name_conf = "guess" },
+  { i = 33, pin = "param", name = "fog2_colour_3", name_conf = "guess" },
+  { i = 34, pin = "param", name = "fog1_type", name_conf = "guess" },
+  { i = 35, pin = "param", name = "fog1_near_0", name_conf = "guess", kind = "float" },
+  { i = 36, pin = "param", name = "fog1_far_0", name_conf = "guess", kind = "float" },
+  { i = 37, pin = "param", name = "fog1_near_1", name_conf = "guess", kind = "float" },
+  { i = 38, pin = "param", name = "fog1_far_1", name_conf = "guess", kind = "float" },
+  { i = 39, pin = "param", name = "fog1_near_2", name_conf = "guess", kind = "float" },
+  { i = 40, pin = "param", name = "fog1_far_2", name_conf = "guess", kind = "float" },
+  { i = 41, pin = "param", name = "fog1_near_3", name_conf = "guess", kind = "float" },
+  { i = 42, pin = "param", name = "fog1_far_3", name_conf = "guess", kind = "float" },
+  { i = 43, pin = "param", name = "fog1_colour_0", name_conf = "guess" },
+  { i = 44, pin = "param", name = "fog1_colour_1", name_conf = "guess" },
+  { i = 45, pin = "param", name = "fog1_colour_2", name_conf = "guess" },
+  { i = 46, pin = "param", name = "fog1_colour_3", name_conf = "guess" },
 ]
 
 [packet.aeaf6570]
