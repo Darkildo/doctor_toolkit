@@ -19,7 +19,7 @@ updated: 2026-12-29
 | [ActionableCameraInfo](ActionableCameraInfo.md) | `0xb0092be3` | object | 0 |
 | [AddPlayerFamilyMember](AddPlayerFamilyMember.md) | `0x57737500` | action | 5 |
 | [AICarBehavior](AICarBehavior.md) | `0x10e5319e` | object | 7 |
-| [AmbientAudioConfiguration](AmbientAudioConfiguration.md) | `0x2e5f1298` | audio | 117 |
+| [AmbientAudioConfiguration](AmbientAudioConfiguration.md) | `0x2e5f1298` | audio | 160 |
 | [AmbientAudioForcedSelection](AmbientAudioForcedSelection.md) | `0xadc23d35` | audio | 3 |
 | [AmbientAudioSelection](AmbientAudioSelection.md) | `0x0d833dae` | audio | 3 |
 | [AndEventGate](AndEventGate.md) | `0x7be194ee` | logic | 7 |
@@ -98,8 +98,8 @@ updated: 2026-12-29
 | [Door](Door.md) | `0x63c15f4e` | object | 24 |
 | [DynamicDebrisManager](DynamicDebrisManager.md) | `0xdb8457d3` | action | 2 |
 | [DynamicDebrisPart](DynamicDebrisPart.md) | `0xa19f9a6d` | object | 4 |
-| [DynamicJob](DynamicJob.md) | `0xc48a0e3e` | job | 28 |
-| [DynamicJobChatterFiles](DynamicJobChatterFiles.md) | `0x982310cc` | action | 23 |
+| [DynamicJob](DynamicJob.md) | `0xc48a0e3e` | job | 31 |
+| [DynamicJobChatterFiles](DynamicJobChatterFiles.md) | `0x982310cc` | action | 26 |
 | [DynamicJobInvoker](DynamicJobInvoker.md) | `0x9222fbbc` | job | 5 |
 | [DynamicObjectBehavior](DynamicObjectBehavior.md) | `0x4f3368d0` | — | 0 |
 | [EnableDisableStreams](EnableDisableStreams.md) | `0x585bca8e` | action | 9 |
@@ -152,7 +152,7 @@ updated: 2026-12-29
 | [MessageRelayBase](MessageRelayBase.md) | `0xe794215b` | — | 1 |
 | [MetaModel](MetaModel.md) | `0xf3f21004` | action | 1 |
 | [MicrophoneManager](MicrophoneManager.md) | `0xb1079603` | action | 4 |
-| [MissionTimer](MissionTimer.md) | `0x805cda59` | logic | 7 |
+| [MissionTimer](MissionTimer.md) | `0x805cda59` | logic | 12 |
 | [MobfaceCameraInfo](MobfaceCameraInfo.md) | `0x22e87490` | object | 10 |
 | [MobfaceEntity](MobfaceEntity.md) | `0x77d41ea0` | object | 0 |
 | [MoneyAdaptor](MoneyAdaptor.md) | `0xc17ed7a5` | action | 3 |
@@ -196,7 +196,7 @@ updated: 2026-12-29
 | [PlayOccludedStream](PlayOccludedStream.md) | `0x2fcbb33f` | object | 0 |
 | [PlaySound](PlaySound.md) | `0xb1a6d45b` | audio | 9 |
 | [PressureComponent](PressureComponent.md) | `0x6ec5b058` | — | 3 |
-| [PrioritizeEvents](PrioritizeEvents.md) | `0x47e72b38` | logic | 42 |
+| [PrioritizeEvents](PrioritizeEvents.md) | `0x47e72b38` | logic | 43 |
 | [RailShootingCameraInfo](RailShootingCameraInfo.md) | `0x8e19a048` | object | 26 |
 | [RenderingParams](RenderingParams.md) | `0xc449d5d2` | action | 3 |
 | [RewardDestructible](RewardDestructible.md) | `0x3fb43b57` | object | 6 |
@@ -222,7 +222,7 @@ updated: 2026-12-29
 | [SheenTODMessage](SheenTODMessage.md) | `0xe113a0f7` | object | 4 |
 | [SimNpc](SimNpc.md) | `0xd7e44d6a` | action | 8 |
 | [SimpleCarAudio](SimpleCarAudio.md) | `0x2c710094` | — | 22 |
-| [SimpleChatterBox](SimpleChatterBox.md) | `0xee0eb534` | action | 13 |
+| [SimpleChatterBox](SimpleChatterBox.md) | `0xee0eb534` | action | 15 |
 | [SitObject](SitObject.md) | `0xd5f282bd` | object | 7 |
 | [SpawnPoint](SpawnPoint.md) | `0xfbf7edd5` | spawn | 7 |
 | [SpecificNpcRequester](SpecificNpcRequester.md) | `0xd31f07cd` | spawn | 2 |
@@ -245,7 +245,7 @@ updated: 2026-12-29
 | [TestEntityExists](TestEntityExists.md) | `0x5fef7f11` | logic | 4 |
 | [TestFamilySettings](TestFamilySettings.md) | `0x4f610139` | logic | 6 |
 | [TestLastDamage](TestLastDamage.md) | `0x739d2757` | logic | 6 |
-| [TestScore](TestScore.md) | `0xf776aa00` | logic | 5 |
+| [TestScore](TestScore.md) | `0xf776aa00` | logic | 6 |
 | [TestTimeOfDay](TestTimeOfDay.md) | `0xf40bce26` | logic | 5 |
 | [TestUpgrade](TestUpgrade.md) | `0xfe615a2a` | logic | 5 |
 | [TextBox](TextBox.md) | `0xe78a9a7e` | action | 17 |
@@ -341,7 +341,7 @@ updated: 2026-12-29
 | [0xc640736f](class-c640736f.md) | `0xc640736f` | action | 1 |
 | [0xc880d37d](class-c880d37d.md) | `0xc880d37d` | — | 1 |
 | [0xdb764b83](class-db764b83.md) | `0xdb764b83` | — | 1 |
-| [0xdb90da76](class-db90da76.md) | `0xdb90da76` | action | 56 |
+| [0xdb90da76](class-db90da76.md) | `0xdb90da76` | action | 60 |
 | [0xdf0a26e8](class-df0a26e8.md) | `0xdf0a26e8` | — | 11 |
 | [0xe851e4f3](class-e851e4f3.md) | `0xe851e4f3` | — | 9 |
 | [0xf3aab20f](class-f3aab20f.md) | `0xf3aab20f` | action | 1 |

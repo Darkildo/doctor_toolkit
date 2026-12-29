@@ -4,9 +4,9 @@ status: partial
 confidence: bench
 editions: ["1.0.789.0"]
 stages: [72, 73, 74, 78]
-sources: ["docs/scripts.md §9", "docs/logic-graph.md §1", "data/gf2/messages.toml", "docs/analysis/lua-api.md §2", "docs/analysis/game-bench.md §35", "docs/analysis/message-bus.md §4", "data/gf2/bus_sites.tsv", "docs/analysis/game-bench.md §36", "godfather2.exe 0x0045CA00, 0x004C8510"]
+sources: ["docs/scripts.md §9", "docs/logic-graph.md §1", "data/gf2/messages.toml", "docs/analysis/lua-api.md §2", "docs/analysis/game-bench.md §35", "docs/analysis/message-bus.md §4", "data/gf2/bus_sites.tsv", "docs/analysis/game-bench.md §36", "godfather2.exe 0x0045CA00, 0x004C8510", "docs/analysis/message-bus.md §4.1"]
 tags: [question, lua, messages]
-updated: 2026-11-16
+updated: 2026-12-29
 ---
 # Что лежит в данных сообщения (`data`) и как читать их из Lua
 
@@ -16,17 +16,14 @@ updated: 2026-11-16
 
 - Объекты SimGroup кладут указатель на объект (таблица `0x00E31E2C`: на себя или на вошедшего в триггер) либо пересылают полученное слово; у сообщений движка — 18 своих структур.
 - Имя типа в подписке (`"BasePtrMsgData*"`, `0x00473EC0`) кодом не читается.
-- В типах поле `data` заполнено у 310 из 645 имён движка (у 277 — для всех найденных отправителей) и у 33 023 из 42 088 сообщений файлов игры (у 32 890 — для всех отправителей); источник — места кода (`data/gf2/bus_sites.tsv`) и таблица `class_data` в `data/gf2/messages.toml`, уверенность `exe`.
+- В типах поле `data` заполнено у 311 из 645 имён движка (у 280 — для всех найденных отправителей) и у 33 061 из 42 120 сообщений файлов игры (у 32 928 — для всех отправителей); источник — места кода (`data/gf2/bus_sites.tsv`) и таблица `class_data` в `data/gf2/messages.toml`, уверенность `exe`.
 - Lua `SendMessage(имя, второй, данные)` берёт данные из третьего аргумента: число → указатель на `f32`, строка → указатель на копию строки (`exe`, проверено на стенде).
 
-Не установлено:
-
-- чей объект в данных у `Checkpoint`, `StandardDamageComponent`, `GenericCSA`, `TeamCapturableCSA`; данные остальных классов-отправителей (11 082 сообщения каталога остаются `unknown`); У `InterestingObject` (персонаж-пользователь), `SpawnPoint` (появившийся персонаж) и `FuncSpawn` (созданный объект) выяснено этапом 79 — `data/gf2/messages.toml`, `class_data`.
-- поля структуры урона (`0x00D6A7A8`) и точный смысл полей остальных структур.
+В `Checkpoint` (`0x008FC090`) и `TeamCapturableCSA` (`0x008DFDF0`, `0x008E0460`) передаётся сам объект. `GenericCSA` (`0x008DB4C0`) использует объект из ссылки в `+0x190`, без него сообщение не шлёт. Два выхода `StandardDamageComponent` (`+0x54`, `+0x64`) передают объект из `+0x28` или пустую ссылку. Выход `+0x5C` отправляется без данных через секунду (`0x009AF9CC`).
 
 ## Следующий шаг
 
-Для классов без записи в `class_data` прочитать место отправки (строки `[obj+…]` рядом с читателем класса в `data/gf2/bus_sites.tsv`) и откуда берётся объект; на стенде — `live log --messages` с протоколом 8 показывает объект в данных. Сторону Lua — разобрать вызов приёмника (`f(self, имя, nil, данные)`) и функции над `data`.
+Проследить запись ссылок в `+0x190` и `+0x28`, сверить GUID в `live log --messages`. Остались поля структуры урона `0x00D6A7A8` и данные классов без записи в `class_data`.
 
 ## Связанное
 

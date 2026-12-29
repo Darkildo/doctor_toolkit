@@ -6,7 +6,7 @@ editions: ["1.0.789.0"]
 stages: [72, 75]
 sources: ["docs/formats/dialogues.md §2", "docs/formats/dialogues.md §2.1", "docs/formats/dialogues.md §3", "docs/formats/dialogues.md §8", "docs/analysis/handing-out.md §7", "research/dialogue_exe.py"]
 tags: [exe, dialogues, speech]
-updated: 2026-11-16
+updated: 2026-12-29
 ---
 # Диалоги: загрузчики dlg и chv, узлы
 
@@ -37,10 +37,17 @@ updated: 2026-11-16
 | `0x006EB140` | читатель атрибутов `ChangeDialog` (таблица переходов `0x006EB2E8`) | handing-out.md §7.3 |
 | `0x00898330` | чтение флагов 0..6 NPC (номера запросов `0x0C`..`0x12`) | dialogues.md §2.1 |
 | `0x006F4840` | загрузчик `chv` (версия 3) | dialogues.md §3 |
+| `0x007CD190` | парные клипы игрока и персонажа при выборе | dialogues.md §2.3 |
+| `0x006ECA80` | выбор варианта клипа с маской использованных | dialogues.md §2.3 |
+| `0x00929AF0`, `0x00929B10` | два режима открытия интерфейса разговора | handing-out.md §7.2 |
+| `0x006EB900`, `0x006EB720` | плавный переход и запрос обратного перехода | handing-out.md §7.2 |
+| `0x00710260` | временная смена наборов речи персонажа | dialogues.md §3.1 |
+| `0x008E5B20` | выбор набора речи для услуги по ключу персонажа | dialogues.md §3.1 |
+| `0x006AD7F0`, `0x009A9520` | поиск ближайшего ведомого для реплики с флагом 0x200 | dialogues.md §3.2 |
 
 ## Что неизвестно
 
-Названы «переменные», которые встречаются в файлах игры и понятны по коду (`0x0C`…`0x12`, `0x23`, `0x24`, `0x27`, `0x5D`); остальные номера — [вопрос](../questions/dialogue-condition-variables.md).
+Оставшиеся номера запросов перечислены в [вопросе](../questions/dialogue-condition-variables.md).
 
 ## Подробнее
 

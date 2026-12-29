@@ -165,10 +165,10 @@ function GetEnvelopeValue(index, x) end
 -- returns: name: string
 function GetDuckCategoryName(category) end
 
--- register 0x0046804E, impl 0x00468290; conf exe
--- args: category: string|number, fade?: number, volume?: number, p4?: number, cutoff?: number, send?: number
+-- register 0x0046804E, impl 0x00468290; conf bench
+-- args: category: string|number, fade?: number, volume?: number, pitch?: number, cutoff?: number, send?: number
 -- returns: -
-function SetMixValues(category, fade, volume, p4, cutoff, send) end
+function SetMixValues(category, fade, volume, pitch, cutoff, send) end
 
 -- register 0x004680AE, impl 0x00468540; conf exe
 -- args: name: string|number, flag: boolean

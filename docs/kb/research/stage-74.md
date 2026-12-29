@@ -4,9 +4,9 @@ status: known
 confidence: bench
 editions: ["1.0.789.0"]
 stages: [74]
-sources: ["план исследований: решение владельца от 2026-11-16", "docs/analysis/lua-api.md §1", "docs/analysis/game-bench.md §35", "data/gf2/lua_api.toml", "research/lua_api.py"]
+sources: ["план исследований: решение владельца от 2026-11-16", "docs/analysis/lua-api.md §1", "docs/analysis/game-bench.md §35", "docs/analysis/game-bench.md §112", "data/gf2/lua_api.toml", "research/lua_api.py"]
 tags: [research, lua, scripts]
-updated: 2026-11-16
+updated: 2026-12-29
 ---
 # Этап 74: Lua-API движка
 
@@ -17,7 +17,7 @@ updated: 2026-11-16
 ## Что сделано
 
 - Найдены все регистрации функций Lua в exe: 195 функций (74 глобальные функции C, 37 методов таблиц, 6 функций встроенного Lua, 78 библиотечных) и 16 таблиц — `data/gf2/lua_api.toml`, [полный список](../exe/lua-functions.md); поиск и сверка — `research/lua_api.py`.
-- У всех 117 функций игры прочитаны аргументы, результаты и побочные эффекты; 63 проверены на стенде ([опыт](../experiments/lua-api-on-bench.md)).
+- У всех 117 функций игры прочитаны аргументы, результаты и побочные эффекты; 64 проверены на стенде ([первый опыт](../experiments/lua-api-on-bench.md) и [проверка высоты звука](../../analysis/game-bench.md) §112).
 - Описаны данные сообщений со стороны Lua, `Base` и группы, потоки EARS, таймеры, целые, полиция и транспорт, второе состояние Lua, запуск и `shutdown` — [Lua-API движка](../../analysis/lua-api.md).
 - ВМ тулкита получила сопрограммы; макет API и узлы визуальных скриптов приведены к найденному, новых узлов 15.
 

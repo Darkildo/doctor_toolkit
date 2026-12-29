@@ -1,12 +1,12 @@
 ---
 type: class
 status: partial
-confidence: data
+confidence: exe
 editions: ["1.0.789.0"]
-stages: [72, 73]
-sources: ["data/gf2/sim_classes.txt", "data/gf2/simgroup_schema.txt", "data/gf2/logic_schema.toml", "data/gf2/attr_types.toml"]
+stages: [72, 73, 79]
+sources: ["data/gf2/sim_classes.txt", "data/gf2/simgroup_schema.txt", "data/gf2/logic_schema.toml", "data/gf2/attr_types.toml", "data/gf2/class_behavior.toml"]
 tags: [simgroup, class, action]
-updated: 2026-11-16
+updated: 2026-12-29
 ---
 # Класс `DynamicJobChatterFiles`
 
@@ -15,7 +15,20 @@ updated: 2026-11-16
 - Хэш класса: `0x982310cc` — SDBM имени `DynamicJobChatterFiles` в нижнем регистре.
 - Класс объектов; категория в графе логики: `action`.
 - Пакеты нового объекта, базовый класс первым (в скобках — число атрибутов): [CAttributeHandler](CAttributeHandler.md) (1), [Base](Base.md) (1), [DynamicJobChatterFiles](DynamicJobChatterFiles.md) (26).
-- Поведение класса (обработчики сообщений, обновление) здесь не описано: см. ручной раздел и карту [логики](../maps/logic.md).
+- Поведение прочитано в коде `godfather2.exe`: раздел «Поведение» ниже.
+
+## Поведение
+
+Таблица выбора голоса при услуге. Атрибут 24 ChangeNPCSettings ссылается на неё. Восемь записей с шагом 0x24, в каждой ключ и два GUID наборов речи chv. Из 57 таблиц игры у 31 есть альтернативы.
+
+- Код класса прочитан частично: что осталось — в списке ниже (`data/gf2/class_behavior.toml`; адреса — издание 1.0.789.0).
+- Код: конструктор `0x008E58D0`, читатель атрибутов `0x008E5370`, обработчик сообщений `0x008E58C0`.
+- Обновление: В конструкторе и читателе подписки на тики не найдены.
+- Когда срабатывает: Обработчик сообщений пуст. Выбор вызывает 0x00710260 для активного задания, результат попадает в слот 3 персонажа.
+
+Что не выяснено:
+
+- Что означает младший бит +0xD4 в записи участника, не выяснено. Ключи 14 и 17 в общей схеме распознаны по битам как float, но выбор сравнивает целое слово.
 
 ## Атрибуты
 
@@ -24,28 +37,63 @@ updated: 2026-11-16
 | № | Вид | Роль | Имя | Смысл | Уверенность | Значений |
 |---:|---|---|---|---|---|---:|
 | 0 | string | — | — | — | — | 28 |
-| 1 | guid | ссылка на объект (GUID) | — | [`Ref<DynamicJob>`](DynamicJob.md) | роль: data, смысл: data | 57 |
-| 2 | hash | — | — | — | — | 57 |
-| 3 | guid | ссылка на ресурс | — | [`Res<chv>`](../resources/chv.md) | роль: data, смысл: data | 57 |
-| 4 | guid | ссылка на ресурс | — | [`Res<chv>`](../resources/chv.md) | роль: data, смысл: data | 31 |
-| 5 | hash | — | — | — | — | 57 |
-| 6 | guid | ссылка на ресурс | — | [`Res<chv>`](../resources/chv.md) | роль: data, смысл: data | 57 |
-| 7 | guid | ссылка на ресурс | — | [`Res<chv>`](../resources/chv.md) | роль: data, смысл: data | 31 |
-| 8 | hash | — | — | — | — | 57 |
-| 9 | guid | ссылка на ресурс | — | [`Res<chv>`](../resources/chv.md) | роль: data, смысл: data | 57 |
-| 10 | guid | ссылка на ресурс | — | [`Res<chv>`](../resources/chv.md) | роль: data, смысл: data | 31 |
-| 11 | hash | — | — | — | — | 57 |
-| 12 | guid | ссылка на ресурс | — | [`Res<chv>`](../resources/chv.md) | роль: data, смысл: data | 57 |
-| 13 | guid | ссылка на ресурс | — | [`Res<chv>`](../resources/chv.md) | роль: data, смысл: data | 31 |
-| 14 | float | — | — | — | — | 57 |
-| 15 | guid | ссылка на ресурс | — | [`Res<chv>`](../resources/chv.md) | роль: data, смысл: data | 57 |
-| 16 | guid | ссылка на ресурс | — | [`Res<chv>`](../resources/chv.md) | роль: data, смысл: data | 31 |
-| 17 | float | — | — | — | — | 57 |
-| 18 | guid | ссылка на ресурс | — | [`Res<chv>`](../resources/chv.md) | роль: data, смысл: data | 57 |
-| 19 | guid | ссылка на ресурс | — | [`Res<chv>`](../resources/chv.md) | роль: data, смысл: data | 31 |
-| 20 | hash | — | — | — | — | 57 |
-| 21 | guid | ссылка на ресурс | — | [`Res<chv>`](../resources/chv.md) | роль: data, смысл: data | 57 |
-| 22 | guid | ссылка на ресурс | — | [`Res<chv>`](../resources/chv.md) | роль: data, смысл: data | 31 |
+| 1 | guid | ссылка на объект (GUID) | `job` | [`Ref<DynamicJob>`](DynamicJob.md) | роль: data, имя: exe, смысл: data | 57 |
+| 2 | hash | параметр | `key_1` | — | имя: exe | 57 |
+| 3 | guid | ссылка на ресурс | `voice_1` | [`Res<chv>`](../resources/chv.md) | роль: data, имя: exe, смысл: data | 57 |
+| 4 | guid | ссылка на ресурс | `alternate_voice_1` | [`Res<chv>`](../resources/chv.md) | роль: data, имя: exe, смысл: data | 31 |
+| 5 | hash | параметр | `key_2` | — | имя: exe | 57 |
+| 6 | guid | ссылка на ресурс | `voice_2` | [`Res<chv>`](../resources/chv.md) | роль: data, имя: exe, смысл: data | 57 |
+| 7 | guid | ссылка на ресурс | `alternate_voice_2` | [`Res<chv>`](../resources/chv.md) | роль: data, имя: exe, смысл: data | 31 |
+| 8 | hash | параметр | `key_3` | — | имя: exe | 57 |
+| 9 | guid | ссылка на ресурс | `voice_3` | [`Res<chv>`](../resources/chv.md) | роль: data, имя: exe, смысл: data | 57 |
+| 10 | guid | ссылка на ресурс | `alternate_voice_3` | [`Res<chv>`](../resources/chv.md) | роль: data, имя: exe, смысл: data | 31 |
+| 11 | hash | параметр | `key_4` | — | имя: exe | 57 |
+| 12 | guid | ссылка на ресурс | `voice_4` | [`Res<chv>`](../resources/chv.md) | роль: data, имя: exe, смысл: data | 57 |
+| 13 | guid | ссылка на ресурс | `alternate_voice_4` | [`Res<chv>`](../resources/chv.md) | роль: data, имя: exe, смысл: data | 31 |
+| 14 | float | параметр | `key_5` | — | имя: exe | 57 |
+| 15 | guid | ссылка на ресурс | `voice_5` | [`Res<chv>`](../resources/chv.md) | роль: data, имя: exe, смысл: data | 57 |
+| 16 | guid | ссылка на ресурс | `alternate_voice_5` | [`Res<chv>`](../resources/chv.md) | роль: data, имя: exe, смысл: data | 31 |
+| 17 | float | параметр | `key_6` | — | имя: exe | 57 |
+| 18 | guid | ссылка на ресурс | `voice_6` | [`Res<chv>`](../resources/chv.md) | роль: data, имя: exe, смысл: data | 57 |
+| 19 | guid | ссылка на ресурс | `alternate_voice_6` | [`Res<chv>`](../resources/chv.md) | роль: data, имя: exe, смысл: data | 31 |
+| 20 | hash | параметр | `key_7` | — | имя: exe | 57 |
+| 21 | guid | ссылка на ресурс | `voice_7` | [`Res<chv>`](../resources/chv.md) | роль: data, имя: exe, смысл: data | 57 |
+| 22 | guid | ссылка на ресурс | `alternate_voice_7` | [`Res<chv>`](../resources/chv.md) | роль: data, имя: exe, смысл: data | 31 |
+| 23 | — | параметр | `key_8` | — | имя: exe | — |
+| 24 | — | параметр | `voice_8` | — | имя: exe | — |
+| 25 | — | параметр | `alternate_voice_8` | — | имя: exe | — |
+
+## Атрибуты по коду
+
+Как значение использует код читателя класса (`data/gf2/class_behavior.toml`): вид — `int`, `float`, `bool` (важно только «ноль или нет»), `flags` (проверяются отдельные биты), `enum`, `hash`, `string`, `guid`, `vec3`, `matrix`, `msg_in` (сообщение, которое объект слушает), `msg_out` (сообщение, которое он шлёт); поле — куда читатель кладёт значение в объекте. Атрибут, которого в пакете объекта нет, читатель получает как 0 или пустую строку. Уверенность `guess` — имя условное.
+
+| № | Имя | Вид по коду | Поле | Что делает | Код | Уверенность |
+|---:|---|---|---|---|---|---|
+| 1 | `job` | guid | `+0x50` | Задание, у которого проверяется активность +0x1A5. | `0x008E5370` | exe |
+| 2 | `key_1` | hash | `+0x70` | Сравнивается с ChatterComponent 6, выбирается первая совпавшая запись. | `0x008E5B20` | exe |
+| 3 | `voice_1` | guid | `+0x74` | Основной GUID chv. Используется также при пустом альтернативном GUID. | `0x008E5B20` | exe |
+| 4 | `alternate_voice_1` | guid | `+0x84` | GUID chv для случая, когда у участника роли 1 выставлен бит со значением 1 в +0xD4. | `0x008E5B20` | exe |
+| 5 | `key_2` | hash | `+0x94` | Сравнивается с ChatterComponent 6, выбирается первая совпавшая запись. | `0x008E5B20` | exe |
+| 6 | `voice_2` | guid | `+0x98` | Основной GUID chv. Используется также при пустом альтернативном GUID. | `0x008E5B20` | exe |
+| 7 | `alternate_voice_2` | guid | `+0xA8` | GUID chv для случая, когда у участника роли 1 выставлен бит со значением 1 в +0xD4. | `0x008E5B20` | exe |
+| 8 | `key_3` | hash | `+0xB8` | Сравнивается с ChatterComponent 6, выбирается первая совпавшая запись. | `0x008E5B20` | exe |
+| 9 | `voice_3` | guid | `+0xBC` | Основной GUID chv. Используется также при пустом альтернативном GUID. | `0x008E5B20` | exe |
+| 10 | `alternate_voice_3` | guid | `+0xCC` | GUID chv для случая, когда у участника роли 1 выставлен бит со значением 1 в +0xD4. | `0x008E5B20` | exe |
+| 11 | `key_4` | hash | `+0xDC` | Сравнивается с ChatterComponent 6, выбирается первая совпавшая запись. | `0x008E5B20` | exe |
+| 12 | `voice_4` | guid | `+0xE0` | Основной GUID chv. Используется также при пустом альтернативном GUID. | `0x008E5B20` | exe |
+| 13 | `alternate_voice_4` | guid | `+0xF0` | GUID chv для случая, когда у участника роли 1 выставлен бит со значением 1 в +0xD4. | `0x008E5B20` | exe |
+| 14 | `key_5` | hash | `+0x100` | Сравнивается с ChatterComponent 6, выбирается первая совпавшая запись. | `0x008E5B20` | exe |
+| 15 | `voice_5` | guid | `+0x104` | Основной GUID chv. Используется также при пустом альтернативном GUID. | `0x008E5B20` | exe |
+| 16 | `alternate_voice_5` | guid | `+0x114` | GUID chv для случая, когда у участника роли 1 выставлен бит со значением 1 в +0xD4. | `0x008E5B20` | exe |
+| 17 | `key_6` | hash | `+0x124` | Сравнивается с ChatterComponent 6, выбирается первая совпавшая запись. | `0x008E5B20` | exe |
+| 18 | `voice_6` | guid | `+0x128` | Основной GUID chv. Используется также при пустом альтернативном GUID. | `0x008E5B20` | exe |
+| 19 | `alternate_voice_6` | guid | `+0x138` | GUID chv для случая, когда у участника роли 1 выставлен бит со значением 1 в +0xD4. | `0x008E5B20` | exe |
+| 20 | `key_7` | hash | `+0x148` | Сравнивается с ChatterComponent 6, выбирается первая совпавшая запись. | `0x008E5B20` | exe |
+| 21 | `voice_7` | guid | `+0x14C` | Основной GUID chv. Используется также при пустом альтернативном GUID. | `0x008E5B20` | exe |
+| 22 | `alternate_voice_7` | guid | `+0x15C` | GUID chv для случая, когда у участника роли 1 выставлен бит со значением 1 в +0xD4. | `0x008E5B20` | exe |
+| 23 | `key_8` | hash | `+0x16C` | Сравнивается с ChatterComponent 6, выбирается первая совпавшая запись. | `0x008E5B20` | exe |
+| 24 | `voice_8` | guid | `+0x170` | Основной GUID chv. Используется также при пустом альтернативном GUID. | `0x008E5B20` | exe |
+| 25 | `alternate_voice_8` | guid | `+0x180` | GUID chv для случая, когда у участника роли 1 выставлен бит со значением 1 в +0xD4. | `0x008E5B20` | exe |
 
 ## Подробнее
 

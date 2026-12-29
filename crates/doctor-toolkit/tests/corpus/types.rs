@@ -65,7 +65,7 @@ fn the_message_catalogue_is_the_messages_of_the_game() {
             stats.never_sent,
             stats.never_heard
         ),
-        (42_088, 58_323, 72_241, 33_113, 150, 34, 1_001, 7_790)
+        (42_120, 58_362, 72_288, 33_154, 150, 34, 998, 7_784)
     );
     // The groups of the open enum and the usage the catalogue reports.
     let mut kinds: HashMap<&str, usize> = HashMap::new();
@@ -76,7 +76,7 @@ fn the_message_catalogue_is_the_messages_of_the_game() {
         *usage.entry(id.info().usage).or_default() += 1;
     }
     assert_eq!(kinds["engine"], 198);
-    assert_eq!(kinds["game"], 41_890);
+    assert_eq!(kinds["game"], 41_922);
     assert_eq!(game_types::message::engine_messages().len(), 645);
     assert_eq!(usage[&Usage::SentAndHeard], stats.connected);
     assert_eq!(usage[&Usage::HeardFromEngine], stats.from_engine);
@@ -126,12 +126,32 @@ fn value_lists_and_attribute_types_match_the_game() {
     let mut cities = BTreeSet::new();
     let mut venues = BTreeSet::new();
     let mut items = BTreeSet::new();
+    let mut item_keys = HashSet::new();
+    let mut item_targets = HashSet::new();
     // (packet class, attribute) → (values that fit the type, values).
     let mut seen: HashMap<(u32, u16), (u32, u32)> = HashMap::new();
     for g in &loaded {
         for o in &g.group.objects {
             for p in g.group.object_packets(o) {
                 let class = p.class.0;
+                if class == 0xdb90_da76 {
+                    // 0x00709F30 reads 28 pairs. Three of the keys look like
+                    // floats in the inferred schema, but 0x00709FC0 compares words.
+                    assert_eq!(p.attrs.len(), 56);
+                    for pair in p.attrs.chunks_exact(2) {
+                        let key = match &pair[0].value {
+                            Value::Hash(h) => h.0,
+                            Value::Float(f) => f.to_bits(),
+                            other => panic!("unexpected item key {other:?}"),
+                        };
+                        assert!(item_keys.insert(key));
+                        let Value::Guid(target) = &pair[1].value else {
+                            panic!("missing item target");
+                        };
+                        assert!(item_targets.insert(*target));
+                        assert!(packets_of[target].iter().any(|set| set.contains(&item)));
+                    }
+                }
                 for a in &p.attrs {
                     match (&a.value, a.index) {
                         (Value::String(s), 1) if class == family && o.class == family => {
@@ -190,6 +210,10 @@ fn value_lists_and_attribute_types_match_the_game() {
     assert_eq!(families.len(), 28);
     assert_eq!(cities, names("city"));
     assert_eq!(items, names("weapon"));
+    assert_eq!(item_keys.len(), 28);
+    for name in ["bass", "baseball_bat", "cigarette", "hammer", "cards"] {
+        assert!(item_keys.contains(&string_id(name)));
+    }
     let listed: BTreeSet<i64> = game_types::enum_def("venue")
         .unwrap()
         .values
@@ -251,12 +275,19 @@ fn the_bus_sites_are_calls_of_the_executable() {
     assert_eq!(calls_of(0x0040_8B80), 11);
     assert_eq!(calls_of(0x0040_8BB0), 23);
     assert_eq!(calls_of(0x0044_0590), 62);
+    assert_eq!(calls_of(0x0040_86B0), 23);
     let text = std::fs::read_to_string(
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/gf2/bus_sites.tsv"),
     )
     .unwrap();
     let hex = |s: &str| u32::from_str_radix(s.trim_start_matches("0x"), 16).unwrap();
+    // Every engine message name is ASCII. Invalid UTF-8 bytes become
+    // non-ASCII separators, so a substring ending at NUL still proves
+    // an exact byte match. Avoid scanning every byte for each of 717 rows.
+    let strings = String::from_utf8_lossy(&exe);
     let mut sends = HashSet::new();
+    let mut priority_sites = HashSet::new();
+    let mut trigger_names = BTreeSet::new();
     let mut rows = 0;
     for line in text.lines().filter(|l| !l.starts_with('#')) {
         let f: Vec<&str> = line.split('\t').collect();
@@ -264,15 +295,21 @@ fn the_bus_sites_are_calls_of_the_executable() {
         let (site, target) = (hex(f[1]), hex(f[3]));
         assert_eq!(call_at(site), Some(target), "{line}");
         rows += 1;
+        if site == 0x004C_1FF8 {
+            assert_eq!(f[5], "obj:0x00E31E2C");
+            trigger_names.insert(f[4]);
+        }
         match f[0] {
+            "listen" if target == 0x0040_86B0 => {
+                priority_sites.insert(site);
+            }
             "send" if target == 0x0040_8A00 => {
                 sends.insert(site);
             }
             "name" => {
-                let name = f[4].as_bytes();
+                let name = f[4];
                 assert!(
-                    exe.windows(name.len() + 1)
-                        .any(|w| &w[..name.len()] == name && w[name.len()] == 0),
+                    name.is_ascii() && strings.contains(&format!("{name}\0")),
                     "{line}"
                 );
                 assert!(
@@ -285,7 +322,12 @@ fn the_bus_sites_are_calls_of_the_executable() {
     }
     // Every broadcast call of the executable has its row.
     assert_eq!(sends.len(), 688);
-    assert_eq!(rows, 2747);
+    assert_eq!(priority_sites.len(), 23);
+    assert_eq!(
+        trigger_names,
+        BTreeSet::from(["iMsgReverseTrigger", "iMsgTrigger"])
+    );
+    assert_eq!(rows, 2771);
 }
 
 /// Stage 79, `0x00446BF0`: the loader does not walk the `Base` packet of a
@@ -305,6 +347,14 @@ fn the_second_flag_byte_of_an_object_is_its_base_attribute() {
     for g in &loaded {
         for o in &g.group.objects {
             objects += 1;
+            // Base(string) in Lua expands just four low bytes to four
+            // little-endian words. No GUID in a shipped SimGroup fits.
+            assert!(
+                o.guid.0.chunks_exact(4).any(|word| word[1..] != [0; 3]),
+                "{} {}",
+                g.stream,
+                o.guid
+            );
             let has_base = g.group.object_packets(o).any(|p| p.class.0 == base);
             let value = match g.group.attr(o, base, 0) {
                 Some(Value::Int(v)) => *v as u32,

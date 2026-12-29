@@ -1,12 +1,12 @@
 ---
 type: class
 status: partial
-confidence: data
+confidence: exe
 editions: ["1.0.789.0"]
 stages: [72]
-sources: ["data/gf2/sim_classes.txt", "data/gf2/simgroup_schema.txt", "data/gf2/logic_schema.toml"]
+sources: ["data/gf2/sim_classes.txt", "data/gf2/simgroup_schema.txt", "data/gf2/logic_schema.toml", "data/gf2/tunables.toml"]
 tags: [simgroup, class, object]
-updated: 2026-11-16
+updated: 2026-12-29
 ---
 # Класс `FollowCameraInfo`
 
@@ -23,7 +23,7 @@ updated: 2026-11-16
 
 | № | Вид | Роль | Имя | Смысл | Уверенность | Значений |
 |---:|---|---|---|---|---|---:|
-| 0 | float | — | — | — | — | 1 |
+| 0 | float | параметр | `fov_degrees` | — | роль: exe, имя: exe | 1 |
 | 1 | float | — | — | — | — | 1 |
 | 2 | float | — | — | — | — | 1 |
 | 3 | float | — | — | — | — | 1 |
@@ -71,6 +71,14 @@ updated: 2026-11-16
 | 47 | float | — | — | — | — | 1 |
 | 49 | float | — | — | — | — | 1 |
 
+## Параметры игры
+
+Атрибуты этого класса в списке параметров мастера «Изменить параметры игры» (`data/gf2/tunables.toml`):
+
+| Параметр | Атрибут | Вид | Подпись |
+|---|---:|---|---|
+| `world.follow_camera.fov` | 0 | float | Follow camera: field of view |
+
 ## Подробнее
 
 - [Список классов](index.md)
@@ -80,5 +88,5 @@ updated: 2026-11-16
 <!-- kb:manual:begin -->
 ## Заметки
 
-_Пока пусто._
+Атрибут 0 задаёт угол камеры следования в градусах. В глобальном потоке он равен 67,5. Читатель `0x006D03F0` пишет значение в `0x00E51104`, где исходно лежит 60. В `0x006D20F5` и `0x006D270F` камера получает результат перевода в радианы по `+0x50`. В [сравнении на стенде](../../analysis/game-bench.md) §113.1 правка 67,5° → 85° расширила вертикальный угол на бегу с 41,2° до 54,5°. Угол в покое остался 36,0°. Подробно — [рендер](../../analysis/renderer.md) §12.4.
 <!-- kb:manual:end -->

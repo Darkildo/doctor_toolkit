@@ -6,7 +6,7 @@ editions: ["1.0.789.0"]
 stages: [72]
 sources: ["data/gf2/sim_classes.txt", "data/gf2/simgroup_schema.txt", "data/gf2/logic_schema.toml"]
 tags: [simgroup, class, ui]
-updated: 2026-11-16
+updated: 2026-12-29
 ---
 # Класс `UIFanfare`
 
@@ -23,8 +23,8 @@ updated: 2026-11-16
 
 | № | Вид | Роль | Имя | Смысл | Уверенность | Значений |
 |---:|---|---|---|---|---|---:|
-| 0 | string | вход (сообщение, которое объект слушает) | `show` | `MsgIn` | роль: exe, имя: data | 32 |
-| 1 | hash | параметр | `text` | — | роль: exe, имя: guess | 32 |
+| 0 | string | вход (сообщение, которое объект слушает) | `show` | `MsgIn` | роль: exe, имя: exe | 32 |
+| 1 | hash | параметр | `text` | — | роль: exe, имя: exe | 32 |
 
 ## Подробнее
 

@@ -285,6 +285,11 @@ data = "forward"
 conf = "exe"
 source = "0x0047A1C0"
 
+[class_data.PrioritizeEvents]
+data = "none"
+conf = "exe"
+source = "0x006AA660"
+
 [class_data.TriggerRandom]
 data = "forward"
 conf = "exe"
@@ -302,8 +307,8 @@ source = "0x0082632E"
 
 [class_data.TriggerBase]
 data = "forward"
-who = "who entered or left: the volume sends itself iMsgTrigger with a pointer to that object and passes its data on"
-who_ru = "кто вошёл или вышел: объём сам себе шлёт iMsgTrigger с указателем на этот объект и передаёт его данные дальше"
+who = "the entity touching the volume, passed on from iMsgTrigger or iMsgReverseTrigger"
+who_ru = "сущность, коснувшаяся объёма, из данных iMsgTrigger или iMsgReverseTrigger"
 conf = "exe"
 source = "0x004C13CA, 0x004C1FF8"
 
@@ -351,22 +356,22 @@ source = "0x00810FEC, 0x00810EE9"
 
 [class_data.Checkpoint]
 data = "object"
-who = "not read"
-who_ru = "чей — не прочитано"
+who = "the checkpoint itself"
+who_ru = "сама контрольная точка"
 conf = "exe"
 source = "0x008FC0E2, 0x008FC114"
 
 [class_data.GenericCSA]
 data = "object"
-who = "not read"
-who_ru = "чей — не прочитано"
+who = "the object stored at +0x190 (no send if null)"
+who_ru = "объект по +0x190 (при пустой ссылке отправки нет)"
 conf = "exe"
 source = "0x008DB519"
 
 [class_data.TeamCapturableCSA]
 data = "object"
-who = "not read"
-who_ru = "чей — не прочитано"
+who = "the sender itself"
+who_ru = "сам отправитель"
 conf = "exe"
 source = "0x008DFEA5, 0x008E04F9"
 

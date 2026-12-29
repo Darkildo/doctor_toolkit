@@ -6,7 +6,7 @@ editions: ["1.0.789.0"]
 stages: [78]
 sources: ["docs/analysis/message-bus.md §4", "data/gf2/messages.toml", "data/gf2/bus_sites.tsv", "docs/analysis/game-bench.md §36", "godfather2.exe 0x0045CA00, 0x00476C80, 0x0047A1C0, 0x004C8510"]
 tags: [message-bus, data, simgroup]
-updated: 2026-11-16
+updated: 2026-12-29
 ---
 # Данные сообщения
 
@@ -19,14 +19,15 @@ updated: 2026-11-16
 - **Указатель на объект**, таблица `0x00E31E2C`: `{таблица, объект + 0x48, следующий}` — звено списка безопасных указателей объекта. Конструктор `0x0045CA00`. Объект — `[данные + 4] − 0x48`.
 - Шлюзы и автотриггеры кладут указатель на **себя**: `TriggerAuto`, `AndEventGate`, `OrEventGate` (у `OrEventGate` проверено на стенде).
 - Реле **пересылают** слово данных пришедшего сообщения: `MultiManager`, `TriggerRandom`, `VariableSwitch`, `TestTimeOfDay`. Объём (`TriggerBase`) пересылает данные `iMsgTrigger`, а в них — **кто вошёл**. Поэтому в конце цепочки в данных лежит тот, кто её начал.
+- `Checkpoint` и `TeamCapturableCSA` передают себя. `GenericCSA` использует объект из ссылки в `+0x190`, `StandardDamageComponent` на двух выходах берёт ссылку из `+0x28`. У `InterestingObject` это персонаж, который им пользуется, у `SpawnPoint` и `FuncSpawn` появившийся объект.
 - Без данных шлют: `PhoneMessage`, `ScriptedSequence`, `TestBuildingState`, `TestUpgrade`, `TriggerDistance`, `TriggerFollow`, `SimpleChatterBox`, ролики, `score`.
 - У сообщений движка — свои структуры (здание, раздражитель ИИ, событие счёта, взрыв…): 18 таблиц методов, ключи и поля — в [сообщениях файлов игры](../messages/game-messages.md) (`data_type` в `data/gf2/messages.toml`).
 - Lua `SendMessage(имя, второй, данные)`: число → указатель на `f32`, строка → указатель на копию строки, userdata → тело; данные берутся из третьего аргумента (`exe`, `bench`). `SendMessageEx` кладёт объект `0x00E365DC` с парами «значение, тип».
-- В типах тулкита слово данных известно у 310 имён движка и у 33 023 из 42 088 сообщений файлов игры; [модуль связи](live-module.md) пишет в журнал GUID объекта из данных.
+- В типах тулкита слово данных известно у 311 имён движка и у 33 061 из 42 120 сообщений файлов игры; [модуль связи](live-module.md) пишет в журнал GUID объекта из данных.
 
 ## Что неизвестно
 
-- Чей объект кладут `InterestingObject`, `Checkpoint`, `SpawnPoint`, `StandardDamageComponent`, `GenericCSA`; поля структуры урона; как приёмник Lua читает `data` — [вопрос](../questions/lua-message-data.md).
+- Происхождение ссылок у `StandardDamageComponent` и `GenericCSA`, поля структуры урона — [вопрос](../questions/lua-message-data.md).
 
 ## Подробнее
 

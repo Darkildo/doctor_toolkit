@@ -20,7 +20,9 @@ use crate::resource::auc::{AudioConfig, TYPE_AUC};
 use crate::resource::audio::{Sample, TYPE_SBK};
 use crate::resource::chv::{ChatterSet, TYPE_CHV};
 use crate::resource::get::SpeechEvent;
-use crate::resource::mix::{LEVEL_TIMES, LEVEL_VOLUME, Mix, MixChannel, TYPE_MIX, stored_name};
+use crate::resource::mix::{
+    LEVEL_TIMES, LEVEL_VOLUME, LEVEL_VOLUME_OVERRIDE, Mix, MixChannel, TYPE_MIX, stored_name,
+};
 use crate::resource::sbk::{SoundBank, emx_name, name_hash};
 use crate::sound_import::{Note, SoundOptions, Source, new_bank_sound};
 use crate::voice;
@@ -624,6 +626,7 @@ pub fn edit_mix(game: &GameInstance, ws: &mut Workspace, edit: &MixEdit) -> Resu
                 .first()
                 .map_or([-1.0, -1.0, 1.0, 1.0, 0.0, -1.0, 0.0, 0.0], |c| c.levels);
             levels[LEVEL_VOLUME] = 1.0;
+            levels[LEVEL_VOLUME_OVERRIDE] = -1.0;
             mix.channels.push(MixChannel {
                 category: hash,
                 levels,
@@ -635,7 +638,7 @@ pub fn edit_mix(game: &GameInstance, ws: &mut Workspace, edit: &MixEdit) -> Resu
             if !(0.0..=1.0).contains(&v) {
                 return invalid("the volume must be 0..1");
             }
-            channel.levels[LEVEL_VOLUME] = v;
+            channel.set_volume(v);
         }
         if let Some(v) = edit.frequency {
             channel.frequency = v;

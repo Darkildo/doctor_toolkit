@@ -4,7 +4,7 @@ status: partial
 confidence: bench
 editions: ["1.0.789.0"]
 stages: [72, 73, 23, 48, 75, 85]
-sources: ["docs/formats/trb.md", "docs/formats/score.md", "docs/analysis/game-bench.md §71", "docs/analysis/live-link.md §13.4", "docs/analysis/tunables.md §2 «Экономика», §3", "docs/analysis/game-bench.md §31.3", "data/gf2/enums.toml", "data/gf2/attr_types.toml", "docs/analysis/handing-out.md §4", "docs/analysis/game-bench.md §39"]
+sources: ["docs/formats/trb.md", "docs/formats/score.md", "docs/analysis/game-bench.md §109", "docs/analysis/game-bench.md §71", "docs/analysis/live-link.md §13.4", "docs/analysis/tunables.md §2 «Экономика», §3", "docs/analysis/game-bench.md §31.3", "data/gf2/enums.toml", "data/gf2/attr_types.toml", "docs/analysis/handing-out.md §4", "docs/analysis/game-bench.md §39"]
 tags: [economy, money, family, buildings, rewards]
 updated: 2026-12-29
 ---
@@ -29,7 +29,7 @@ updated: 2026-12-29
 - Книги семьи — `Family+0x230`: доход по категориям `+0xA4`, число категорий `+0xD0` = 11 (`0x00892910`).
 - `AddMoney(this, сумма, категория)` — `0x008C09A0` (`thiscall`, `RET 8`): книги, `+0x100` с ограничением снизу 0, для `corleone` — обновление счётчика (`0x008BCAF0`, `0x0093B0E0`). Её зовут награды игры (`0x007DD518`, `0x007E787A` — категория 5).
 - Категории книг названы таблицей статистики паузы (`0x00E547F8`, этап 75): 0 — `MONEY_RACKET`, 1 — `MONEY_EXTORTION`, 2 — `MONEY_LAUNDERING`, 4 — `MONEY_OTHER_INCOME`, 5 — `MONEY_BRIBES_PAYOFFS`; сумма всех книг — `MONEY_LIFETIME_INCOME` (`0x00892390`).
-- Живая связь начисляет через `AddMoney` с категорией 5 — той же, что награды игры. На стенде: `+12345` — счётчик `$12,345`, `--set 500` — `$500`; после `-stream` у всех семей 0 денег.
+- Живая связь начисляет через `AddMoney` с категорией 5, как при вызове из `0x007E787A`. На стенде: `+12345` — счётчик `$12,345`, `--set 500` — `$500`; после `-stream` у всех семей 0 денег.
 - [Building](../classes/Building.md) (128 объектов: 113 в одиночной игре и 15 на картах мультиплеера; 122 разных номера) хранит номер заведения (атрибут 0), тип (атрибут 1, [имена](../questions/building-type-names.md)), хэш города (3), хэш семьи-владельца (4), события и строки интерфейса; список — перечисление [`venue`](../enums/venue.md). Тот же номер заведения стоит ещё в 16 атрибутах (`CMD_SetVenueID` у `Destructible` и `Door`, `BuildingArea` 0, `NPCRequester` 0, `TestBuildingOwnership` 0 …); `JobReward` — иконки и события; `DynamicJob`, `HitMission` — события.
 - `Reduced Law Costs` (`UpgradeData` 19 и 20 = 0,5): цена взятки и потери при аресте и гибели ([вопрос](../questions/reduced-law-costs.md)). `Bank` 0 = 10000 — деньги в хранилище в начале и наибольшие, 1 = 5000 — пополнение (`0x006AC060`, `0x006AC420`).
 - Владение заведением проверяет класс `TestBuildingOwnership` (используется в логике укреплений, см. [семьи](families.md)).
@@ -38,12 +38,12 @@ updated: 2026-12-29
 - Наличные — предмет [Item](../classes/Item.md) «Cash» (вид 28): при получении игроком `Item.4` идёт в книгу 4 (`0x007A4520`). Выдать его можно `GiveItemRelay` — на стенде +100. Нулевая и отрицательная сумма пропускаются.
 - Как положить игрока в данные сообщения без объёма — «счёт»: [выдача из логики](../../analysis/handing-out.md) §4.3, пример `examples/trader`.
 
-## Что неизвестно
+- Десять одиночных выплат [score](../../formats/score.md) меняются параметрами `economy.reward.*`. При двух вызовах `reward_cash_event` через `ExecuteScoreEvent` с нуля баланс и книга 4 выросли до 3 000. С заменой суммы 1 500 на 17 оба выросли до 34 ([стенд](../../analysis/game-bench.md) §109).
 
-- Денежные награды (`reward_cash_event` и другие) — действия `score`, тулкит их не меняет.
+## Что неизвестно
 - [Новое заведение целиком](../questions/new-venue-by-hand.md): захват руками не проверен.
 - [Проверить из логики, хватает ли денег](../questions/money-check-in-logic.md), нечем.
-- Что пишется в книги 3, 7 и 8; 6 — охрана, 9 — навыки и лицензии (стенд), 10 — прочие расходы (код). Почему награды идут в книгу «взяток и откупов».
+- Что пишется в книги 3, 7 и 8; 6 — охрана, 9 — навыки и лицензии (стенд), 10 — прочие расходы (код). Почему награда из `0x007E787A` идёт в книгу «взяток и откупов».
 
 ## Подробнее
 

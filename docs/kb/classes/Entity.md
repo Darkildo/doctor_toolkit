@@ -1,12 +1,12 @@
 ---
 type: class
 status: partial
-confidence: data
+confidence: exe
 editions: ["1.0.789.0"]
-stages: [72, 73]
-sources: ["data/gf2/sim_classes.txt", "data/gf2/simgroup_schema.txt", "data/gf2/logic_schema.toml", "data/gf2/attr_types.toml"]
+stages: [72, 73, 79]
+sources: ["data/gf2/sim_classes.txt", "data/gf2/simgroup_schema.txt", "data/gf2/logic_schema.toml", "data/gf2/attr_types.toml", "data/gf2/class_behavior.toml"]
 tags: [simgroup, class, object]
-updated: 2026-11-16
+updated: 2026-12-29
 ---
 # Класс `Entity`
 
@@ -16,7 +16,27 @@ updated: 2026-11-16
 - Класс объектов; категория в графе логики: `object`.
 - Пакеты нового объекта, базовый класс первым (в скобках — число атрибутов): [CAttributeHandler](CAttributeHandler.md) (1), [Base](Base.md) (1), [CSystemCommands](CSystemCommands.md) (5), [Entity](Entity.md) (5).
 - Пакет этого класса есть у объектов классов (36): [AICarBehavior](AICarBehavior.md), [Animated](Animated.md), [Building](Building.md), [BuildingWindow](BuildingWindow.md), [ClassCapturableCSA](ClassCapturableCSA.md), [ClassCSA](ClassCSA.md), [ClassTeamCSA](ClassTeamCSA.md), [CommonNPC](CommonNPC.md), [CSADestructible](CSADestructible.md), [CSADoor](CSADoor.md), [CSAPhone](CSAPhone.md), [CSAPhoneReceiver](CSAPhoneReceiver.md), и ещё 24.
-- Поведение класса (обработчики сообщений, обновление) здесь не описано: см. ручной раздел и карту [логики](../maps/logic.md).
+- Поведение прочитано в коде `godfather2.exe`: раздел «Поведение» ниже.
+
+## Поведение
+
+Общий пакет модели, групп и освещения сущностей. Интерьерное и наружное освещение управляют одним битом. При установке обоих флагов важен порядок чтения.
+
+- Код класса прочитан частично: что осталось — в списке ниже (`data/gf2/class_behavior.toml`; адреса — издание 1.0.789.0).
+- Код: читатель атрибутов `0x0046F160`, обработчик сообщений `0x0046EFC0`.
+- Обновление: При iMsgRunningTick вызывает виртуальный метод +0x100, при дополнительном условии перед ним +0x144.
+- Когда срабатывает: Реакция на видимость относится только к сообщениям с данными, равными полю +0x1C.
+
+Реакции обработчика сообщений:
+
+| Сообщение | Что делает | Шлёт | Код |
+|---|---|---|---|
+| `iMsgStreamVisible` | При бите 0x2000 в +0x15E и совпадении данных сбрасывает байт +0x170 и вызывает 0x00471DB0(1). | — | `0x0046EFC0` |
+| `iMsgStreamHidden` | При тех же условиях ставит байт +0x170 и вызывает 0x00471DB0(0). | — | `0x0046EFC0` |
+
+Что не выяснено:
+
+- Назначение остальных битов атрибута 0, семантика каждой группы и результат переключения освещения на экране не установлены.
 
 ## Атрибуты
 
@@ -24,11 +44,23 @@ updated: 2026-11-16
 
 | № | Вид | Роль | Имя | Смысл | Уверенность | Значений |
 |---:|---|---|---|---|---|---:|
-| 0 | int | — | — | — | — | 1 |
-| 1 | guid | ссылка на ресурс | `CMD_SetModel` | [`Res<metamodel>`](../resources/metamodel.md) | роль: data, имя: data, смысл: data | 9897 |
-| 2 | string | — | — | — | — | 7 |
-| 3 | int | — | `CMD_SetInteriorLit` | `Bool` | имя: data, смысл: guess | 524 |
-| 4 | int | — | `CMD_SetExteriorLit` | `Bool` | имя: data, смысл: guess | 170 |
+| 0 | int | параметр | `flags` | — | имя: exe | 1 |
+| 1 | guid | ссылка на ресурс | `model` | [`Res<metamodel>`](../resources/metamodel.md) | роль: data, имя: exe, смысл: data | 9897 |
+| 2 | string | параметр | `group` | — | имя: exe | 7 |
+| 3 | int | параметр | `interior_lit` | `Bool` | имя: exe, смысл: exe | 524 |
+| 4 | int | параметр | `exterior_lit` | `Bool` | имя: exe, смысл: exe | 170 |
+
+## Атрибуты по коду
+
+Как значение использует код читателя класса (`data/gf2/class_behavior.toml`): вид — `int`, `float`, `bool` (важно только «ноль или нет»), `flags` (проверяются отдельные биты), `enum`, `hash`, `string`, `guid`, `vec3`, `matrix`, `msg_in` (сообщение, которое объект слушает), `msg_out` (сообщение, которое он шлёт); поле — куда читатель кладёт значение в объекте. Атрибут, которого в пакете объекта нет, читатель получает как 0 или пустую строку. Уверенность `guess` — имя условное.
+
+| № | Имя | Вид по коду | Поле | Что делает | Код | Уверенность |
+|---:|---|---|---|---|---|---|
+| 0 | `flags` | flags | `+0x15E` | Маски 1, 2, 4, 8, 16 управляют соответственно битами 0x2, 0x20, 0x40, 0x200, 0x2000. Последняя добавляет или снимает подписки на видимость потока. | `0x0046F160` | exe |
+| 1 | `model` | guid | — | CMD_SetModel. Непустой GUID проходит через 0x00421170 в виртуальный метод +0xF0. Все 30 746 ссылок в пакетах указывают на metamodel. | `0x0046F160` | exe |
+| 2 | `group` | string | `+0x148` | Непустое имя регистрирует объект в группе (0x0043C390). Номер определяет бит в паре слов +0x148 и +0x14C. | `0x0043C390` | exe |
+| 3 | `interior_lit` | bool | `+0x15E` | CMD_SetInteriorLit. Результат сравнения с нулём передаётся в 0x00470A10. При изменении ставит или снимает бит 0x1000. Текущее значение берёт у корня цепочки +0x68 (0x004709E0). | `0x0046F160` | exe |
+| 4 | `exterior_lit` | bool | `+0x15E` | CMD_SetExteriorLit. Ненулевое значение снимает бит 0x1000, при наличии объекта +0x164 вызывает 0x0046E3A0, затем виртуальный метод +0x5C. Ноль ничего не меняет. | `0x0046F160` | exe |
 
 ## Подробнее
 

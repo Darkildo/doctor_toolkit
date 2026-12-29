@@ -4,9 +4,9 @@ status: known
 confidence: exe
 editions: ["1.0.789.0"]
 stages: [72, 35, 58, 59]
-sources: ["docs/analysis/live-link.md §3", "docs/analysis/live-link.md §12.2", "docs/analysis/renderer.md §5", "docs/analysis/performance.md §10.3", "docs/analysis/game-bench.md §29", "docs/analysis/game-bench.md §31.2", "crates/doctor-toolkit-live/src/addr.rs", "crates/doctor-toolkit-live/src/render.rs", "crates/doctor-toolkit-render-asi/src/fov.rs"]
+sources: ["docs/analysis/live-link.md §3", "docs/analysis/live-link.md §12.2", "docs/analysis/renderer.md §5", "docs/analysis/performance.md §10.3", "docs/analysis/game-bench.md §29", "docs/analysis/game-bench.md §31.2", "crates/doctor-toolkit-live/src/addr.rs", "crates/doctor-toolkit-live/src/render.rs", "crates/doctor-toolkit-render-asi/src/fov.rs", "docs/analysis/renderer.md §12", "research/render_commands.py"]
 tags: [exe, camera, fov, view]
-updated: 2026-11-16
+updated: 2026-12-29
 ---
 # Камера: менеджер камер, виды, угол обзора
 
@@ -29,6 +29,9 @@ updated: 2026-11-16
 | `0x0056C640` | обратная матрица (из сеттера вида) | live-link.md §12.2; crates/doctor-toolkit-live/src/addr.rs |
 | `0x00423900` | пересчёт плоскостей и проекции вида | live-link.md §12.2; renderer.md §5 |
 | `0x00424D70` | менеджер камер на `iMsgRunningPostTick` (→ `0x004252E0`) | live-link.md §12.2 |
+| `0x006D03F0`, `0x006D05D2` | чтение пакета `FollowCameraInfo` и запись угла в градусах | renderer.md §12.4 |
+| `0x00E51104` | данные: угол камеры следования (исходно 60, в данных игры 67,5) | renderer.md §12.4 |
+| `0x006D20F5`, `0x006D270F` | перевод в радианы и запись в поле камеры `+0x50` | renderer.md §12.4 |
 | `0x004252E0` | менеджер камер: список камер по 0x1D0 байт (угол `+0x30`, режим `+0x38`) | live-link.md §12.2; renderer.md §5 |
 | `0x00425EA0` | менеджер камер пишет вид, которым рисуется кадр | live-link.md §12.2; renderer.md §5 |
 | `0x00425FCF` | начало места вызова `SetFov` в `0x00425EA0` (сверяется при проверке издания модуля рендера) | crates/doctor-toolkit-live/src/render.rs |

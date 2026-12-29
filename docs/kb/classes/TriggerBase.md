@@ -4,7 +4,7 @@ status: partial
 confidence: exe
 editions: ["1.0.789.0"]
 stages: [72, 73, 79]
-sources: ["data/gf2/sim_classes.txt", "data/gf2/simgroup_schema.txt", "data/gf2/logic_schema.toml", "data/gf2/attr_types.toml", "data/gf2/class_behavior.toml"]
+sources: ["data/gf2/sim_classes.txt", "data/gf2/simgroup_schema.txt", "data/gf2/logic_schema.toml", "data/gf2/attr_types.toml", "data/gf2/class_behavior.toml", "data/gf2/tunables.toml"]
 tags: [simgroup, class]
 updated: 2026-12-29
 ---
@@ -85,6 +85,14 @@ updated: 2026-12-29
 | 10 | `refire_interval` | float, секунды | `+0x1C8` | Секунды. В 0x004C1E40: если с прошлого срабатывания (+0x204, миллисекунды 0x01205224, множитель 0.001) прошло меньше — касание пропускается; проверка не делается только для другой сущности в ту же миллисекунду. Интервал общий на объект, а не на сущность. По умолчанию 0; в данных у всех, чаще 0.2 и 1. | `0x004C1E40` | exe |
 | 11 | `min_speed` | float | `+0x20C` | Хранится как (значение * 0.44704)^2 — мили в час в метры в секунду, в квадрате. При бите со значением 0x10 флагов касание пропускается, если квадрат длины вектора слота +0x4C сущности меньше. Это не радиус (в документе §2 назван радиусом). В файлах игры не встречается. | `0x004C1E40` | exe |
 
+## Параметры игры
+
+Атрибуты этого класса в списке параметров мастера «Изменить параметры игры» (`data/gf2/tunables.toml`):
+
+| Параметр | Атрибут | Вид | Подпись |
+|---|---:|---|---|
+| `world.havana.boundary_interval` | 10 | float | Havana: boundary trigger repeat interval |
+
 ## Подробнее
 
 - [Список классов](index.md)
@@ -94,6 +102,5 @@ updated: 2026-12-29
 <!-- kb:manual:begin -->
 ## Заметки
 
-При входе объекта объём сам себе адресно шлёт `iMsgTrigger` с указателем на вошедшего (`0x004C1FF8`, с задержкой — `iMsgReverseTrigger` через очередь `0x004C1FB8`); обработчик `0x004C1260` шлёт `on_enter` / `on_exit` с этими же данными (`0x004C13CA`): в данных выхода — кто вошёл (`exe`).
-Источник: docs/analysis/message-bus.md §4.1.
+Объём шлёт себе `iMsgTrigger` или `iMsgReverseTrigger` в зависимости от направления касания. Без задержки обе ветви приходят к адресной доставке `0x004C1FF8`. При задержке обратное направление идёт через `0x004C1FB8`, прямое через `0x004C2048`. Обработчик `0x004C1260` пересылает данные касания на `on_enter` или `on_reverse` в `0x004C13CA`. Атрибут 9 меняет момент срабатывания. См. [разбор](../../analysis/class-behavior.md) §7 и [сверку](../../analysis/game-bench.md) §110.
 <!-- kb:manual:end -->

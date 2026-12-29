@@ -648,10 +648,11 @@ kind = "c"
 group = "mixer"
 register = ["0x0046804E"]
 impl = "0x00468290"
-args = "category: string|number, fade?: number, volume?: number, p4?: number, cutoff?: number, send?: number"
+args = "category: string|number, fade?: number, volume?: number, pitch?: number, cutoff?: number, send?: number"
 returns = "-"
-ru = "0x468290. Заполняет описатель *0x1223470+8 умолчаниями {-1,-1,-1, 1.0, 1.0, 0, 0, режим REPLACE, cutoff 96000} и аргументами: fade -> +0x1C и +0x20, volume -> +0x14, p4 -> +0x18, cutoff (int) -> +0x3C, send -> +0x10; затем 0x5dc6e0(sdbm(category), описатель, микшер *0x1223508) -> 0x5dd3f0. category не строка или не найдена (0x5dc670): молча. Имена fade/volume/cutoff/send — guess по значениям в скриптах (\"WALLA\", 1, 0.5, 1, 24000, 0)."
-conf = "exe"
+ru = "0x00468290 заполняет описатель *0x01223470+8 значениями по умолчанию {-1, -1, -1, 1, 1, 0, 0, REPLACE}, cutoff 96000. fade задаёт оба времени (+0x1C, +0x20), volume — громкость (+0x14), pitch — множитель частоты тона (+0x18), cutoff — целое число Гц (+0x3C), send — уровень посылки (+0x10). Далее 0x005DC6E0 ищет категорию по sdbm имени (0x005DC670) в микшере *0x01223508 и при успехе вызывает 0x005DD3F0. Для SSFX при pitch 1 → 0,5 → 1 получили 2 731 → 1 366 → 2 731 Гц (game-bench.md §112). Назначение cutoff и send предположительное."
+conf = "bench"
+bench = "§112"
 
 [[function]]
 name = "ApplyMix"

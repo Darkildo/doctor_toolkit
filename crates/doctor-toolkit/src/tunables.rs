@@ -1,7 +1,7 @@
 //! Game parameters ("tunables"): weapon damage, health, police heat and the
 //! like, stored as attributes of SimGroup objects; incomes and guards, stored
-//! in the table of the strategy game ([`crate::resource::trb`]); prices, stored
-//! as variables of the score document ([`crate::resource::score`]).
+//! in the table of the strategy game ([`crate::resource::trb`]); prices and cash
+//! rewards, stored as variables and actions of the score document ([`crate::resource::score`]).
 //!
 //! A curated list with descriptions is `data/gf2/tunables.toml` ([`gf2`]):
 //! each entry names a resource, a class, an attribute index and the objects
@@ -56,10 +56,12 @@ pub enum Source {
     /// changed variable is made constant, so that saves do not bring the old
     /// value back.
     Score,
+    /// A single add to MONEY, addressed by the event name.
+    CashReward,
 }
 
 /// One parameter: an attribute of some objects of a SimGroup, a field of some
-/// rows of the `trb` table, or some variables of the `score` document.
+/// rows of the `trb` table, or variables or cash rewards of the `score` document.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Tunable {
     /// Unique id, `<category>.<thing>.<what>`.
@@ -162,6 +164,7 @@ pub fn parse(text: &str) -> Result<Vec<Tunable>> {
                 (Source::Trb(section), TYPE_TRB)
             }
             "score" => (Source::Score, TYPE_SCORE),
+            "score_reward" => (Source::CashReward, TYPE_SCORE),
             other => return Err(at(&format!("source `{other}` is not supported"))),
         };
         if std::iter::once(&resource)
@@ -179,7 +182,7 @@ pub fn parse(text: &str) -> Result<Vec<Tunable>> {
             _ => 0,
         };
         let attribute = match source {
-            Source::Score => 0,
+            Source::Score | Source::CashReward => 0,
             _ => row.attribute.ok_or_else(|| at("no attribute"))?,
         };
         if let Source::Trb(section) = source
@@ -228,7 +231,7 @@ pub fn gf2() -> &'static [Tunable] {
 #[derive(Debug, Clone, PartialEq)]
 pub struct ObjectValue {
     /// Index of the object in the SimGroup, of the row in its section, or of
-    /// the variable in the document.
+    /// the variable or cash reward in the document.
     pub object: usize,
     /// Its name, or its GUID.
     pub label: String,
@@ -421,6 +424,7 @@ impl Tunable {
             Source::SimGroup => sim_classes().display(self.class),
             Source::Trb(section) => format!("trb {}", section.name()),
             Source::Score => "score variable".into(),
+            Source::CashReward => "score cash reward".into(),
         }
     }
 
@@ -429,7 +433,7 @@ impl Tunable {
         match self.source {
             Source::SimGroup => format!("{} attribute {}", self.class_name(), self.attribute),
             Source::Trb(_) => format!("{} field {:#04x}", self.class_name(), self.attribute),
-            Source::Score => self.class_name(),
+            Source::Score | Source::CashReward => self.class_name(),
         }
     }
 
@@ -457,6 +461,9 @@ impl Tunable {
             (Source::Score, Document::Score(document)) => {
                 find("variable", &|wanted| document.index_of(wanted))
             }
+            (Source::CashReward, Document::Score(document)) => {
+                find("cash reward", &|wanted| document.cash_reward_index(wanted))
+            }
             _ => Err(Error::InvalidArgument(format!(
                 "{}: the resource is of another type",
                 self.id
@@ -481,6 +488,9 @@ impl Tunable {
             (Source::Score, Document::Score(document)) => {
                 Some(f64::from(document.variable(index)?.value))
             }
+            (Source::CashReward, Document::Score(document)) => {
+                Some(f64::from(document.cash_rewards().nth(index)?.amount))
+            }
             _ => None,
         }
     }
@@ -504,6 +514,9 @@ impl Tunable {
                 Ok(old != word)
             }
             (Source::Score, Document::Score(document)) => document.set_value(index, value as f32),
+            (Source::CashReward, Document::Score(document)) => {
+                document.set_cash_reward(index, value as f32)
+            }
             _ => Ok(false),
         }
     }
@@ -979,6 +992,30 @@ mod tests {
             assert!(!t.label.is_empty() && !t.description.is_empty(), "{}", t.id);
             assert!(t.id.starts_with(&t.category), "{}", t.id);
         }
+    }
+
+    #[test]
+    fn a_price_and_an_event_can_share_the_same_hash() {
+        let mut bytes = crate::resource::score::sample_reward();
+        bytes.copy_within(0x3c..0x40, 0x50);
+        let mut document = Document::parse(TYPE_SCORE, &bytes).unwrap();
+        let mut reward = by_id("economy.reward.cash").unwrap().clone();
+        reward.objects = vec!["a_price".into()];
+        let price = Tunable {
+            source: Source::Score,
+            ..reward.clone()
+        };
+        let index = reward.objects_of(&document).unwrap()[0];
+        let variable = price.objects_of(&document).unwrap()[0];
+        assert!(reward.put(&mut document, index, 17.0).unwrap());
+        assert_eq!(price.get(&document, variable), Some(5.0));
+        assert!(price.put(&mut document, variable, 12.0).unwrap());
+        assert_eq!(reward.get(&document, index), Some(17.0));
+
+        bytes[0x54..0x58].copy_from_slice(&0u32.to_le_bytes());
+        let damaged = Document::parse(TYPE_SCORE, &bytes).unwrap();
+        assert!(reward.objects_of(&damaged).is_err());
+        assert_eq!(price.objects_of(&damaged).unwrap(), [variable]);
     }
 
     #[test]

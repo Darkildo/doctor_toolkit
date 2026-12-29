@@ -3,10 +3,10 @@ type: exe
 status: partial
 confidence: exe
 editions: ["1.0.789.0"]
-stages: [72, 66, 70]
-sources: ["docs/analysis/renderer.md §10.2", "docs/analysis/renderer.md §10.3", "docs/analysis/renderer.md §10.4", "docs/analysis/renderer.md §10.9"]
+stages: [72, 66, 70, 95]
+sources: ["docs/analysis/renderer.md §10.2", "docs/analysis/renderer.md §10.3", "docs/analysis/renderer.md §10.4", "docs/analysis/renderer.md §10.9", "docs/formats/vfx.md §4"]
 tags: [exe, render, lighting, time-of-day]
-updated: 2026-11-16
+updated: 2026-12-29
 ---
 # Свет, тональная кривая и таблицы цвета: код и данные
 
@@ -14,8 +14,15 @@ updated: 2026-11-16
 
 | Адрес | Что это | Источник |
 |---|---|---|
+| `0x00507570` | цвет и отрисовка `flc` | vfx.md §4 |
+| `0x00507D90` | пара цветов и отрисовка `flr` | vfx.md §4 |
+| `0x00500230` | запуск звука `snd` по ссылке на эмиттер | vfx.md §4 |
 | `0x009D5A00` | чтение ключа `SetSkyMessage`; кладёт `value & 0xFF` в `x` цвета | renderer.md §10.2 |
 | `0x009D3680` | чтение ключа `LightingTODMessage` | renderer.md §10.2 |
+| `0x00831B70` | копирует четыре значения ключа света в последовательность | renderer.md §10.2 |
+| `0x0082DA00` | конструктор последовательности ключей освещения | renderer.md §10.2 |
+| `0x0082DBA0` | линейная интерполяция четырёх чисел освещения | renderer.md §10.2 |
+| `0x0082DB00` | применяет плотность тени и обёртку света | renderer.md §10.2 |
 | `0x0110AC2C` | данные: тень (атрибут 0 `LightingTODMessage`) → `g_shadowDensity` | renderer.md §10.2; renderer.md §10.9 |
 | `0x0110AC30` | данные: «обёртка» света (атрибут 1) → `g_diffuseAmbient` | renderer.md §10.2 |
 | `0x004317F0` | пишет плотность тени из `0x0110AC2C` и таблицы `0x0110AC40` | renderer.md §10.9 |

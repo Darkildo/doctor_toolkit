@@ -7,17 +7,17 @@
 //! 0x008  u16  version, 7
 //! 0x00A  u16  glyph count N
 //! 0x00C  u32  offset of the glyph table, 0x454
-//! 0x014  3 × u32  font metrics (unknown meaning; e.g. 43, 50, 41 for impact_lt_std)
+//! 0x014  3 × u32  unknown, line height, baseline from the top
 //! 0x020  char[32]  name = texture name
 //! 0x040  u32  offset of the page area (end of the glyph table)
 //! 0x044  256 × u32  page directory: for every high byte of a UTF-16 code that has
 //!        glyphs, the offset of a 0x400-byte page (from the page area); 0 otherwise
-//! 0x448  u32  kerning entry count
-//! 0x44C  u32  kerning offset (3 bytes per entry, layout not decoded)
+//! 0x448  u16  kerning entry count, u16 0
+//! 0x44C  u32  kerning offset (u16 previous character, i8 advance adjustment)
 //! 0x454  N × glyph, 24 bytes:
 //!        u16 code (UTF-16), u16 width, u16 height, u16 advance,
 //!        i16 x offset, i16 y offset, 4 × u16 atlas rectangle (u0, v0, u1, v1) in
-//!        1/16 pixel, u32 0
+//!        1/16 pixel, u16 kerning count, u16 first kerning index
 //! page area: zero-filled pages of 256 × u32, filled with glyph pointers at run time
 //! ```
 //!
@@ -50,6 +50,9 @@ pub struct Glyph {
     pub y_offset: i16,
     /// Atlas rectangle in pixels: left, top, right, bottom.
     pub rect: [f32; 4],
+    /// Slice of the font's kerning table for this right-hand glyph.
+    pub kerning_count: u16,
+    pub kerning_start: u16,
 }
 
 impl Glyph {
@@ -64,6 +67,7 @@ impl Glyph {
 pub struct Font {
     pub version: u16,
     pub name: String,
+    /// Unknown, line height, baseline from the top (in pixels).
     pub metrics: [u32; 3],
     pub glyphs: Vec<Glyph>,
     /// High bytes of the UTF-16 codes that have a page.
@@ -108,6 +112,8 @@ impl Font {
                     advance: h(3)?,
                     x_offset: h(4)? as i16,
                     y_offset: h(5)? as i16,
+                    kerning_count: h(10)?,
+                    kerning_start: h(11)?,
                     rect: [h(6)?, h(7)?, h(8)?, h(9)?].map(|v| v as f32 / 16.0),
                 })
             })
@@ -131,7 +137,17 @@ impl Font {
                 format!("glyph {:#06x} has no page", g.code),
             ));
         }
-        let kerning_count = io::read_u32(data, 0x448, le)?;
+        let kerning_count = u32::from(io::read_u16(data, 0x448, le)?);
+        if glyphs.iter().any(|g| {
+            g.kerning_count != 0
+                && u32::from(g.kerning_start) + u32::from(g.kerning_count) > kerning_count
+        }) {
+            return Err(Error::malformed(
+                "ffn",
+                table,
+                "glyph kerning range exceeds table",
+            ));
+        }
         let kerning_at = io::read_u32(data, 0x44C, le)? as usize;
         let kerning = if kerning_count == 0 {
             Vec::new()
@@ -147,6 +163,25 @@ impl Font {
             kerning_count,
             kerning,
         })
+    }
+
+    /// Signed adjustment in font pixels, as read by the game (0x004CFEC0).
+    /// Match the first entry for the preceding code in the current glyph's slice.
+    pub fn kerning_adjustment(&self, previous: u16, current: u16) -> i8 {
+        if previous == 0 {
+            return 0;
+        }
+        let Some(glyph) = self.glyphs.iter().find(|g| g.code == current) else {
+            return 0;
+        };
+        let start = 3 * usize::from(glyph.kerning_start);
+        let end = start + 3 * usize::from(glyph.kerning_count);
+        self.kerning
+            .get(start..end)
+            .unwrap_or_default()
+            .chunks_exact(3)
+            .find(|pair| u16::from_le_bytes([pair[0], pair[1]]) == previous)
+            .map_or(0, |pair| pair[2] as i8)
     }
 
     /// The atlas texture: the texture of the stream named like the font.
@@ -221,6 +256,24 @@ mod tests {
         assert_eq!(a.rect, [0.0, 0.0, 10.0, 12.0]);
         assert!(font.covers('B'));
         assert!(!font.covers('Ж'));
+    }
+
+    #[test]
+    fn kerning_uses_the_current_glyph_and_a_signed_byte() {
+        let mut d = sample();
+        let at = d.len() as u32;
+        d[0x448] = 3;
+        d[0x44c..0x450].copy_from_slice(&at.to_le_bytes());
+        let g = 0x454 + GLYPH_SIZE;
+        d[g + 20..g + 24].copy_from_slice(&[2, 0, 1, 0]);
+        d.extend_from_slice(&[b'A', 0, 3, b'A', 0, 0xfd, 0x41, 4, 1]);
+        d[4..8].copy_from_slice(&(at + 9).to_le_bytes());
+        let font = Font::parse(&d).unwrap();
+        assert_eq!(font.kerning_adjustment(0x41, 0x42), -3);
+        assert_eq!(font.kerning_adjustment(0x441, 0x42), 1);
+        assert_eq!(font.kerning_adjustment(0x42, 0x41), 0);
+        d[g + 20] = 3;
+        assert!(Font::parse(&d).is_err());
     }
 
     #[test]

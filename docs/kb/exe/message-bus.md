@@ -6,11 +6,11 @@ editions: ["1.0.789.0"]
 stages: [72, 34, 49, 16, 99, 78, 80]
 sources: ["docs/analysis/live-link.md §5", "docs/analysis/live-link.md §11.3", "docs/logic-graph.md §1", "docs/logic-graph.md §9", "docs/formats/mission-logic.md §2.1", "research/ghidra/README.md", "crates/doctor-toolkit-live/src/addr.rs", "crates/doctor-toolkit-live/src/edition.rs", "docs/analysis/crash-reports.md §4", "crates/doctor-toolkit-live/src/crash.rs", "docs/analysis/message-bus.md §2", "docs/analysis/live-link.md §11.7", "research/bus_sites.py", "data/gf2/bus_sites.tsv", "docs/analysis/asi-platform.md §4"]
 tags: [exe, messages, bus]
-updated: 2026-11-16
+updated: 2026-12-29
 ---
 # Шина сообщений: имена, подписка, отправка
 
-Адреса — виртуальные, издание PC 1.0.789.0. Сообщения движка — хэши `sdbm(lower(имя))` в глобальной таблице на 4096 корзин. Все места вызова этих функций — `data/gf2/bus_sites.tsv`.
+Адреса — виртуальные, издание PC 1.0.789.0. Сообщения движка — хэши `sdbm(lower(имя))` в глобальной таблице на 4096 корзин. Места вызова основных функций шины — `data/gf2/bus_sites.tsv`.
 
 | Адрес | Что это | Источник |
 |---|---|---|
@@ -23,6 +23,7 @@ updated: 2026-11-16
 | `0x00473EC0` | то же с третьим аргументом — именем типа данных (`"BasePtrMsgData*"`); аргумент не читается | message-bus.md §2 |
 | `0x00408900` | `(слушатель, переменная, приоритет)`: подписка на готовую переменную; приоритет почти всегда `0x8000` | message-bus.md §2 |
 | `0x00408680`, `0x00407E60` | подписка на готовую переменную (`thiscall` и `cdecl`) | message-bus.md §2 |
+| `0x004086B0` | `thiscall` слушатель`(переменная, приоритет)` передаёт аргументы в `0x00408900`, 23 места | message-bus.md §2 |
 | `0x004084D0`, `0x00409090` | общий хвост подписки: создать узел; поставить его в блок своего приоритета (в голову) | message-bus.md §3 |
 | `0x004086D0` | `thiscall` слушатель`(переменная)`: отписка | message-bus.md §2 |
 | `0x00408A00` | рассылка `bool Send(Message*, bool force)`, `cdecl`; сообщение `{u32 хэш, u32 данные, u8 доставляется}`; 688 мест вызова | live-link.md §5; message-bus.md §2 |
@@ -38,6 +39,9 @@ updated: 2026-11-16
 | `0x00440590` | очередь задержки `thiscall(переменная, слушатель или 0, f32 секунды, данные, флаги)`; очередь — `*0x01223420`; 62 места | message-bus.md §3.2 |
 | `0x004760D0` | обёртка очереди для всех слушателей; 3 места | message-bus.md §3.2 |
 | `0x00440760` | обработчик очереди по `iMsgRunningTick`; `0x00440819` — вызов обработчика адресата | message-bus.md §3.2 |
+| `0x004414B0` | запись узла очереди задержки, 32 байта | message-bus.md §3.2 |
+| `0x00445AB0`, `0x00445C04` | обход подписок на `iMsgPostSpawnInitialize` и прямой вызов обработчика после отбора по потоку | message-bus.md §3.3 |
+| `0x00439580`, `0x004395BC` | обработчик состояния звукового потока и отправка сообщения конца потока с указателем на ручку | message-bus.md §7 |
 | `0x00440B80` | сброс очереди задержки | message-bus.md §3.2 |
 | `0x0045CA00`, `0x0045CAC0`, `0x00476C80` | указатель на объект как данные сообщения (`0x00E31E2C`): конструктор, деструктор, копия в куче | message-bus.md §4.1 |
 | `0x007FFF40` | `(объект, переменная)`: послать сообщение с указателем на себя | message-bus.md §4.1 |

@@ -402,6 +402,7 @@ low_stop_priority	lua	gf2/globals_global/mus_tutorial_reset.lua	SendMessage:28	-
 lt_igc13_start	cutscene	gf2/miami/global/objectives/c49-rendezvous14/r14_igc13/igc_13_the_new_enemy/trSeq_igc13_s02_shot02	command:27@0.000	-
 m07_complete	score	gf2/frontend/score	action:1@0	-
 m07_complete	score	gf2/globals_global/score	action:1@0	-
+multiplayer_music_finished	lua	gf2/globals_global/mus_multiplayer_loose.lua	SetEarsAudioStreamStopMessage:25	handle
 mus_club_med	lua	gf2/globals_global/mus_tutorial_reset.lua	SendMessage:39	-
 mus_fade_club	lua	gf2/globals_global/mus_tutorial_reset.lua	SendMessage:18	-
 mus_fade_club	lua	gf2/globals_global/mus_tutorial_reset.lua	SendMessage:27	-

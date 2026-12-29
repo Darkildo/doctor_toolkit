@@ -4,9 +4,9 @@ status: partial
 confidence: exe
 editions: ["1.0.789.0"]
 stages: [101]
-sources: ["docs/analysis/renderer.md §11.3", "docs/analysis/renderer.md §11.5", "research/d3d9_frame_trace.py"]
+sources: ["docs/analysis/renderer.md §11.3", "docs/analysis/renderer.md §11.5", "research/d3d9_frame_trace.py", "docs/analysis/renderer.md §12", "research/render_commands.py"]
 tags: [exe, render, draw-calls, d3d9]
-updated: 2026-11-16
+updated: 2026-12-29
 ---
 # Вызовы отрисовки: кто зовёт `DrawIndexedPrimitive`
 
@@ -26,12 +26,17 @@ updated: 2026-11-16
 | `0x0120583C` | данные: буфер индексов, который стоит в устройстве (кэш игры) | renderer.md §11.3 |
 | `0x01205838` | данные: объявление вершин, которое стоит в устройстве (кэш игры) | renderer.md §11.3 |
 | `0x01164010`, `0x01164014` | данные: таблицы объявлений вершин по типу секции (`тип·8`) | renderer.md §11.3 |
-| `0x00427333`, `0x0042C4D3`, `0x00506D27`, `0x00618F47` | места `CreateQuery(D3DQUERYTYPE_OCCLUSION)` — запросы видимости вокруг вызовов отрисовки | renderer.md §11.5 |
+| `0x00427333`, `0x0042C4D3`, `0x0042C4F2`, `0x00506D27`, `0x00618F47` | загрузки метода `CreateQuery(D3DQUERYTYPE_OCCLUSION)` — запросы видимости вокруг вызовов отрисовки | renderer.md §11.5 |
+| `0x00427D20`, `0x00427B70`, `0x00427B00` | отрисовка коробки потока под запросом видимости, опрос и повтор с флагом 1 | renderer.md §12.2 |
+| `0x0042C4A0`, `0x0042CD20` | создание двух групп по четыре запроса и поиск готового результата в трёх последних позициях | renderer.md §12.2 |
+| `0x00506D00`, `0x00505F70` | создание 512 запросов и проверка экранных прямоугольников | renderer.md §12.2 |
+| `0x0060C820` | установка частоты и привязка потока вершин с кэшем | renderer.md §12.3 |
+| `0x00512F6B` | первый поток с `INDEXEDDATA` для частиц | renderer.md §12.3 |
 
 ## Что неизвестно
 
 - Что лежит в элементе списка прохода по `+8` и `+0xC` и кто строит и сортирует список.
-- Что игра проверяет запросами видимости — [вопрос](../questions/occlusion-queries.md).
+- Смысл порогов и сроки готовности результатов запросов видимости — [вопрос](../questions/occlusion-queries.md).
 
 ## Подробнее
 

@@ -14,7 +14,7 @@ updated: 2026-12-29
 
 Подсистемы движка EARS, как они известны по коду `godfather2.exe`, файлам игры и опытам.
 
-Заметок: 26 (`known` — 8, `partial` — 18).
+Заметок: 27 (`known` — 8, `partial` — 19).
 
 | Заметка | Статус | Уверенность | Этапы |
 |---|---|---|---|
@@ -23,11 +23,12 @@ updated: 2026-12-29
 | [Звук](audio.md) | partial | exe | 72, 40, 41, 45, 16, 83 |
 | [Файлы: как игра открывает и читает](file-system.md) | known | bench | 72, 32, 46, 58, 100 |
 | [Хэши имён и сжатие](hashing.md) | partial | data | 72, 18, 40 |
-| [Ввод: порт контроллера и карты действий](input.md) | partial | bench | 72, 33, 45 |
+| [Ввод: порт контроллера и карты действий](input.md) | partial | bench | 72, 33, 45, 94, 95 |
 | [Флаги запуска и `cmd.txt`](launch-flags.md) | known | bench | 72, 32, 45 |
 | [Модуль в игре `doctor_live` (живая связь)](live-module.md) | known | bench | 72, 34, 35, 45, 46, 47, 48, 49, 58, 78, 100, 80 |
 | [Lua в игре](lua.md) | known | bench | 72, 16, 28, 34, 38, 45, 49, 74 |
 | [Главный цикл](main-loop.md) | partial | exe | 72, 32, 34, 35, 58, 59, 114 |
+| [Карта менеджеров игры](manager-map.md) | partial | exe | 72, 79, 92 |
 | [Память](memory.md) | partial | bench | 72, 5, 58, 59 |
 | [Шина сообщений](message-bus.md) | partial | exe | 72, 73, 16, 27, 35, 38, 49, 78 |
 | [Данные сообщения](message-data.md) | partial | exe | 78 |

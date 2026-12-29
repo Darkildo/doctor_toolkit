@@ -5,9 +5,10 @@
 //! metamodel properties and string table entries (named by `$name` in
 //! interface movies and in `data/gf2/string_names.txt`), CRC-32 of the
 //! lower-case name for materials and shaders, a fold of the asset GUID for
-//! streams in tables of contents. For texture names and script variables the
-//! function is not known; their hashes are stored next to the name in the
-//! data, and those pairs are taken as they are.
+//! streams in tables of contents. Stock texture ids use the CRC-32 of the
+//! package and texture names concatenated. Keep stored pairs for modded
+//! textures too, and for script variables whose saved keys are independent
+//! of the name lookup.
 //!
 //! A [`Dictionary`] starts with the name lists of `data/gf2/` and, for a game,
 //! adds every name of the [`GameIndex`] and the stored pairs. Every name is

@@ -3,10 +3,10 @@ type: engine
 status: partial
 confidence: bench
 editions: ["1.0.789.0"]
-stages: [72, 33, 45]
-sources: ["docs/analysis/live-link.md §5.1", "docs/analysis/launch-flags.md §3", "docs/analysis/performance.md §3", "docs/formats/resource-types.md §8", "docs/analysis/live-link.md §12.2", "docs/shell.md"]
+stages: [72, 33, 45, 94, 95]
+sources: ["docs/analysis/live-link.md §5.1", "docs/analysis/launch-flags.md §3", "docs/analysis/performance.md §3", "docs/formats/resource-types.md §13", "docs/formats/resource-types.md §14", "docs/analysis/live-link.md §12.2", "docs/shell.md"]
 tags: [input, controller, action-maps]
-updated: 2026-12-25
+updated: 2026-12-29
 ---
 # Ввод: порт контроллера и карты действий
 
@@ -22,7 +22,8 @@ updated: 2026-12-25
 - Исправление — [модуль связи](live-module.md) (`fix_input`, по умолчанию включено): пишет порт в `Player+0x2498` и байт «порт занят», перекладывает карты старого порта на новый по именам. На стенде: `w` 4 с переносит игрока на 24,9 м, мышь поворачивает камеру. Одного порта без карты мало; сообщение `iMsgPlayerControlEnable` и флаг `-inputwithoutfocus` не помогают.
 - Флаг `-inputwithoutfocus` (`0x0068D400` → `0x0120524A`, читает оконная процедура `0x0040FF6F`): ввод без фокуса окна.
 - Главный поток заметную долю времени вне кода игры стоит в опросе устройств ввода (`0x00B9513F`, метод `+0x64` — `Poll`); под Wine опрос DirectInput дорог.
-- Раскладки управления — ресурсы `cec` (2, например `basic_aiming_player.cec`); формат не разобран.
+- [Карты действий](../questions/resource-format-cec.md) в `cec` содержат по 86 и 16 действий. `0x00465850` сопоставляет последовательность шагов с историей порта.
+- [Вибрация](../questions/resource-format-shk.md) в `shk` управляет двумя каналами XInput. Менеджер — `*0x01223430`.
 - Ввод и прицел остаются привязаны к камере игрока, даже когда игра рисует из свободной камеры.
 
 ## Окно, мышь и фокус
@@ -35,7 +36,7 @@ updated: 2026-12-25
 
 ## Что неизвестно
 
-- Формат `cec` и состав карт действий.
+- Полное соответствие кодов направлений `cec` положению стиков.
 - `-inputwithoutfocus` на стенде не проверялся как самостоятельное средство.
 
 ## Подробнее

@@ -9,7 +9,7 @@
 //! | `get` | `event` | hash of the event |
 //! | `chv` | `event`, `line` | hash of the event; the event and the sound |
 //! | `smb` | `sound` | the four words of the id |
-//! | `score` | `variable` | hash of the name |
+//! | `score` | `variable`, `cash_reward` | hash of the name |
 //!
 //! ```json
 //! {"format":1,"kind":"bricknmortarres","ops":[
@@ -280,10 +280,19 @@ fn read(kind: Kind, data: &[u8]) -> Result<Vec<Records>> {
         }
         Kind::Score => {
             let mut variables = Records::new("variable", true);
-            for variable in ScoreDocument::parse(data)?.variables() {
+            let document = ScoreDocument::parse(data)?;
+            for variable in document.variables() {
                 variables.push(format!("{:08x}", variable.hash), &variable)?;
             }
             out.push(variables);
+            let mut rewards = Records::new("cash_reward", true);
+            for reward in document.cash_rewards() {
+                rewards.push(
+                    format!("{:08x}", reward.event),
+                    &serde_json::json!({"amount":reward.amount}),
+                )?;
+            }
+            out.push(rewards);
         }
         _ => {
             return Err(Error::InvalidArgument(format!(
@@ -416,6 +425,22 @@ fn write(kind: Kind, base: &[u8], tables: &[Records]) -> Result<Vec<u8>> {
                     }
                 }
             }
+            if tables[1].rows.len() != document.cash_rewards().len() {
+                return Err(Error::InvalidArgument(
+                    "a cash reward cannot be added or removed".into(),
+                ));
+            }
+            for (n, (id, fields)) in tables[1].rows.iter().enumerate() {
+                let was = document.cash_rewards().nth(n).expect("as many as counted");
+                let Some(amount) = fields
+                    .get("amount")
+                    .and_then(Value::as_f64)
+                    .filter(|_| *id == format!("{:08x}", was.event))
+                else {
+                    return Err(Error::InvalidArgument(format!("invalid cash reward {id}")));
+                };
+                document.set_cash_reward(n, amount as f32)?;
+            }
             Ok(document.to_bytes())
         }
         _ => Err(Error::InvalidArgument(format!(
@@ -487,6 +512,14 @@ pub fn apply(delta: &RecordsDelta, base: &[u8]) -> Result<Applied> {
     let mut changed = false;
     for (i, op) in delta.ops.iter().enumerate() {
         let (Op::Set { table, id, .. } | Op::Remove { table, id } | Op::Add { table, id, .. }) = op;
+        if delta.kind == Kind::Score
+            && table == "cash_reward"
+            && !matches!(op, Op::Set {field,..} if field == "amount")
+        {
+            return Err(Error::InvalidArgument(
+                "only the amount of an existing score reward can be changed".into(),
+            ));
+        }
         // The lines of an event need it.
         let event = id
             .split_once('/')
@@ -779,6 +812,50 @@ mod tests {
         let without = without.to_bytes().unwrap();
         let applied = apply(&delta(Kind::Chatter, &base[0], &a[0]), &without).unwrap();
         assert_eq!((applied.applied, applied.skipped.len()), (2, 1));
+    }
+
+    #[test]
+    fn a_delta_cannot_replace_or_retarget_a_cash_reward() {
+        let base = crate::resource::score::sample_reward();
+        let table = String::from("cash_reward");
+        let id = format!("{:08x}", sdbm(b"reward_cash_event"));
+        for op in [
+            Op::Set {
+                table: table.clone(),
+                id: id.clone(),
+                field: "event".into(),
+                old: Value::Null,
+                value: 0.into(),
+            },
+            Op::Add {
+                table: table.clone(),
+                id: id.clone(),
+                fields: Map::new(),
+            },
+            Op::Remove { table, id },
+        ] {
+            let delta = RecordsDelta {
+                format: FORMAT_1,
+                kind: Kind::Score,
+                ops: vec![op],
+            };
+            assert!(apply(&delta, &base).is_err());
+        }
+    }
+
+    #[test]
+    fn price_and_cash_reward_of_two_mods() {
+        let base = crate::resource::score::sample_reward();
+        let mut price = ScoreDocument::parse(&base).unwrap();
+        let mut reward = price.clone();
+        price.set_value(0, 12.0).unwrap();
+        reward.set_cash_reward(0, 34.0).unwrap();
+        for data in both(Kind::Score, &base, &price.to_bytes(), &reward.to_bytes()) {
+            let doc = ScoreDocument::parse(&data).unwrap();
+            assert_eq!(doc.variable(0).unwrap().value, 12.0);
+            assert!(doc.variable(0).unwrap().constant);
+            assert_eq!(doc.cash_rewards().next().unwrap().amount, 34.0);
+        }
     }
 
     #[test]

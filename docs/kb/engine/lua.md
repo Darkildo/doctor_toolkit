@@ -4,9 +4,9 @@ status: known
 confidence: bench
 editions: ["1.0.789.0"]
 stages: [72, 16, 28, 34, 38, 45, 49, 74]
-sources: ["docs/formats/lua.md §1", "docs/formats/lua.md §3", "docs/formats/mission-logic.md §2", "docs/formats/mission-logic.md §3", "docs/scripts.md §1", "docs/analysis/live-link.md §5", "docs/analysis/live-link.md §11.1", "docs/analysis/live-link.md §11.2", "docs/logic-graph.md §9.3", "docs/analysis/lua-api.md §1", "docs/analysis/game-bench.md §35", "data/gf2/lua_api.toml"]
+sources: ["docs/formats/lua.md §1", "docs/formats/lua.md §3", "docs/formats/mission-logic.md §2", "docs/formats/mission-logic.md §3", "docs/scripts.md §1", "docs/analysis/live-link.md §5", "docs/analysis/live-link.md §11.1", "docs/analysis/live-link.md §11.2", "docs/logic-graph.md §9.3", "docs/analysis/lua-api.md §1", "docs/analysis/game-bench.md §35", "docs/analysis/game-bench.md §112", "data/gf2/lua_api.toml"]
 tags: [lua, scripts, bytecode, audio]
-updated: 2026-11-20
+updated: 2026-12-29
 ---
 # Lua в игре
 
@@ -18,7 +18,7 @@ Lua 5.0.2 вкомпилирован в `godfather2.exe` и служит тол�
 - `LuaManager` — `*0x012233F4` (конструктор `0x0043E140`): состояние `+0x18` создаётся с симуляцией (`0x0043E790`), `+0x1C` — при старте приложения (`0x0043E5D0`). Все потребители работают с `+0x18`. В главном меню состояния нет: найденный скрипт там роняет игру (`0x00480E03`).
 - Ядро: `lua_open` `0x00627840`, `luaL_loadbuffer` `0x00629280`, `luaD_pcall` `0x00636570`, `lua_dobuffer` `0x006293C0`, `luaD_rawrunprotected` `0x00635AB0`, `luaG_errormsg` `0x006338A0`. Соглашения о вызове нестандартные (LTCG): у `luaL_loadbuffer` буфер в `ECX`, имя куска в `EAX`.
 - Библиотеки: base (с `coroutine`), table, string, math, `tolua`; io, os, debug, loadlib нет. `loadfile`, `dofile`, `require` читают `.lua` с диска через `fopen` от каталога игры.
-- Функции движка: 74 глобальные функции C, 37 методов семи таблиц (`GroupManager`, `Group`, `Variable`, `UInt32`, `Int32`, `Base`, `MessageReceiver`), 6 функций встроенного Lua и 78 библиотечных — [полный список](../exe/lua-functions.md) с адресами и подписями (`data/gf2/lua_api.toml`). У всех функций игры подпись прочитана в коде, 63 проверены на стенде.
+- Функции движка: 74 глобальные функции C, 37 методов семи таблиц (`GroupManager`, `Group`, `Variable`, `UInt32`, `Int32`, `Base`, `MessageReceiver`), 6 функций встроенного Lua и 78 библиотечных — [полный список](../exe/lua-functions.md) с адресами и подписями (`data/gf2/lua_api.toml`). У всех функций игры подпись прочитана в коде, 64 проверены на стенде, включая высоту звука в `SetMixValues` ([стенд](../../analysis/game-bench.md) §112).
 - Сообщения: `SendMessage(имя [, тип, данные])` (`0x004C82C0`, синхронный) шлёт указатель на число, текст или userdata; `SendMessageEx` возвращает ответ слушателя; обработчик получателя — `fn(self, имя, имяТипа, данные)`, данные — сырой указатель.
 - Время и целые: `GetSimTime()` (`0x0046A850`), `VariableGet` и `Group:GetMemberCount` возвращают объекты `UInt32`/`Int32`, а не числа Lua; число даёт `Int32ToNumber`. Таймеры: `CreateTimer(имяФункции, oneShot [, useRealTime])`, обработчик получает номер таймера.
 - Объекты: `Base(строка)` в этой сборке объектов игры не находит (сломан разбор GUID, `0x0046B4D0`); методы групп с пустой ссылкой роняют игру (`0x00469F85`).

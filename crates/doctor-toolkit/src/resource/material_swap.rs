@@ -38,7 +38,8 @@ pub struct Swap {
     pub from: u32,
     /// CRC-32 of the lower-case name of the replacement.
     pub to: u32,
-    /// Third word; its meaning is not known.
+    /// Constant across a stock resource, distinct across all 188 resources.
+    /// The draw-time lookup at `0x004B80B0` only reads the first two words.
     pub other: u32,
 }
 

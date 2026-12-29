@@ -105,6 +105,17 @@ class Tables:
         at = dict(self.rows(section))[wanted]
         return struct.unpack_from("<f" if kind == "float" else "<i", self.trb, at + attr)[0]
 
+    def cash_reward(self, name):
+        n = struct.unpack_from("<I", self.score, 0x0C)[0]
+        at = struct.unpack_from("<I", self.score, 0x1C)[0]
+        for i in range(n):
+            h, pos = struct.unpack_from("<II", self.score, at + 8 * i)
+            if h == sdbm(name) and pos:
+                header, target, amount, end = struct.unpack_from("<IIfI", self.score, pos)
+                if header == 0x0006000C and target == sdbm("money") and end == 0:
+                    return amount
+        return None
+
     def variable(self, name):
         n, at = struct.unpack_from("<I", self.score, 8)[0], struct.unpack_from("<I", self.score, 0x18)[0]
         for i in range(n):
@@ -583,6 +594,11 @@ def spec(g, models, tables):
         "How far the world is drawn, m (1024): houses and land beyond it vanish. Tried in the game: at 150 the houses beyond "
         "150 m were gone. It does not change how far zones are loaded.",
         "ZoneWorld", 3, "float", zone_world, 50.0, 10000.0)
+    add("world.follow_camera.fov", "world", "Follow camera: field of view",
+        "Horizontal angle in degrees at 16:9 for the follow camera (67.5 in the game data). The graphics module "
+        "can scale the angle again. Tested in Queens at 16:9 without the graphics module. Changing 67.5 to 85 "
+        "increased vertical FOV while running from 41.2 to 54.5 degrees. At rest it stayed at 36 degrees.",
+        "FollowCameraInfo", 0, "float", [g.one("FollowCameraInfo")], 45.0, 90.0)
     fams, labels = [f for f, _ in RIVALS], [l for _, l in RIVALS]
     saved = " A save keeps the numbers: for a new game."
     for slug, attr, lab, desc in [
@@ -607,6 +623,26 @@ def spec(g, models, tables):
         out.append(dict(source="trb", id="world.rivals.%s" % slug, category="world", label="Rival families: %s" % lab,
                         description=desc, section="family", attr=attr, kind="float", objs=fams, names=labels, min=low,
                         max=high))
+
+    for slug, event, amount, label in [
+        ("cash", "reward_cash_event", 1500, "Standard cash reward"),
+        ("cash_3000", "reward_cash_event_3000", 3000, "Cash reward of 3,000"),
+        ("cash_5000", "reward_cash_event_5000", 5000, "Cash reward of 5,000"),
+        ("cash_10000", "reward_cash_event_10000", 10000, "Cash reward of 10,000"),
+        ("intel_failed", "reward_intel_failed_event", 2000, "Cash on failed intel reward"),
+        ("carmine", "reward_cash_carmines_compound", 10000, "Carmine's compound reward"),
+        ("tony", "reward_cash_tonys_compound", 20000, "Tony's compound reward"),
+        ("granados", "reward_cash_granados_compound", 30000, "Granados compound reward"),
+        ("mangano", "reward_cash_mangano_compound", 40000, "Mangano compound reward"),
+        ("almeida", "reward_cash_almeida_compound", 50000, "Almeida compound reward"),
+    ]:
+        assert tables.cash_reward(event) == amount, event
+        evidence = ("Two payments of 17 added 34 in game (game-bench.md, section 109)."
+                    if slug == "cash" else
+                    "Read from the score action and code (0x00893E70), not tried in the game.")
+        out.append(dict(source="score_reward", id="economy.reward." + slug, category="economy",
+                        label=label, description=f"Money added by {event} ({amount}). Applies to future payouts. {evidence}",
+                        kind="int", objs=[event], names=[event], min=0, max=1000000))
     return out
 
 
@@ -616,11 +652,48 @@ def fmt_value(v, kind):
     return str(int(v))
 
 
+def lighting(groups):
+    """Five LightingTODMessage keys per city, in the order of the clock."""
+    def time(o):
+        return tuple(val(o, "TODMessage", i) or 0 for i in range(3))
+
+    for city, name in [("cuba", "Havana"), ("miami", "Miami"), ("queens", "New York")]:
+        key = f"gf2/{city}/local:simgroup:00000000"
+        keys = sorted(Group(groups[key]).of_class("LightingTODMessage"), key=time)
+        labels = ["%02d:%02d:%02d" % time(o) for o in keys]
+        assert len(labels) == len(set(labels)) == 5, key
+        for i, slug, label, meaning in [
+            (0, "shadow_density", "sun shadow density",
+             "How much the shadow cuts direct sunlight. Higher values darken the shadow."),
+            (1, "diffuse_wrap", "diffuse light wrap",
+             "Added to the normal-dot-light term before clamping. Higher values light more of the surface."),
+        ]:
+            yield dict(id=f"world.{city}.{slug}", category="world", label=f"{name}: {label}",
+                       description=meaning + " One value per time of day. The game interpolates between keys, "
+                       "including across midnight (0x0082DF70, 0x0082DB00).",
+                       resource=key, cls="LightingTODMessage", attr=i, kind="float",
+                       objs=keys, names=labels, min=0.0, max=1.0)
+
+
 def build(root, models_path, dump):
     groups = load_groups(root)
     g = Group(groups[KEY])
     models = vehicle_models(models_path)
     entries = spec(g, models, Tables(dump))
+    key = "gf2/cuba/local:simgroup:00000000"
+    boundary = [o for o in groups[key]["objects"] if val(o, "TriggerBase", 4) == "boundary_fade_out"]
+    assert len(boundary) == 9
+    assert all(val(o, "TriggerBase", 6) == -1 and val(o, "TriggerBase", 10) == 1
+               and val(o, "Base", 0) is None and val(o, "TriggerHurt", 1) == 11 for o in boundary)
+    entries.append(dict(id="world.havana.boundary_interval", category="world",
+                        label="Havana: boundary trigger repeat interval",
+                        description="Minimum seconds between boundary_fade_out messages from each of nine "
+                                    "volumes in gf2/cuba/local (default 1). For mods that activate them. "
+                                    "None has Base.0 in the original data. Changing the interval alone does not "
+                                    "activate the volumes. Their damage type 11 can kill instantly. "
+                                    "Read from game code (0x004C1E40). Not tested on these volumes in play.",
+                        cls="TriggerBase", attr=10, kind="float", objs=boundary, resource=key, min=0.1, max=10.0))
+    entries.extend(lighting(groups))
     ids = [e["id"] for e in entries]
     assert len(ids) == len(set(ids)), "duplicate ids"
     print("# Curated game parameters for the \"Change game parameters\" wizard.")
@@ -646,12 +719,15 @@ def build(root, models_path, dump):
             print_kind(e)
             continue
         print('source = "simgroup"')
-        print("resource = %s" % json.dumps(KEY))
+        print("resource = %s" % json.dumps(e.get("resource", KEY)))
         print("class = %s" % json.dumps(e["cls"]))
         print("attribute = %d" % e["attr"])
         objs = e["objs"]
         guids = [o["guid"] for o in objs]
-        if len(guids) <= 4:
+        if "names" in e:
+            print("objects = %s" % json.dumps(guids))
+            print("object_names = %s" % json.dumps(e["names"]))
+        elif len(guids) <= 4:
             notes = [obj_label(o) for o in objs]
             print("objects = [%s]  # %s" % (", ".join(json.dumps(x) for x in guids), ", ".join(notes)))
             if len(set(notes)) == len(notes):
@@ -706,6 +782,8 @@ def check(root, toml_path, dump=None):
                 continue
             if t["source"] == "trb":
                 values = [tables.field(t["section"], o, t["attribute"], t["kind"]) for o in t["objects"]]
+            elif t["source"] == "score_reward":
+                values = [tables.cash_reward(o) for o in t["objects"]]
             else:
                 values = [tables.variable(o) for o in t["objects"]]
             if any(v is None or not t["min"] <= v <= t["max"] for v in values):

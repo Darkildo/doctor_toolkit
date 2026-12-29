@@ -31,7 +31,7 @@
 //! can change (`0x00894D00`). So a new price only reaches existing saves when
 //! its variable is constant: [`ScoreDocument::set_value`] sets the flag.
 //!
-//! The document is edited in place: everything but the changed variables
+//! The document is edited in place: everything but the changed variables and cash rewards
 //! stays byte for byte.
 
 use std::collections::HashMap;
@@ -59,6 +59,84 @@ pub struct Variable {
     pub constant: bool,
 }
 
+/// A single, unconditional add to MONEY in the event's action list.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct CashReward {
+    /// Hash of the event name.
+    pub event: u32,
+    pub amount: f32,
+}
+
+/// Recognise the layout used by both PC documents. Only expose edits when
+/// every list belongs to a distinct event and no variable shares an action.
+/// Other layouts remain readable as variables, without editable rewards.
+fn cash_rewards(data: &[u8]) -> Option<Vec<(u32, usize)>> {
+    let word = |at| io::read_u32(data, at, Endian::Little).ok();
+    let mut at = word(0x34)? as usize;
+    let end = word(0x38)? as usize;
+    let table = |offset, count, stride, limit| -> Option<(usize, usize, usize)> {
+        let start = word(offset)? as usize;
+        let size = word(count)? as usize;
+        let stop = start.checked_add(size.checked_mul(stride)?)?;
+        (stop <= limit).then_some((start, size, stop))
+    };
+    if at > end || end > data.len() || word(0x2c)? != 0 {
+        return None;
+    }
+    let (names, _, _) = table(0x28, 0x24, 8, at)?;
+    let (ranges, _, _) = table(0x20, 0x10, 12, names)?;
+    let (events, count, _) = table(0x1c, 0x0c, 8, ranges)?;
+    let (variables, n, _) = table(0x18, 8, VARIABLE_SIZE, events)?;
+    let (curves, curve_count, mut points) = table(0x14, 4, 12, variables)?;
+    if curves < 0x3c || (0..n).any(|i| word(variables + i * VARIABLE_SIZE + 12) != Some(0)) {
+        return None;
+    }
+    for i in 0..curve_count {
+        let curve = curves + i * 12;
+        let (start, _, stop) = table(curve + 8, curve + 4, 8, variables)?;
+        if start < points {
+            return None;
+        }
+        points = stop;
+    }
+    let mut rewards = Vec::new();
+    let mut previous = None;
+    for i in 0..count {
+        let hash = word(events + i * 8)?;
+        if previous.is_some_and(|last| hash <= last) {
+            return None;
+        }
+        previous = Some(hash);
+        let list = word(events + i * 8 + 4)? as usize;
+        if list == 0 {
+            continue;
+        }
+        if list != at {
+            return None;
+        }
+        while word(at)? != 0 {
+            let size = word(at)? as u16 as usize;
+            if size < 4 || !size.is_multiple_of(4) {
+                return None;
+            }
+            at = at.checked_add(size)?;
+            if at > end {
+                return None;
+            }
+        }
+        // Exactly one 12-byte action: kind 6, flags zero, target MONEY.
+        if at - list == 12
+            && word(list)? == 0x0006_000c
+            && word(list + 4)? == sdbm(b"money")
+            && f32::from_bits(word(list + 8)?).is_finite()
+        {
+            rewards.push((hash, list + 8));
+        }
+        at = at.checked_add(4)?;
+    }
+    (at == end).then_some(rewards)
+}
+
 /// A parsed `score` resource.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ScoreDocument {
@@ -66,6 +144,7 @@ pub struct ScoreDocument {
     variables: usize,
     count: usize,
     names: HashMap<u32, String>,
+    rewards: Vec<(u32, usize)>,
 }
 
 impl ScoreDocument {
@@ -105,6 +184,7 @@ impl ScoreDocument {
             variables,
             count,
             names,
+            rewards: cash_rewards(data).unwrap_or_default(),
         })
     }
 
@@ -142,6 +222,41 @@ impl ScoreDocument {
 
     pub fn variables(&self) -> impl Iterator<Item = Variable> + '_ {
         (0..self.count).filter_map(|i| self.variable(i))
+    }
+
+    /// Editable events in order of event hash. Multi-action lists are excluded.
+    pub fn cash_rewards(&self) -> impl ExactSizeIterator<Item = CashReward> + '_ {
+        self.rewards.iter().map(|&(event, at)| CashReward {
+            event,
+            amount: f32::from_bits(self.word(at)),
+        })
+    }
+
+    /// Index in [`Self::cash_rewards`], by event name.
+    pub fn cash_reward_index(&self, name: &str) -> Option<usize> {
+        let hash = sdbm(name.to_ascii_lowercase().as_bytes());
+        self.rewards
+            .binary_search_by_key(&hash, |&(event, _)| event)
+            .ok()
+    }
+
+    /// Replace the amount in an event action. No variable or save flags change.
+    pub fn set_cash_reward(&mut self, index: usize, amount: f32) -> Result<bool> {
+        let Some(&(_, at)) = self.rewards.get(index) else {
+            return Err(Error::InvalidArgument(format!(
+                "score: no cash reward {index}"
+            )));
+        };
+        if !amount.is_finite() {
+            return Err(Error::InvalidArgument(
+                "score: non-finite cash reward".into(),
+            ));
+        }
+        if self.word(at) == amount.to_bits() {
+            return Ok(false);
+        }
+        self.data[at..at + 4].copy_from_slice(&amount.to_le_bytes());
+        Ok(true)
     }
 
     /// Index of the variable with this name, or hash as 8 hexadecimal
@@ -225,8 +340,85 @@ pub fn sample(variables: &[(&str, f32)]) -> Vec<u8> {
 }
 
 #[cfg(test)]
+pub(crate) fn sample_reward() -> Vec<u8> {
+    let mut data = sample(&[("a_price", 5.0)]);
+    let names = data.split_off(0x50);
+    let text = &names[8..];
+    for (offset, value) in [
+        (0xc, 1u32),
+        (0x20, 0x58),
+        (0x28, 0x58),
+        (0x30, 0x60),
+        (0x34, 0x60),
+        (0x38, 0x70),
+    ] {
+        data[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
+    }
+    data.extend_from_slice(&sdbm(b"reward_cash_event").to_le_bytes());
+    data.extend_from_slice(&0x60u32.to_le_bytes());
+    data.extend_from_slice(&names[..8]);
+    for value in [0x0006_000c, sdbm(b"money"), 1500f32.to_bits(), 0] {
+        data.extend_from_slice(&value.to_le_bytes());
+    }
+    data.extend_from_slice(text);
+    data
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_single_cash_add_is_editable() {
+        let bytes = sample_reward();
+        let mut doc = ScoreDocument::parse(&bytes).unwrap();
+        let index = doc.cash_reward_index("REWARD_CASH_EVENT").unwrap();
+        assert_eq!(doc.cash_rewards().next().unwrap().amount, 1500.0);
+        assert!(doc.index_of("reward_cash_event").is_none());
+        assert!(doc.cash_reward_index("a_price").is_none());
+        assert!(doc.set_cash_reward(1, 42.0).is_err());
+        assert!(doc.set_cash_reward(index, f32::NAN).is_err());
+        assert!(doc.set_cash_reward(index, 42.0).unwrap());
+        assert!(!doc.set_cash_reward(index, 42.0).unwrap());
+        let mut expected = bytes.clone();
+        expected[0x68..0x6c].copy_from_slice(&42f32.to_le_bytes());
+        assert_eq!(doc.to_bytes(), expected);
+        for (offset, value) in [
+            (0x48, 0x60u32),
+            (0x54, 0x40),
+            (0x54, u32::MAX),
+            (0x60, 0x0005_000c),
+            (0x60, 0x0006_0000),
+            (0x60, 0x0006_ffff),
+            (0x64, 0),
+            (0x6c, 4),
+            (0x68, f32::NAN.to_bits()),
+        ] {
+            let mut bad = bytes.clone();
+            bad[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
+            let mut doc = ScoreDocument::parse(&bad).unwrap();
+            assert!(doc.set_cash_reward(0, 7.0).is_err());
+            assert_eq!(doc.to_bytes(), bad);
+        }
+    }
+
+    #[test]
+    fn cash_rewards_cannot_overlap_tables() {
+        let mut bytes = sample_reward();
+        // One curve in place of the price, with one point before the events.
+        for (offset, value) in [(4, 1u32), (8, 0), (0x18, 0x50), (0x40, 1), (0x44, 0x48)] {
+            bytes[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
+        }
+        assert_eq!(
+            ScoreDocument::parse(&bytes).unwrap().cash_rewards().len(),
+            1
+        );
+        for (offset, value) in [(0x44, 0x68u32), (0x10, 2), (0x14, 0x68), (0x40, u32::MAX)] {
+            let mut bad = bytes.clone();
+            bad[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
+            assert_eq!(ScoreDocument::parse(&bad).unwrap().cash_rewards().len(), 0);
+        }
+    }
 
     #[test]
     fn reads_and_changes_a_variable() {

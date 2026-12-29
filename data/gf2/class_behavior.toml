@@ -4050,7 +4050,7 @@ open = [
   "Смысл остальных чисел атрибута 26 (персонаж+0x1F98, маска из одного бита): 2 — «Talk», 1, 6, 11 и 13 не проверены.",
   "Где персонаж шлёт сообщения из переменных +0x1FF8, +0x20D0…+0x20F8, +0x1CC0…+0x1CD0 и из StandardDamageComponent +0x54, +0x5C: места отправки не читались, имена атрибутов 7–19 взяты из значений в файлах игры. Атрибуты 3, 4, 5 шлёт запись «переменных» диалога 0x23, 0x27, 0x24 (этап 75, docs/analysis/handing-out.md §7.3).",
   "В начале применения (0x00710260) не разобраны вызовы 0x007E3D30 (при игроке и ненулевом 0x00625050(0xC4BC3CE7, 0)) и 0x00898360 (семь вызовов 0x008982E0 для персонажа).",
-  "Ветка атрибута 24: 0x008E5B20 выбирает реплику из объекта DynamicJobChatterFiles — прочитана поверхностно.",
+  "Для атрибута 24 остаётся неясен смысл бита +0xD4 второго участника задания (см. DynamicJobChatterFiles).",
 ]
 
 [[class.ChangeNPCSettings.on]]
@@ -4273,9 +4273,9 @@ i = 20
 name = "chatter_0"
 kind = "guid"
 field = "+0xB4"
-does = "16 байт → ChatterComponent персонажа (индекс [0x0112A9FC]) +0x14..+0x20; нули пропускаются. В файлах игры не встречается. Имя — догадка по соседним атрибутам 21–23."
+does = "GUID набора речи слота 0 ChatterComponent (+0x14). Нулевой GUID пропускается при применении. В данных не задан."
 addr = "0x00710260"
-conf = "guess"
+conf = "exe"
 
 [[class.ChangeNPCSettings.attr]]
 packet = "ChangeNPCSettings"
@@ -4283,9 +4283,9 @@ i = 21
 name = "chatter_1"
 kind = "guid"
 field = "+0xC4"
-does = "16 байт (в файлах игры — id ресурса chv) → ChatterComponent+0x48..+0x54; нули пропускаются. Какая это реплика — не установлено."
+does = "GUID набора речи слота 1 ChatterComponent (+0x48). Нулевой GUID пропускается при применении. При восстановлении копируется и пустой слот."
 addr = "0x00710260"
-conf = "guess"
+conf = "exe"
 
 [[class.ChangeNPCSettings.attr]]
 packet = "ChangeNPCSettings"
@@ -4293,9 +4293,9 @@ i = 22
 name = "chatter_2"
 kind = "guid"
 field = "+0xD4"
-does = "16 байт (id ресурса chv) → ChatterComponent+0x7C..+0x88; нули пропускаются. Какая это реплика — не установлено."
+does = "GUID набора речи слота 2 ChatterComponent (+0x7C). Нулевой GUID пропускается при применении. При восстановлении копируется и пустой слот."
 addr = "0x00710260"
-conf = "guess"
+conf = "exe"
 
 [[class.ChangeNPCSettings.attr]]
 packet = "ChangeNPCSettings"
@@ -4303,9 +4303,9 @@ i = 23
 name = "chatter_3"
 kind = "guid"
 field = "+0xE4"
-does = "16 байт (id ресурса chv) → ChatterComponent+0xB0..+0xBC; нули пропускаются. Это же поле может переписать атрибут 24."
+does = "GUID набора речи слота 3 ChatterComponent (+0xB0). Нулевой GUID пропускается при применении. При восстановлении копируется и пустой слот."
 addr = "0x00710260"
-conf = "guess"
+conf = "exe"
 
 [[class.ChangeNPCSettings.attr]]
 packet = "ChangeNPCSettings"
@@ -16315,4 +16315,4253 @@ kind = "msg_in"
 field = "+0xC0"
 does = "Открыть подсказку 3."
 addr = "0x008FEC30"
+conf = "exe"
+
+[class.Entity]
+status = "partial"
+reader = "0x0046F160"
+handler = "0x0046EFC0"
+summary = "Общий пакет модели, групп и освещения сущностей. Интерьерное и наружное освещение управляют одним битом. При установке обоих флагов важен порядок чтения."
+update = "При iMsgRunningTick вызывает виртуальный метод +0x100, при дополнительном условии перед ним +0x144."
+fires = "Реакция на видимость относится только к сообщениям с данными, равными полю +0x1C."
+open = ["Назначение остальных битов атрибута 0, семантика каждой группы и результат переключения освещения на экране не установлены."]
+
+[[class.Entity.on]]
+msg = "iMsgStreamVisible"
+does = "При бите 0x2000 в +0x15E и совпадении данных сбрасывает байт +0x170 и вызывает 0x00471DB0(1)."
+sends = []
+addr = "0x0046EFC0"
+conf = "exe"
+
+[[class.Entity.on]]
+msg = "iMsgStreamHidden"
+does = "При тех же условиях ставит байт +0x170 и вызывает 0x00471DB0(0)."
+sends = []
+addr = "0x0046EFC0"
+conf = "exe"
+
+[[class.Entity.attr]]
+packet = "Entity"
+i = 0
+name = "flags"
+kind = "flags"
+field = "+0x15E"
+does = "Маски 1, 2, 4, 8, 16 управляют соответственно битами 0x2, 0x20, 0x40, 0x200, 0x2000. Последняя добавляет или снимает подписки на видимость потока."
+addr = "0x0046F160"
+conf = "exe"
+
+[[class.Entity.attr]]
+packet = "Entity"
+i = 1
+name = "model"
+kind = "guid"
+does = "CMD_SetModel. Непустой GUID проходит через 0x00421170 в виртуальный метод +0xF0. Все 30 746 ссылок в пакетах указывают на metamodel."
+addr = "0x0046F160"
+conf = "exe"
+
+[[class.Entity.attr]]
+packet = "Entity"
+i = 2
+name = "group"
+kind = "string"
+field = "+0x148"
+does = "Непустое имя регистрирует объект в группе (0x0043C390). Номер определяет бит в паре слов +0x148 и +0x14C."
+addr = "0x0043C390"
+conf = "exe"
+
+[[class.Entity.attr]]
+packet = "Entity"
+i = 3
+name = "interior_lit"
+kind = "bool"
+field = "+0x15E"
+does = "CMD_SetInteriorLit. Результат сравнения с нулём передаётся в 0x00470A10. При изменении ставит или снимает бит 0x1000. Текущее значение берёт у корня цепочки +0x68 (0x004709E0)."
+addr = "0x0046F160"
+conf = "exe"
+
+[[class.Entity.attr]]
+packet = "Entity"
+i = 4
+name = "exterior_lit"
+kind = "bool"
+field = "+0x15E"
+does = "CMD_SetExteriorLit. Ненулевое значение снимает бит 0x1000, при наличии объекта +0x164 вызывает 0x0046E3A0, затем виртуальный метод +0x5C. Ноль ничего не меняет."
+addr = "0x0046F160"
+conf = "exe"
+
+[class.MissionTimer]
+status = "partial"
+reader = "0x0090E570"
+handler = "0x0090EA70"
+summary = "Один таймер работает либо через интерфейс (0x0090E2D0), либо по тактам игры. В данных 7 объектов. Длительности 2, 10 и 15 секунд, три таймера с показом."
+update = "Скрытый таймер подписывается на iMsgRunningTick и сравнивает срок +0xB4 с часами 0x01205224."
+fires = "На старте получает длительность и начальное смещение. Результат приходит при истечении времени или при явной остановке."
+open = ["Игровой смысл дополнительных флагов 5 и 12 и путь обратного вызова таймера интерфейса не проверены."]
+
+[[class.MissionTimer.on]]
+msg = "attr:MissionTimer:0"
+does = "Запускает таймер. Для показа передаёт в 0x0090E2D0 смещение и длительность в миллисекундах, маску флагов и текст. Иначе ставит срок по разности атрибутов 3 и 9."
+sends = []
+addr = "0x0090EA70"
+conf = "exe"
+
+[[class.MissionTimer.on]]
+msg = "iMsgRunningTick"
+does = "На паузе отодвигает срок на длину кадра. Когда срок строго меньше текущего времени, отписывается и шлёт выход 7."
+sends = ["attr:MissionTimer:7"]
+addr = "0x0090EA70"
+conf = "exe"
+
+[[class.MissionTimer.on]]
+msg = "attr:MissionTimer:1"
+does = "Через 0x0090EA10 останавливает таймер и шлёт выход 8."
+sends = ["attr:MissionTimer:8"]
+addr = "0x0090EA70"
+conf = "exe"
+
+[[class.MissionTimer.on]]
+msg = "attr:MissionTimer:10"
+does = "Пауза через 0x0090E160(таймер, 1) или бит со значением 4 в +0xB0."
+sends = []
+addr = "0x0090EA70"
+conf = "exe"
+
+[[class.MissionTimer.on]]
+msg = "attr:MissionTimer:11"
+does = "Продолжение через 0x0090E160(таймер, 0) или снятие бита со значением 4 в +0xB0."
+sends = []
+addr = "0x0090EA70"
+conf = "exe"
+
+[[class.MissionTimer.attr]]
+packet = "MissionTimer"
+i = 0
+name = "start"
+kind = "msg_in"
+field = "+0x60"
+does = "Запуск."
+addr = "0x0090E570"
+conf = "exe"
+
+[[class.MissionTimer.attr]]
+packet = "MissionTimer"
+i = 1
+name = "stop"
+kind = "msg_in"
+field = "+0x68"
+does = "Остановка."
+addr = "0x0090E570"
+conf = "exe"
+
+[[class.MissionTimer.attr]]
+packet = "MissionTimer"
+i = 2
+name = "label"
+kind = "hash"
+field = "+0x80"
+does = "Хэш подписи для 0x00603330. Нулевое значение оставляет прежний хэш."
+addr = "0x0090E570"
+conf = "exe"
+
+[[class.MissionTimer.attr]]
+packet = "MissionTimer"
+i = 3
+name = "seconds"
+kind = "float"
+unit = "seconds"
+field = "+0xAC"
+does = "Длительность."
+addr = "0x0090E570"
+conf = "exe"
+
+[[class.MissionTimer.attr]]
+packet = "MissionTimer"
+i = 5
+name = "hud_flag_2"
+kind = "bool"
+field = "+0xB0"
+does = "Ненулевое значение включает бит со значением 2 в параметрах отображения."
+addr = "0x0090E570"
+conf = "exe"
+
+[[class.MissionTimer.attr]]
+packet = "MissionTimer"
+i = 6
+name = "show"
+kind = "bool"
+field = "+0xB0"
+does = "Бит со значением 1. При ненулевом значении таймер отображается через 0x0090E2D0."
+addr = "0x0090E570"
+conf = "exe"
+
+[[class.MissionTimer.attr]]
+packet = "MissionTimer"
+i = 7
+name = "on_expired"
+kind = "msg_out"
+field = "+0x50"
+does = "Время истекло."
+addr = "0x0090E570"
+conf = "exe"
+
+[[class.MissionTimer.attr]]
+packet = "MissionTimer"
+i = 8
+name = "on_stopped"
+kind = "msg_out"
+field = "+0x58"
+does = "Получена команда остановки."
+addr = "0x0090E570"
+conf = "exe"
+
+[[class.MissionTimer.attr]]
+packet = "MissionTimer"
+i = 9
+name = "start_at"
+kind = "float"
+unit = "seconds"
+field = "+0xA8"
+does = "Начальное смещение. Читатель не допускает смещения выше длительности."
+addr = "0x0090E570"
+conf = "exe"
+
+[[class.MissionTimer.attr]]
+packet = "MissionTimer"
+i = 10
+name = "pause"
+kind = "msg_in"
+field = "+0x70"
+does = "Пауза."
+addr = "0x0090E570"
+conf = "exe"
+
+[[class.MissionTimer.attr]]
+packet = "MissionTimer"
+i = 11
+name = "resume"
+kind = "msg_in"
+field = "+0x78"
+does = "Продолжение."
+addr = "0x0090E570"
+conf = "exe"
+
+[[class.MissionTimer.attr]]
+packet = "MissionTimer"
+i = 12
+name = "omit_hud_flags_9"
+kind = "bool"
+field = "+0xB0"
+does = "Ноль ставит внутренний бит 0x10, добавляющий к маске интерфейса биты 1 и 8. Ненулевое значение снимает этот бит."
+addr = "0x0090E570"
+conf = "exe"
+
+[class.AmbientAudioConfiguration]
+status = "partial"
+ctor = "0x006A4820"
+reader = "0x006A4A60"
+handler = "0x006A4230"
+summary = "До 32 источников звука. Каждый занимает пять атрибутов. Из групп с непустым GUID игра собирает плотный массив (+0x58, число +0x54) с шагом 0x30. Смещения полей ниже даны от начала записи."
+update = "0x006A44B0 проверяет готовность, часы и отсутствие текущего звука. При успехе выбирает точку на окружности и ставит следующий запрос."
+fires = "0x006A4310 выбирает случайную задержку между границами, с поправкой на игровое время и разрешённые часы. Вызов 0x00440590 ставит в очередь AmbientAudioPerformanceRequest."
+open = ["Как выбираются конкретные звуки и чем выставляется признак +0x51 в каждой сцене, не проверено. Не все места заполнены."]
+
+[[class.AmbientAudioConfiguration.on]]
+msg = "AmbientAudioPerformanceRequest"
+does = "По индексу из данных находит запись. Устанавливает +0x2D записи при ненулевом +0x51 объекта. Сбрасывает +0x2C записи."
+sends = []
+addr = "0x006A4230"
+conf = "exe"
+
+[[class.AmbientAudioConfiguration.on]]
+msg = "iMsgGameTimeReset"
+does = "Снимает отложенные запросы через 0x004408C0, очищает +0x2C и +0x2D всех записей и выставляет +0x50 объекта для нового планирования."
+sends = []
+addr = "0x006A4230"
+conf = "exe"
+
+[[class.AmbientAudioConfiguration.attr]]
+packet = "AmbientAudioConfiguration"
+i = 0
+name = "sound_1"
+kind = "guid"
+field = "+0x0"
+does = "GUID для 0x006A42C0. При пустом GUID вся пятёрка пропускается."
+addr = "0x006A4A60"
+conf = "exe"
+
+[[class.AmbientAudioConfiguration.attr]]
+packet = "AmbientAudioConfiguration"
+i = 1
+name = "first_hour_1"
+kind = "int"
+field = "+0x14"
+does = "Первый допустимый час. Если он больше последнего, интервал проходит через полночь."
+addr = "0x006A4A60"
+conf = "exe"
+
+[[class.AmbientAudioConfiguration.attr]]
+packet = "AmbientAudioConfiguration"
+i = 2
+name = "last_hour_1"
+kind = "int"
+field = "+0x18"
+does = "Последний допустимый час включительно. Начальное значение 23."
+addr = "0x006A4A60"
+conf = "exe"
+
+[[class.AmbientAudioConfiguration.attr]]
+packet = "AmbientAudioConfiguration"
+i = 3
+name = "delay_min_1"
+kind = "float"
+unit = "seconds"
+field = "+0x1C"
+does = "Нижняя граница случайной задержки. Значения меньше 2⁻²³ заменяются нулём."
+addr = "0x006A4A60"
+conf = "exe"
+
+[[class.AmbientAudioConfiguration.attr]]
+packet = "AmbientAudioConfiguration"
+i = 4
+name = "delay_max_1"
+kind = "float"
+unit = "seconds"
+field = "+0x20"
+does = "Верхняя граница случайной задержки. Читатель записывает её без перестановки с нижней."
+addr = "0x006A4A60"
+conf = "exe"
+
+[[class.AmbientAudioConfiguration.attr]]
+packet = "AmbientAudioConfiguration"
+i = 5
+name = "sound_2"
+kind = "guid"
+field = "+0x0"
+does = "GUID для 0x006A42C0. При пустом GUID вся пятёрка пропускается."
+addr = "0x006A4A60"
+conf = "exe"
+
+[[class.AmbientAudioConfiguration.attr]]
+packet = "AmbientAudioConfiguration"
+i = 6
+name = "first_hour_2"
+kind = "int"
+field = "+0x14"
+does = "Первый допустимый час. Если он больше последнего, интервал проходит через полночь."
+addr = "0x006A4A60"
+conf = "exe"
+
+[[class.AmbientAudioConfiguration.attr]]
+packet = "AmbientAudioConfiguration"
+i = 7
+name = "last_hour_2"
+kind = "int"
+field = "+0x18"
+does = "Последний допустимый час включительно. Начальное значение 23."
+addr = "0x006A4A60"
+conf = "exe"
+
+[[class.AmbientAudioConfiguration.attr]]
+packet = "AmbientAudioConfiguration"
+i = 8
+name = "delay_min_2"
+kind = "float"
+unit = "seconds"
+field = "+0x1C"
+does = "Нижняя граница случайной задержки. Значения меньше 2⁻²³ заменяются нулём."
+addr = "0x006A4A60"
+conf = "exe"
+
+[[class.AmbientAudioConfiguration.attr]]
+packet = "AmbientAudioConfiguration"
+i = 9
+name = "delay_max_2"
+kind = "float"
+unit = "seconds"
+field = "+0x20"
+does = "Верхняя граница случайной задержки. Читатель записывает её без перестановки с нижней."
+addr = "0x006A4A60"
+conf = "exe"
+
+[[class.AmbientAudioConfiguration.attr]]
+packet = "AmbientAudioConfiguration"
+i = 10
+name = "sound_3"
+kind = "guid"
+field = "+0x0"
+does = "GUID для 0x006A42C0. При пустом GUID вся пятёрка пропускается."
+addr = "0x006A4A60"
+conf = "exe"
+
+[[class.AmbientAudioConfiguration.attr]]
+packet = "AmbientAudioConfiguration"
+i = 11
+name = "first_hour_3"
+kind = "int"
+field = "+0x14"
+does = "Первый допустимый час. Если он больше последнего, интервал проходит через полночь."
+addr = "0x006A4A60"
+conf = "exe"
+
+[[class.AmbientAudioConfiguration.attr]]
+packet = "AmbientAudioConfiguration"
+i = 12
+name = "last_hour_3"
+kind = "int"
+field = "+0x18"
+does = "Последний допустимый час включительно. Начальное значение 23."
+addr = "0x006A4A60"
+conf = "exe"
+
+[[class.AmbientAudioConfiguration.attr]]
+packet = "AmbientAudioConfiguration"
+i = 13
+name = "delay_min_3"
+kind = "float"
+unit = "seconds"
+field = "+0x1C"
+does = "Нижняя граница случайной задержки. Значения меньше 2⁻²³ заменяются нулём."
+addr = "0x006A4A60"
+conf = "exe"
+
+[[class.AmbientAudioConfiguration.attr]]
+packet = "AmbientAudioConfiguration"
+i = 14
+name = "delay_max_3"
+kind = "float"
+unit = "seconds"
+field = "+0x20"
+does = "Верхняя граница случайной задержки. Читатель записывает её без перестановки с нижней."
+addr = "0x006A4A60"
+conf = "exe"
+
+[[class.AmbientAudioConfiguration.attr]]
+packet = "AmbientAudioConfiguration"
+i = 15
+name = "sound_4"
+kind = "guid"
+field = "+0x0"
+does = "GUID для 0x006A42C0. При пустом GUID вся пятёрка пропускается."
+addr = "0x006A4A60"
+conf = "exe"
+
+[[class.AmbientAudioConfiguration.attr]]
+packet = "AmbientAudioConfiguration"
+i = 16
+name = "first_hour_4"
+kind = "int"
+field = "+0x14"
+does = "Первый допустимый час. Если он больше последнего, интервал проходит через полночь."
+addr = "0x006A4A60"
+conf = "exe"
+
+[[class.AmbientAudioConfiguration.attr]]
+packet = "AmbientAudioConfiguration"
+i = 17
+name = "last_hour_4"
+kind = "int"
+field = "+0x18"
+does = "Последний допустимый час включительно. Начальное значение 23."
+addr = "0x006A4A60"
+conf = "exe"
+
+[[class.AmbientAudioConfiguration.attr]]
+packet = "AmbientAudioConfiguration"
+i = 18
+name = "delay_min_4"
+kind = "float"
+unit = "seconds"
+field = "+0x1C"
+does = "Нижняя граница случайной задержки. Значения меньше 2⁻²³ заменяются нулём."
+addr = "0x006A4A60"
+conf = "exe"
+
+[[class.AmbientAudioConfiguration.attr]]
+packet = "AmbientAudioConfiguration"
+i = 19
+name = "delay_max_4"
+kind = "float"
+unit = "seconds"
+field = "+0x20"
+does = "Верхняя граница случайной задержки. Читатель записывает её без перестановки с нижней."
+addr = "0x006A4A60"
+conf = "exe"
+
+[[class.AmbientAudioConfiguration.attr]]
+packet = "AmbientAudioConfiguration"
+i = 20
+name = "sound_5"
+kind = "guid"
+field = "+0x0"
+does = "GUID для 0x006A42C0. При пустом GUID вся пятёрка пропускается."
+addr = "0x006A4A60"
+conf = "exe"
+
+[[class.AmbientAudioConfiguration.attr]]
+packet = "AmbientAudioConfiguration"
+i = 21
+name = "first_hour_5"
+kind = "int"
+field = "+0x14"
+does = "Первый допустимый час. Если он больше последнего, интервал проходит через полночь."
+addr = "0x006A4A60"
+conf = "exe"
+
+[[class.AmbientAudioConfiguration.attr]]
+packet = "AmbientAudioConfiguration"
+i = 22
+name = "last_hour_5"
+kind = "int"
+field = "+0x18"
+does = "Последний допустимый час включительно. Начальное значение 23."
+addr = "0x006A4A60"
+conf = "exe"
+
+[[class.AmbientAudioConfiguration.attr]]
+packet = "AmbientAudioConfiguration"
+i = 23
+name = "delay_min_5"
+kind = "float"
+unit = "seconds"
+field = "+0x1C"
+does = "Нижняя граница случайной задержки. Значения меньше 2⁻²³ заменяются нулём."
+addr = "0x006A4A60"
+conf = "exe"
+
+[[class.AmbientAudioConfiguration.attr]]
+packet = "AmbientAudioConfiguration"
+i = 24
+name = "delay_max_5"
+kind = "float"
+unit = "seconds"
+field = "+0x20"
+does = "Верхняя граница случайной задержки. Читатель записывает её без перестановки с нижней."
+addr = "0x006A4A60"
+conf = "exe"
+
+[[class.AmbientAudioConfiguration.attr]]
+packet = "AmbientAudioConfiguration"
+i = 25
+name = "sound_6"
+kind = "guid"
+field = "+0x0"
+does = "GUID для 0x006A42C0. При пустом GUID вся пятёрка пропускается."
+addr = "0x006A4A60"
+conf = "exe"
+
+[[class.AmbientAudioConfiguration.attr]]
+packet = "AmbientAudioConfiguration"
+i = 26
+name = "first_hour_6"
+kind = "int"
+field = "+0x14"
+does = "Первый допустимый час. Если он больше последнего, интервал проходит через полночь."
+addr = "0x006A4A60"
+conf = "exe"
+
+[[class.AmbientAudioConfiguration.attr]]
+packet = "AmbientAudioConfiguration"
+i = 27
+name = "last_hour_6"
+kind = "int"
+field = "+0x18"
+does = "Последний допустимый час включительно. Начальное значение 23."
+addr = "0x006A4A60"
+conf = "exe"
+
+[[class.AmbientAudioConfiguration.attr]]
+packet = "AmbientAudioConfiguration"
+i = 28
+name = "delay_min_6"
+kind = "float"
+unit = "seconds"
+field = "+0x1C"
+does = "Нижняя граница случайной задержки. Значения меньше 2⁻²³ заменяются нулём."
+addr = "0x006A4A60"
+conf = "exe"
+
+[[class.AmbientAudioConfiguration.attr]]
+packet = "AmbientAudioConfiguration"
+i = 29
+name = "delay_max_6"
+kind = "float"
+unit = "seconds"
+field = "+0x20"
+does = "Верхняя граница случайной задержки. Читатель записывает её без перестановки с нижней."
+addr = "0x006A4A60"
+conf = "exe"
+
+[[class.AmbientAudioConfiguration.attr]]
+packet = "AmbientAudioConfiguration"
+i = 30
+name = "sound_7"
+kind = "guid"
+field = "+0x0"
+does = "GUID для 0x006A42C0. При пустом GUID вся пятёрка пропускается."
+addr = "0x006A4A60"
+conf = "exe"
+
+[[class.AmbientAudioConfiguration.attr]]
+packet = "AmbientAudioConfiguration"
+i = 31
+name = "first_hour_7"
+kind = "int"
+field = "+0x14"
+does = "Первый допустимый час. Если он больше последнего, интервал проходит через полночь."
+addr = "0x006A4A60"
+conf = "exe"
+
+[[class.AmbientAudioConfiguration.attr]]
+packet = "AmbientAudioConfiguration"
+i = 32
+name = "last_hour_7"
+kind = "int"
+field = "+0x18"
+does = "Последний допустимый час включительно. Начальное значение 23."
+addr = "0x006A4A60"
+conf = "exe"
+
+[[class.AmbientAudioConfiguration.attr]]
+packet = "AmbientAudioConfiguration"
+i = 33
+name = "delay_min_7"
+kind = "float"
+unit = "seconds"
+field = "+0x1C"
+does = "Нижняя граница случайной задержки. Значения меньше 2⁻²³ заменяются нулём."
+addr = "0x006A4A60"
+conf = "exe"
+
+[[class.AmbientAudioConfiguration.attr]]
+packet = "AmbientAudioConfiguration"
+i = 34
+name = "delay_max_7"
+kind = "float"
+unit = "seconds"
+field = "+0x20"
+does = "Верхняя граница случайной задержки. Читатель записывает её без перестановки с нижней."
+addr = "0x006A4A60"
+conf = "exe"
+
+[[class.AmbientAudioConfiguration.attr]]
+packet = "AmbientAudioConfiguration"
+i = 35
+name = "sound_8"
+kind = "guid"
+field = "+0x0"
+does = "GUID для 0x006A42C0. При пустом GUID вся пятёрка пропускается."
+addr = "0x006A4A60"
+conf = "exe"
+
+[[class.AmbientAudioConfiguration.attr]]
+packet = "AmbientAudioConfiguration"
+i = 36
+name = "first_hour_8"
+kind = "int"
+field = "+0x14"
+does = "Первый допустимый час. Если он больше последнего, интервал проходит через полночь."
+addr = "0x006A4A60"
+conf = "exe"
+
+[[class.AmbientAudioConfiguration.attr]]
+packet = "AmbientAudioConfiguration"
+i = 37
+name = "last_hour_8"
+kind = "int"
+field = "+0x18"
+does = "Последний допустимый час включительно. Начальное значение 23."
+addr = "0x006A4A60"
+conf = "exe"
+
+[[class.AmbientAudioConfiguration.attr]]
+packet = "AmbientAudioConfiguration"
+i = 38
+name = "delay_min_8"
+kind = "float"
+unit = "seconds"
+field = "+0x1C"
+does = "Нижняя граница случайной задержки. Значения меньше 2⁻²³ заменяются нулём."
+addr = "0x006A4A60"
+conf = "exe"
+
+[[class.AmbientAudioConfiguration.attr]]
+packet = "AmbientAudioConfiguration"
+i = 39
+name = "delay_max_8"
+kind = "float"
+unit = "seconds"
+field = "+0x20"
+does = "Верхняя граница случайной задержки. Читатель записывает её без перестановки с нижней."
+addr = "0x006A4A60"
+conf = "exe"
+
+[[class.AmbientAudioConfiguration.attr]]
+packet = "AmbientAudioConfiguration"
+i = 40
+name = "sound_9"
+kind = "guid"
+field = "+0x0"
+does = "GUID для 0x006A42C0. При пустом GUID вся пятёрка пропускается."
+addr = "0x006A4A60"
+conf = "exe"
+
+[[class.AmbientAudioConfiguration.attr]]
+packet = "AmbientAudioConfiguration"
+i = 41
+name = "first_hour_9"
+kind = "int"
+field = "+0x14"
+does = "Первый допустимый час. Если он больше последнего, интервал проходит через полночь."
+addr = "0x006A4A60"
+conf = "exe"
+
+[[class.AmbientAudioConfiguration.attr]]
+packet = "AmbientAudioConfiguration"
+i = 42
+name = "last_hour_9"
+kind = "int"
+field = "+0x18"
+does = "Последний допустимый час включительно. Начальное значение 23."
+addr = "0x006A4A60"
+conf = "exe"
+
+[[class.AmbientAudioConfiguration.attr]]
+packet = "AmbientAudioConfiguration"
+i = 43
+name = "delay_min_9"
+kind = "float"
+unit = "seconds"
+field = "+0x1C"
+does = "Нижняя граница случайной задержки. Значения меньше 2⁻²³ заменяются нулём."
+addr = "0x006A4A60"
+conf = "exe"
+
+[[class.AmbientAudioConfiguration.attr]]
+packet = "AmbientAudioConfiguration"
+i = 44
+name = "delay_max_9"
+kind = "float"
+unit = "seconds"
+field = "+0x20"
+does = "Верхняя граница случайной задержки. Читатель записывает её без перестановки с нижней."
+addr = "0x006A4A60"
+conf = "exe"
+
+[[class.AmbientAudioConfiguration.attr]]
+packet = "AmbientAudioConfiguration"
+i = 45
+name = "sound_10"
+kind = "guid"
+field = "+0x0"
+does = "GUID для 0x006A42C0. При пустом GUID вся пятёрка пропускается."
+addr = "0x006A4A60"
+conf = "exe"
+
+[[class.AmbientAudioConfiguration.attr]]
+packet = "AmbientAudioConfiguration"
+i = 46
+name = "first_hour_10"
+kind = "int"
+field = "+0x14"
+does = "Первый допустимый час. Если он больше последнего, интервал проходит через полночь."
+addr = "0x006A4A60"
+conf = "exe"
+
+[[class.AmbientAudioConfiguration.attr]]
+packet = "AmbientAudioConfiguration"
+i = 47
+name = "last_hour_10"
+kind = "int"
+field = "+0x18"
+does = "Последний допустимый час включительно. Начальное значение 23."
+addr = "0x006A4A60"
+conf = "exe"
+
+[[class.AmbientAudioConfiguration.attr]]
+packet = "AmbientAudioConfiguration"
+i = 48
+name = "delay_min_10"
+kind = "float"
+unit = "seconds"
+field = "+0x1C"
+does = "Нижняя граница случайной задержки. Значения меньше 2⁻²³ заменяются нулём."
+addr = "0x006A4A60"
+conf = "exe"
+
+[[class.AmbientAudioConfiguration.attr]]
+packet = "AmbientAudioConfiguration"
+i = 49
+name = "delay_max_10"
+kind = "float"
+unit = "seconds"
+field = "+0x20"
+does = "Верхняя граница случайной задержки. Читатель записывает её без перестановки с нижней."
+addr = "0x006A4A60"
+conf = "exe"
+
+[[class.AmbientAudioConfiguration.attr]]
+packet = "AmbientAudioConfiguration"
+i = 50
+name = "sound_11"
+kind = "guid"
+field = "+0x0"
+does = "GUID для 0x006A42C0. При пустом GUID вся пятёрка пропускается."
+addr = "0x006A4A60"
+conf = "exe"
+
+[[class.AmbientAudioConfiguration.attr]]
+packet = "AmbientAudioConfiguration"
+i = 51
+name = "first_hour_11"
+kind = "int"
+field = "+0x14"
+does = "Первый допустимый час. Если он больше последнего, интервал проходит через полночь."
+addr = "0x006A4A60"
+conf = "exe"
+
+[[class.AmbientAudioConfiguration.attr]]
+packet = "AmbientAudioConfiguration"
+i = 52
+name = "last_hour_11"
+kind = "int"
+field = "+0x18"
+does = "Последний допустимый час включительно. Начальное значение 23."
+addr = "0x006A4A60"
+conf = "exe"
+
+[[class.AmbientAudioConfiguration.attr]]
+packet = "AmbientAudioConfiguration"
+i = 53
+name = "delay_min_11"
+kind = "float"
+unit = "seconds"
+field = "+0x1C"
+does = "Нижняя граница случайной задержки. Значения меньше 2⁻²³ заменяются нулём."
+addr = "0x006A4A60"
+conf = "exe"
+
+[[class.AmbientAudioConfiguration.attr]]
+packet = "AmbientAudioConfiguration"
+i = 54
+name = "delay_max_11"
+kind = "float"
+unit = "seconds"
+field = "+0x20"
+does = "Верхняя граница случайной задержки. Читатель записывает её без перестановки с нижней."
+addr = "0x006A4A60"
+conf = "exe"
+
+[[class.AmbientAudioConfiguration.attr]]
+packet = "AmbientAudioConfiguration"
+i = 55
+name = "sound_12"
+kind = "guid"
+field = "+0x0"
+does = "GUID для 0x006A42C0. При пустом GUID вся пятёрка пропускается."
+addr = "0x006A4A60"
+conf = "exe"
+
+[[class.AmbientAudioConfiguration.attr]]
+packet = "AmbientAudioConfiguration"
+i = 56
+name = "first_hour_12"
+kind = "int"
+field = "+0x14"
+does = "Первый допустимый час. Если он больше последнего, интервал проходит через полночь."
+addr = "0x006A4A60"
+conf = "exe"
+
+[[class.AmbientAudioConfiguration.attr]]
+packet = "AmbientAudioConfiguration"
+i = 57
+name = "last_hour_12"
+kind = "int"
+field = "+0x18"
+does = "Последний допустимый час включительно. Начальное значение 23."
+addr = "0x006A4A60"
+conf = "exe"
+
+[[class.AmbientAudioConfiguration.attr]]
+packet = "AmbientAudioConfiguration"
+i = 58
+name = "delay_min_12"
+kind = "float"
+unit = "seconds"
+field = "+0x1C"
+does = "Нижняя граница случайной задержки. Значения меньше 2⁻²³ заменяются нулём."
+addr = "0x006A4A60"
+conf = "exe"
+
+[[class.AmbientAudioConfiguration.attr]]
+packet = "AmbientAudioConfiguration"
+i = 59
+name = "delay_max_12"
+kind = "float"
+unit = "seconds"
+field = "+0x20"
+does = "Верхняя граница случайной задержки. Читатель записывает её без перестановки с нижней."
+addr = "0x006A4A60"
+conf = "exe"
+
+[[class.AmbientAudioConfiguration.attr]]
+packet = "AmbientAudioConfiguration"
+i = 60
+name = "sound_13"
+kind = "guid"
+field = "+0x0"
+does = "GUID для 0x006A42C0. При пустом GUID вся пятёрка пропускается."
+addr = "0x006A4A60"
+conf = "exe"
+
+[[class.AmbientAudioConfiguration.attr]]
+packet = "AmbientAudioConfiguration"
+i = 61
+name = "first_hour_13"
+kind = "int"
+field = "+0x14"
+does = "Первый допустимый час. Если он больше последнего, интервал проходит через полночь."
+addr = "0x006A4A60"
+conf = "exe"
+
+[[class.AmbientAudioConfiguration.attr]]
+packet = "AmbientAudioConfiguration"
+i = 62
+name = "last_hour_13"
+kind = "int"
+field = "+0x18"
+does = "Последний допустимый час включительно. Начальное значение 23."
+addr = "0x006A4A60"
+conf = "exe"
+
+[[class.AmbientAudioConfiguration.attr]]
+packet = "AmbientAudioConfiguration"
+i = 63
+name = "delay_min_13"
+kind = "float"
+unit = "seconds"
+field = "+0x1C"
+does = "Нижняя граница случайной задержки. Значения меньше 2⁻²³ заменяются нулём."
+addr = "0x006A4A60"
+conf = "exe"
+
+[[class.AmbientAudioConfiguration.attr]]
+packet = "AmbientAudioConfiguration"
+i = 64
+name = "delay_max_13"
+kind = "float"
+unit = "seconds"
+field = "+0x20"
+does = "Верхняя граница случайной задержки. Читатель записывает её без перестановки с нижней."
+addr = "0x006A4A60"
+conf = "exe"
+
+[[class.AmbientAudioConfiguration.attr]]
+packet = "AmbientAudioConfiguration"
+i = 65
+name = "sound_14"
+kind = "guid"
+field = "+0x0"
+does = "GUID для 0x006A42C0. При пустом GUID вся пятёрка пропускается."
+addr = "0x006A4A60"
+conf = "exe"
+
+[[class.AmbientAudioConfiguration.attr]]
+packet = "AmbientAudioConfiguration"
+i = 66
+name = "first_hour_14"
+kind = "int"
+field = "+0x14"
+does = "Первый допустимый час. Если он больше последнего, интервал проходит через полночь."
+addr = "0x006A4A60"
+conf = "exe"
+
+[[class.AmbientAudioConfiguration.attr]]
+packet = "AmbientAudioConfiguration"
+i = 67
+name = "last_hour_14"
+kind = "int"
+field = "+0x18"
+does = "Последний допустимый час включительно. Начальное значение 23."
+addr = "0x006A4A60"
+conf = "exe"
+
+[[class.AmbientAudioConfiguration.attr]]
+packet = "AmbientAudioConfiguration"
+i = 68
+name = "delay_min_14"
+kind = "float"
+unit = "seconds"
+field = "+0x1C"
+does = "Нижняя граница случайной задержки. Значения меньше 2⁻²³ заменяются нулём."
+addr = "0x006A4A60"
+conf = "exe"
+
+[[class.AmbientAudioConfiguration.attr]]
+packet = "AmbientAudioConfiguration"
+i = 69
+name = "delay_max_14"
+kind = "float"
+unit = "seconds"
+field = "+0x20"
+does = "Верхняя граница случайной задержки. Читатель записывает её без перестановки с нижней."
+addr = "0x006A4A60"
+conf = "exe"
+
+[[class.AmbientAudioConfiguration.attr]]
+packet = "AmbientAudioConfiguration"
+i = 70
+name = "sound_15"
+kind = "guid"
+field = "+0x0"
+does = "GUID для 0x006A42C0. При пустом GUID вся пятёрка пропускается."
+addr = "0x006A4A60"
+conf = "exe"
+
+[[class.AmbientAudioConfiguration.attr]]
+packet = "AmbientAudioConfiguration"
+i = 71
+name = "first_hour_15"
+kind = "int"
+field = "+0x14"
+does = "Первый допустимый час. Если он больше последнего, интервал проходит через полночь."
+addr = "0x006A4A60"
+conf = "exe"
+
+[[class.AmbientAudioConfiguration.attr]]
+packet = "AmbientAudioConfiguration"
+i = 72
+name = "last_hour_15"
+kind = "int"
+field = "+0x18"
+does = "Последний допустимый час включительно. Начальное значение 23."
+addr = "0x006A4A60"
+conf = "exe"
+
+[[class.AmbientAudioConfiguration.attr]]
+packet = "AmbientAudioConfiguration"
+i = 73
+name = "delay_min_15"
+kind = "float"
+unit = "seconds"
+field = "+0x1C"
+does = "Нижняя граница случайной задержки. Значения меньше 2⁻²³ заменяются нулём."
+addr = "0x006A4A60"
+conf = "exe"
+
+[[class.AmbientAudioConfiguration.attr]]
+packet = "AmbientAudioConfiguration"
+i = 74
+name = "delay_max_15"
+kind = "float"
+unit = "seconds"
+field = "+0x20"
+does = "Верхняя граница случайной задержки. Читатель записывает её без перестановки с нижней."
+addr = "0x006A4A60"
+conf = "exe"
+
+[[class.AmbientAudioConfiguration.attr]]
+packet = "AmbientAudioConfiguration"
+i = 75
+name = "sound_16"
+kind = "guid"
+field = "+0x0"
+does = "GUID для 0x006A42C0. При пустом GUID вся пятёрка пропускается."
+addr = "0x006A4A60"
+conf = "exe"
+
+[[class.AmbientAudioConfiguration.attr]]
+packet = "AmbientAudioConfiguration"
+i = 76
+name = "first_hour_16"
+kind = "int"
+field = "+0x14"
+does = "Первый допустимый час. Если он больше последнего, интервал проходит через полночь."
+addr = "0x006A4A60"
+conf = "exe"
+
+[[class.AmbientAudioConfiguration.attr]]
+packet = "AmbientAudioConfiguration"
+i = 77
+name = "last_hour_16"
+kind = "int"
+field = "+0x18"
+does = "Последний допустимый час включительно. Начальное значение 23."
+addr = "0x006A4A60"
+conf = "exe"
+
+[[class.AmbientAudioConfiguration.attr]]
+packet = "AmbientAudioConfiguration"
+i = 78
+name = "delay_min_16"
+kind = "float"
+unit = "seconds"
+field = "+0x1C"
+does = "Нижняя граница случайной задержки. Значения меньше 2⁻²³ заменяются нулём."
+addr = "0x006A4A60"
+conf = "exe"
+
+[[class.AmbientAudioConfiguration.attr]]
+packet = "AmbientAudioConfiguration"
+i = 79
+name = "delay_max_16"
+kind = "float"
+unit = "seconds"
+field = "+0x20"
+does = "Верхняя граница случайной задержки. Читатель записывает её без перестановки с нижней."
+addr = "0x006A4A60"
+conf = "exe"
+
+[[class.AmbientAudioConfiguration.attr]]
+packet = "AmbientAudioConfiguration"
+i = 80
+name = "sound_17"
+kind = "guid"
+field = "+0x0"
+does = "GUID для 0x006A42C0. При пустом GUID вся пятёрка пропускается."
+addr = "0x006A4A60"
+conf = "exe"
+
+[[class.AmbientAudioConfiguration.attr]]
+packet = "AmbientAudioConfiguration"
+i = 81
+name = "first_hour_17"
+kind = "int"
+field = "+0x14"
+does = "Первый допустимый час. Если он больше последнего, интервал проходит через полночь."
+addr = "0x006A4A60"
+conf = "exe"
+
+[[class.AmbientAudioConfiguration.attr]]
+packet = "AmbientAudioConfiguration"
+i = 82
+name = "last_hour_17"
+kind = "int"
+field = "+0x18"
+does = "Последний допустимый час включительно. Начальное значение 23."
+addr = "0x006A4A60"
+conf = "exe"
+
+[[class.AmbientAudioConfiguration.attr]]
+packet = "AmbientAudioConfiguration"
+i = 83
+name = "delay_min_17"
+kind = "float"
+unit = "seconds"
+field = "+0x1C"
+does = "Нижняя граница случайной задержки. Значения меньше 2⁻²³ заменяются нулём."
+addr = "0x006A4A60"
+conf = "exe"
+
+[[class.AmbientAudioConfiguration.attr]]
+packet = "AmbientAudioConfiguration"
+i = 84
+name = "delay_max_17"
+kind = "float"
+unit = "seconds"
+field = "+0x20"
+does = "Верхняя граница случайной задержки. Читатель записывает её без перестановки с нижней."
+addr = "0x006A4A60"
+conf = "exe"
+
+[[class.AmbientAudioConfiguration.attr]]
+packet = "AmbientAudioConfiguration"
+i = 85
+name = "sound_18"
+kind = "guid"
+field = "+0x0"
+does = "GUID для 0x006A42C0. При пустом GUID вся пятёрка пропускается."
+addr = "0x006A4A60"
+conf = "exe"
+
+[[class.AmbientAudioConfiguration.attr]]
+packet = "AmbientAudioConfiguration"
+i = 86
+name = "first_hour_18"
+kind = "int"
+field = "+0x14"
+does = "Первый допустимый час. Если он больше последнего, интервал проходит через полночь."
+addr = "0x006A4A60"
+conf = "exe"
+
+[[class.AmbientAudioConfiguration.attr]]
+packet = "AmbientAudioConfiguration"
+i = 87
+name = "last_hour_18"
+kind = "int"
+field = "+0x18"
+does = "Последний допустимый час включительно. Начальное значение 23."
+addr = "0x006A4A60"
+conf = "exe"
+
+[[class.AmbientAudioConfiguration.attr]]
+packet = "AmbientAudioConfiguration"
+i = 88
+name = "delay_min_18"
+kind = "float"
+unit = "seconds"
+field = "+0x1C"
+does = "Нижняя граница случайной задержки. Значения меньше 2⁻²³ заменяются нулём."
+addr = "0x006A4A60"
+conf = "exe"
+
+[[class.AmbientAudioConfiguration.attr]]
+packet = "AmbientAudioConfiguration"
+i = 89
+name = "delay_max_18"
+kind = "float"
+unit = "seconds"
+field = "+0x20"
+does = "Верхняя граница случайной задержки. Читатель записывает её без перестановки с нижней."
+addr = "0x006A4A60"
+conf = "exe"
+
+[[class.AmbientAudioConfiguration.attr]]
+packet = "AmbientAudioConfiguration"
+i = 90
+name = "sound_19"
+kind = "guid"
+field = "+0x0"
+does = "GUID для 0x006A42C0. При пустом GUID вся пятёрка пропускается."
+addr = "0x006A4A60"
+conf = "exe"
+
+[[class.AmbientAudioConfiguration.attr]]
+packet = "AmbientAudioConfiguration"
+i = 91
+name = "first_hour_19"
+kind = "int"
+field = "+0x14"
+does = "Первый допустимый час. Если он больше последнего, интервал проходит через полночь."
+addr = "0x006A4A60"
+conf = "exe"
+
+[[class.AmbientAudioConfiguration.attr]]
+packet = "AmbientAudioConfiguration"
+i = 92
+name = "last_hour_19"
+kind = "int"
+field = "+0x18"
+does = "Последний допустимый час включительно. Начальное значение 23."
+addr = "0x006A4A60"
+conf = "exe"
+
+[[class.AmbientAudioConfiguration.attr]]
+packet = "AmbientAudioConfiguration"
+i = 93
+name = "delay_min_19"
+kind = "float"
+unit = "seconds"
+field = "+0x1C"
+does = "Нижняя граница случайной задержки. Значения меньше 2⁻²³ заменяются нулём."
+addr = "0x006A4A60"
+conf = "exe"
+
+[[class.AmbientAudioConfiguration.attr]]
+packet = "AmbientAudioConfiguration"
+i = 94
+name = "delay_max_19"
+kind = "float"
+unit = "seconds"
+field = "+0x20"
+does = "Верхняя граница случайной задержки. Читатель записывает её без перестановки с нижней."
+addr = "0x006A4A60"
+conf = "exe"
+
+[[class.AmbientAudioConfiguration.attr]]
+packet = "AmbientAudioConfiguration"
+i = 95
+name = "sound_20"
+kind = "guid"
+field = "+0x0"
+does = "GUID для 0x006A42C0. При пустом GUID вся пятёрка пропускается."
+addr = "0x006A4A60"
+conf = "exe"
+
+[[class.AmbientAudioConfiguration.attr]]
+packet = "AmbientAudioConfiguration"
+i = 96
+name = "first_hour_20"
+kind = "int"
+field = "+0x14"
+does = "Первый допустимый час. Если он больше последнего, интервал проходит через полночь."
+addr = "0x006A4A60"
+conf = "exe"
+
+[[class.AmbientAudioConfiguration.attr]]
+packet = "AmbientAudioConfiguration"
+i = 97
+name = "last_hour_20"
+kind = "int"
+field = "+0x18"
+does = "Последний допустимый час включительно. Начальное значение 23."
+addr = "0x006A4A60"
+conf = "exe"
+
+[[class.AmbientAudioConfiguration.attr]]
+packet = "AmbientAudioConfiguration"
+i = 98
+name = "delay_min_20"
+kind = "float"
+unit = "seconds"
+field = "+0x1C"
+does = "Нижняя граница случайной задержки. Значения меньше 2⁻²³ заменяются нулём."
+addr = "0x006A4A60"
+conf = "exe"
+
+[[class.AmbientAudioConfiguration.attr]]
+packet = "AmbientAudioConfiguration"
+i = 99
+name = "delay_max_20"
+kind = "float"
+unit = "seconds"
+field = "+0x20"
+does = "Верхняя граница случайной задержки. Читатель записывает её без перестановки с нижней."
+addr = "0x006A4A60"
+conf = "exe"
+
+[[class.AmbientAudioConfiguration.attr]]
+packet = "AmbientAudioConfiguration"
+i = 100
+name = "sound_21"
+kind = "guid"
+field = "+0x0"
+does = "GUID для 0x006A42C0. При пустом GUID вся пятёрка пропускается."
+addr = "0x006A4A60"
+conf = "exe"
+
+[[class.AmbientAudioConfiguration.attr]]
+packet = "AmbientAudioConfiguration"
+i = 101
+name = "first_hour_21"
+kind = "int"
+field = "+0x14"
+does = "Первый допустимый час. Если он больше последнего, интервал проходит через полночь."
+addr = "0x006A4A60"
+conf = "exe"
+
+[[class.AmbientAudioConfiguration.attr]]
+packet = "AmbientAudioConfiguration"
+i = 102
+name = "last_hour_21"
+kind = "int"
+field = "+0x18"
+does = "Последний допустимый час включительно. Начальное значение 23."
+addr = "0x006A4A60"
+conf = "exe"
+
+[[class.AmbientAudioConfiguration.attr]]
+packet = "AmbientAudioConfiguration"
+i = 103
+name = "delay_min_21"
+kind = "float"
+unit = "seconds"
+field = "+0x1C"
+does = "Нижняя граница случайной задержки. Значения меньше 2⁻²³ заменяются нулём."
+addr = "0x006A4A60"
+conf = "exe"
+
+[[class.AmbientAudioConfiguration.attr]]
+packet = "AmbientAudioConfiguration"
+i = 104
+name = "delay_max_21"
+kind = "float"
+unit = "seconds"
+field = "+0x20"
+does = "Верхняя граница случайной задержки. Читатель записывает её без перестановки с нижней."
+addr = "0x006A4A60"
+conf = "exe"
+
+[[class.AmbientAudioConfiguration.attr]]
+packet = "AmbientAudioConfiguration"
+i = 105
+name = "sound_22"
+kind = "guid"
+field = "+0x0"
+does = "GUID для 0x006A42C0. При пустом GUID вся пятёрка пропускается."
+addr = "0x006A4A60"
+conf = "exe"
+
+[[class.AmbientAudioConfiguration.attr]]
+packet = "AmbientAudioConfiguration"
+i = 106
+name = "first_hour_22"
+kind = "int"
+field = "+0x14"
+does = "Первый допустимый час. Если он больше последнего, интервал проходит через полночь."
+addr = "0x006A4A60"
+conf = "exe"
+
+[[class.AmbientAudioConfiguration.attr]]
+packet = "AmbientAudioConfiguration"
+i = 107
+name = "last_hour_22"
+kind = "int"
+field = "+0x18"
+does = "Последний допустимый час включительно. Начальное значение 23."
+addr = "0x006A4A60"
+conf = "exe"
+
+[[class.AmbientAudioConfiguration.attr]]
+packet = "AmbientAudioConfiguration"
+i = 108
+name = "delay_min_22"
+kind = "float"
+unit = "seconds"
+field = "+0x1C"
+does = "Нижняя граница случайной задержки. Значения меньше 2⁻²³ заменяются нулём."
+addr = "0x006A4A60"
+conf = "exe"
+
+[[class.AmbientAudioConfiguration.attr]]
+packet = "AmbientAudioConfiguration"
+i = 109
+name = "delay_max_22"
+kind = "float"
+unit = "seconds"
+field = "+0x20"
+does = "Верхняя граница случайной задержки. Читатель записывает её без перестановки с нижней."
+addr = "0x006A4A60"
+conf = "exe"
+
+[[class.AmbientAudioConfiguration.attr]]
+packet = "AmbientAudioConfiguration"
+i = 110
+name = "sound_23"
+kind = "guid"
+field = "+0x0"
+does = "GUID для 0x006A42C0. При пустом GUID вся пятёрка пропускается."
+addr = "0x006A4A60"
+conf = "exe"
+
+[[class.AmbientAudioConfiguration.attr]]
+packet = "AmbientAudioConfiguration"
+i = 111
+name = "first_hour_23"
+kind = "int"
+field = "+0x14"
+does = "Первый допустимый час. Если он больше последнего, интервал проходит через полночь."
+addr = "0x006A4A60"
+conf = "exe"
+
+[[class.AmbientAudioConfiguration.attr]]
+packet = "AmbientAudioConfiguration"
+i = 112
+name = "last_hour_23"
+kind = "int"
+field = "+0x18"
+does = "Последний допустимый час включительно. Начальное значение 23."
+addr = "0x006A4A60"
+conf = "exe"
+
+[[class.AmbientAudioConfiguration.attr]]
+packet = "AmbientAudioConfiguration"
+i = 113
+name = "delay_min_23"
+kind = "float"
+unit = "seconds"
+field = "+0x1C"
+does = "Нижняя граница случайной задержки. Значения меньше 2⁻²³ заменяются нулём."
+addr = "0x006A4A60"
+conf = "exe"
+
+[[class.AmbientAudioConfiguration.attr]]
+packet = "AmbientAudioConfiguration"
+i = 114
+name = "delay_max_23"
+kind = "float"
+unit = "seconds"
+field = "+0x20"
+does = "Верхняя граница случайной задержки. Читатель записывает её без перестановки с нижней."
+addr = "0x006A4A60"
+conf = "exe"
+
+[[class.AmbientAudioConfiguration.attr]]
+packet = "AmbientAudioConfiguration"
+i = 115
+name = "sound_24"
+kind = "guid"
+field = "+0x0"
+does = "GUID для 0x006A42C0. При пустом GUID вся пятёрка пропускается."
+addr = "0x006A4A60"
+conf = "exe"
+
+[[class.AmbientAudioConfiguration.attr]]
+packet = "AmbientAudioConfiguration"
+i = 116
+name = "first_hour_24"
+kind = "int"
+field = "+0x14"
+does = "Первый допустимый час. Если он больше последнего, интервал проходит через полночь."
+addr = "0x006A4A60"
+conf = "exe"
+
+[[class.AmbientAudioConfiguration.attr]]
+packet = "AmbientAudioConfiguration"
+i = 117
+name = "last_hour_24"
+kind = "int"
+field = "+0x18"
+does = "Последний допустимый час включительно. Начальное значение 23."
+addr = "0x006A4A60"
+conf = "exe"
+
+[[class.AmbientAudioConfiguration.attr]]
+packet = "AmbientAudioConfiguration"
+i = 118
+name = "delay_min_24"
+kind = "float"
+unit = "seconds"
+field = "+0x1C"
+does = "Нижняя граница случайной задержки. Значения меньше 2⁻²³ заменяются нулём."
+addr = "0x006A4A60"
+conf = "exe"
+
+[[class.AmbientAudioConfiguration.attr]]
+packet = "AmbientAudioConfiguration"
+i = 119
+name = "delay_max_24"
+kind = "float"
+unit = "seconds"
+field = "+0x20"
+does = "Верхняя граница случайной задержки. Читатель записывает её без перестановки с нижней."
+addr = "0x006A4A60"
+conf = "exe"
+
+[[class.AmbientAudioConfiguration.attr]]
+packet = "AmbientAudioConfiguration"
+i = 120
+name = "sound_25"
+kind = "guid"
+field = "+0x0"
+does = "GUID для 0x006A42C0. При пустом GUID вся пятёрка пропускается."
+addr = "0x006A4A60"
+conf = "exe"
+
+[[class.AmbientAudioConfiguration.attr]]
+packet = "AmbientAudioConfiguration"
+i = 121
+name = "first_hour_25"
+kind = "int"
+field = "+0x14"
+does = "Первый допустимый час. Если он больше последнего, интервал проходит через полночь."
+addr = "0x006A4A60"
+conf = "exe"
+
+[[class.AmbientAudioConfiguration.attr]]
+packet = "AmbientAudioConfiguration"
+i = 122
+name = "last_hour_25"
+kind = "int"
+field = "+0x18"
+does = "Последний допустимый час включительно. Начальное значение 23."
+addr = "0x006A4A60"
+conf = "exe"
+
+[[class.AmbientAudioConfiguration.attr]]
+packet = "AmbientAudioConfiguration"
+i = 123
+name = "delay_min_25"
+kind = "float"
+unit = "seconds"
+field = "+0x1C"
+does = "Нижняя граница случайной задержки. Значения меньше 2⁻²³ заменяются нулём."
+addr = "0x006A4A60"
+conf = "exe"
+
+[[class.AmbientAudioConfiguration.attr]]
+packet = "AmbientAudioConfiguration"
+i = 124
+name = "delay_max_25"
+kind = "float"
+unit = "seconds"
+field = "+0x20"
+does = "Верхняя граница случайной задержки. Читатель записывает её без перестановки с нижней."
+addr = "0x006A4A60"
+conf = "exe"
+
+[[class.AmbientAudioConfiguration.attr]]
+packet = "AmbientAudioConfiguration"
+i = 125
+name = "sound_26"
+kind = "guid"
+field = "+0x0"
+does = "GUID для 0x006A42C0. При пустом GUID вся пятёрка пропускается."
+addr = "0x006A4A60"
+conf = "exe"
+
+[[class.AmbientAudioConfiguration.attr]]
+packet = "AmbientAudioConfiguration"
+i = 126
+name = "first_hour_26"
+kind = "int"
+field = "+0x14"
+does = "Первый допустимый час. Если он больше последнего, интервал проходит через полночь."
+addr = "0x006A4A60"
+conf = "exe"
+
+[[class.AmbientAudioConfiguration.attr]]
+packet = "AmbientAudioConfiguration"
+i = 127
+name = "last_hour_26"
+kind = "int"
+field = "+0x18"
+does = "Последний допустимый час включительно. Начальное значение 23."
+addr = "0x006A4A60"
+conf = "exe"
+
+[[class.AmbientAudioConfiguration.attr]]
+packet = "AmbientAudioConfiguration"
+i = 128
+name = "delay_min_26"
+kind = "float"
+unit = "seconds"
+field = "+0x1C"
+does = "Нижняя граница случайной задержки. Значения меньше 2⁻²³ заменяются нулём."
+addr = "0x006A4A60"
+conf = "exe"
+
+[[class.AmbientAudioConfiguration.attr]]
+packet = "AmbientAudioConfiguration"
+i = 129
+name = "delay_max_26"
+kind = "float"
+unit = "seconds"
+field = "+0x20"
+does = "Верхняя граница случайной задержки. Читатель записывает её без перестановки с нижней."
+addr = "0x006A4A60"
+conf = "exe"
+
+[[class.AmbientAudioConfiguration.attr]]
+packet = "AmbientAudioConfiguration"
+i = 130
+name = "sound_27"
+kind = "guid"
+field = "+0x0"
+does = "GUID для 0x006A42C0. При пустом GUID вся пятёрка пропускается."
+addr = "0x006A4A60"
+conf = "exe"
+
+[[class.AmbientAudioConfiguration.attr]]
+packet = "AmbientAudioConfiguration"
+i = 131
+name = "first_hour_27"
+kind = "int"
+field = "+0x14"
+does = "Первый допустимый час. Если он больше последнего, интервал проходит через полночь."
+addr = "0x006A4A60"
+conf = "exe"
+
+[[class.AmbientAudioConfiguration.attr]]
+packet = "AmbientAudioConfiguration"
+i = 132
+name = "last_hour_27"
+kind = "int"
+field = "+0x18"
+does = "Последний допустимый час включительно. Начальное значение 23."
+addr = "0x006A4A60"
+conf = "exe"
+
+[[class.AmbientAudioConfiguration.attr]]
+packet = "AmbientAudioConfiguration"
+i = 133
+name = "delay_min_27"
+kind = "float"
+unit = "seconds"
+field = "+0x1C"
+does = "Нижняя граница случайной задержки. Значения меньше 2⁻²³ заменяются нулём."
+addr = "0x006A4A60"
+conf = "exe"
+
+[[class.AmbientAudioConfiguration.attr]]
+packet = "AmbientAudioConfiguration"
+i = 134
+name = "delay_max_27"
+kind = "float"
+unit = "seconds"
+field = "+0x20"
+does = "Верхняя граница случайной задержки. Читатель записывает её без перестановки с нижней."
+addr = "0x006A4A60"
+conf = "exe"
+
+[[class.AmbientAudioConfiguration.attr]]
+packet = "AmbientAudioConfiguration"
+i = 135
+name = "sound_28"
+kind = "guid"
+field = "+0x0"
+does = "GUID для 0x006A42C0. При пустом GUID вся пятёрка пропускается."
+addr = "0x006A4A60"
+conf = "exe"
+
+[[class.AmbientAudioConfiguration.attr]]
+packet = "AmbientAudioConfiguration"
+i = 136
+name = "first_hour_28"
+kind = "int"
+field = "+0x14"
+does = "Первый допустимый час. Если он больше последнего, интервал проходит через полночь."
+addr = "0x006A4A60"
+conf = "exe"
+
+[[class.AmbientAudioConfiguration.attr]]
+packet = "AmbientAudioConfiguration"
+i = 137
+name = "last_hour_28"
+kind = "int"
+field = "+0x18"
+does = "Последний допустимый час включительно. Начальное значение 23."
+addr = "0x006A4A60"
+conf = "exe"
+
+[[class.AmbientAudioConfiguration.attr]]
+packet = "AmbientAudioConfiguration"
+i = 138
+name = "delay_min_28"
+kind = "float"
+unit = "seconds"
+field = "+0x1C"
+does = "Нижняя граница случайной задержки. Значения меньше 2⁻²³ заменяются нулём."
+addr = "0x006A4A60"
+conf = "exe"
+
+[[class.AmbientAudioConfiguration.attr]]
+packet = "AmbientAudioConfiguration"
+i = 139
+name = "delay_max_28"
+kind = "float"
+unit = "seconds"
+field = "+0x20"
+does = "Верхняя граница случайной задержки. Читатель записывает её без перестановки с нижней."
+addr = "0x006A4A60"
+conf = "exe"
+
+[[class.AmbientAudioConfiguration.attr]]
+packet = "AmbientAudioConfiguration"
+i = 140
+name = "sound_29"
+kind = "guid"
+field = "+0x0"
+does = "GUID для 0x006A42C0. При пустом GUID вся пятёрка пропускается."
+addr = "0x006A4A60"
+conf = "exe"
+
+[[class.AmbientAudioConfiguration.attr]]
+packet = "AmbientAudioConfiguration"
+i = 141
+name = "first_hour_29"
+kind = "int"
+field = "+0x14"
+does = "Первый допустимый час. Если он больше последнего, интервал проходит через полночь."
+addr = "0x006A4A60"
+conf = "exe"
+
+[[class.AmbientAudioConfiguration.attr]]
+packet = "AmbientAudioConfiguration"
+i = 142
+name = "last_hour_29"
+kind = "int"
+field = "+0x18"
+does = "Последний допустимый час включительно. Начальное значение 23."
+addr = "0x006A4A60"
+conf = "exe"
+
+[[class.AmbientAudioConfiguration.attr]]
+packet = "AmbientAudioConfiguration"
+i = 143
+name = "delay_min_29"
+kind = "float"
+unit = "seconds"
+field = "+0x1C"
+does = "Нижняя граница случайной задержки. Значения меньше 2⁻²³ заменяются нулём."
+addr = "0x006A4A60"
+conf = "exe"
+
+[[class.AmbientAudioConfiguration.attr]]
+packet = "AmbientAudioConfiguration"
+i = 144
+name = "delay_max_29"
+kind = "float"
+unit = "seconds"
+field = "+0x20"
+does = "Верхняя граница случайной задержки. Читатель записывает её без перестановки с нижней."
+addr = "0x006A4A60"
+conf = "exe"
+
+[[class.AmbientAudioConfiguration.attr]]
+packet = "AmbientAudioConfiguration"
+i = 145
+name = "sound_30"
+kind = "guid"
+field = "+0x0"
+does = "GUID для 0x006A42C0. При пустом GUID вся пятёрка пропускается."
+addr = "0x006A4A60"
+conf = "exe"
+
+[[class.AmbientAudioConfiguration.attr]]
+packet = "AmbientAudioConfiguration"
+i = 146
+name = "first_hour_30"
+kind = "int"
+field = "+0x14"
+does = "Первый допустимый час. Если он больше последнего, интервал проходит через полночь."
+addr = "0x006A4A60"
+conf = "exe"
+
+[[class.AmbientAudioConfiguration.attr]]
+packet = "AmbientAudioConfiguration"
+i = 147
+name = "last_hour_30"
+kind = "int"
+field = "+0x18"
+does = "Последний допустимый час включительно. Начальное значение 23."
+addr = "0x006A4A60"
+conf = "exe"
+
+[[class.AmbientAudioConfiguration.attr]]
+packet = "AmbientAudioConfiguration"
+i = 148
+name = "delay_min_30"
+kind = "float"
+unit = "seconds"
+field = "+0x1C"
+does = "Нижняя граница случайной задержки. Значения меньше 2⁻²³ заменяются нулём."
+addr = "0x006A4A60"
+conf = "exe"
+
+[[class.AmbientAudioConfiguration.attr]]
+packet = "AmbientAudioConfiguration"
+i = 149
+name = "delay_max_30"
+kind = "float"
+unit = "seconds"
+field = "+0x20"
+does = "Верхняя граница случайной задержки. Читатель записывает её без перестановки с нижней."
+addr = "0x006A4A60"
+conf = "exe"
+
+[[class.AmbientAudioConfiguration.attr]]
+packet = "AmbientAudioConfiguration"
+i = 150
+name = "sound_31"
+kind = "guid"
+field = "+0x0"
+does = "GUID для 0x006A42C0. При пустом GUID вся пятёрка пропускается."
+addr = "0x006A4A60"
+conf = "exe"
+
+[[class.AmbientAudioConfiguration.attr]]
+packet = "AmbientAudioConfiguration"
+i = 151
+name = "first_hour_31"
+kind = "int"
+field = "+0x14"
+does = "Первый допустимый час. Если он больше последнего, интервал проходит через полночь."
+addr = "0x006A4A60"
+conf = "exe"
+
+[[class.AmbientAudioConfiguration.attr]]
+packet = "AmbientAudioConfiguration"
+i = 152
+name = "last_hour_31"
+kind = "int"
+field = "+0x18"
+does = "Последний допустимый час включительно. Начальное значение 23."
+addr = "0x006A4A60"
+conf = "exe"
+
+[[class.AmbientAudioConfiguration.attr]]
+packet = "AmbientAudioConfiguration"
+i = 153
+name = "delay_min_31"
+kind = "float"
+unit = "seconds"
+field = "+0x1C"
+does = "Нижняя граница случайной задержки. Значения меньше 2⁻²³ заменяются нулём."
+addr = "0x006A4A60"
+conf = "exe"
+
+[[class.AmbientAudioConfiguration.attr]]
+packet = "AmbientAudioConfiguration"
+i = 154
+name = "delay_max_31"
+kind = "float"
+unit = "seconds"
+field = "+0x20"
+does = "Верхняя граница случайной задержки. Читатель записывает её без перестановки с нижней."
+addr = "0x006A4A60"
+conf = "exe"
+
+[[class.AmbientAudioConfiguration.attr]]
+packet = "AmbientAudioConfiguration"
+i = 155
+name = "sound_32"
+kind = "guid"
+field = "+0x0"
+does = "GUID для 0x006A42C0. При пустом GUID вся пятёрка пропускается."
+addr = "0x006A4A60"
+conf = "exe"
+
+[[class.AmbientAudioConfiguration.attr]]
+packet = "AmbientAudioConfiguration"
+i = 156
+name = "first_hour_32"
+kind = "int"
+field = "+0x14"
+does = "Первый допустимый час. Если он больше последнего, интервал проходит через полночь."
+addr = "0x006A4A60"
+conf = "exe"
+
+[[class.AmbientAudioConfiguration.attr]]
+packet = "AmbientAudioConfiguration"
+i = 157
+name = "last_hour_32"
+kind = "int"
+field = "+0x18"
+does = "Последний допустимый час включительно. Начальное значение 23."
+addr = "0x006A4A60"
+conf = "exe"
+
+[[class.AmbientAudioConfiguration.attr]]
+packet = "AmbientAudioConfiguration"
+i = 158
+name = "delay_min_32"
+kind = "float"
+unit = "seconds"
+field = "+0x1C"
+does = "Нижняя граница случайной задержки. Значения меньше 2⁻²³ заменяются нулём."
+addr = "0x006A4A60"
+conf = "exe"
+
+[[class.AmbientAudioConfiguration.attr]]
+packet = "AmbientAudioConfiguration"
+i = 159
+name = "delay_max_32"
+kind = "float"
+unit = "seconds"
+field = "+0x20"
+does = "Верхняя граница случайной задержки. Читатель записывает её без перестановки с нижней."
+addr = "0x006A4A60"
+conf = "exe"
+
+[class.PrioritizeEvents]
+status = "partial"
+ctor = "0x006AA870"
+reader = "0x006AADB0"
+handler = "0x006AB460"
+summary = "До восьми событий по пять атрибутов на событие. Объект добавляет их в общий список *0x011299AC. В массиве объекта первая запись в +0x64, шаг 0x6C. Приоритет — беззнаковое слово."
+update = "Выбор идёт по сообщениям. Для равных приоритетов новая заявка сама по себе не вытесняет прежнюю, при полном пересчёте побеждает первая активная запись среди равных."
+fires = "Сообщения начала и конца обрабатывает менеджер (0x006AAB00). Он выбирает активное событие наибольшего приоритета. При смене посылает выход прежнего, затем вход нового (0x006AA660)."
+open = ["Не проверено в игре поведение при вложенной смене и совпадении имён нескольких входов."]
+
+[[class.PrioritizeEvents.on]]
+msg = "iMsgPostSpawnInitialize"
+does = "Если объект ещё выключен, регистрирует события через 0x006AAC90, затем отписывается."
+sends = []
+addr = "0x006AB460"
+conf = "exe"
+
+[[class.PrioritizeEvents.on]]
+msg = "attr:PrioritizeEvents:1"
+does = "Включает при выключенном состоянии. Для регистрации нужны ненулевой приоритет и непустые имена начала и конца."
+sends = []
+addr = "0x006AB460"
+conf = "exe"
+
+[[class.PrioritizeEvents.on]]
+msg = "attr:PrioritizeEvents:2"
+does = "Выключает через 0x006AAB90. При удалении текущей записи возможна смена выбранного события."
+sends = []
+addr = "0x006AB460"
+conf = "exe"
+
+[[class.PrioritizeEvents.attr]]
+packet = "PrioritizeEvents"
+i = 0
+name = "flags"
+kind = "flags"
+field = "+0x50"
+does = "Бит со значением 1 включает регистрацию после появления (iMsgPostSpawnInitialize)."
+addr = "0x006AADB0"
+conf = "exe"
+
+[[class.PrioritizeEvents.attr]]
+packet = "PrioritizeEvents"
+i = 1
+name = "enable"
+kind = "msg_in"
+field = "+0x54"
+does = "Зарегистрировать события."
+addr = "0x006AADB0"
+conf = "exe"
+
+[[class.PrioritizeEvents.attr]]
+packet = "PrioritizeEvents"
+i = 2
+name = "disable"
+kind = "msg_in"
+field = "+0x5C"
+does = "Снять регистрацию событий."
+addr = "0x006AADB0"
+conf = "exe"
+
+[[class.PrioritizeEvents.on]]
+msg = "attr:PrioritizeEvents:3"
+does = "Включает заявку. При выигрыше уходит сообщение выбора этой записи, при вытеснении прежней — также её сообщение потери приоритета."
+sends = ["attr:PrioritizeEvents:5"]
+addr = "0x006AAB00"
+conf = "exe"
+
+[[class.PrioritizeEvents.on]]
+msg = "attr:PrioritizeEvents:4"
+does = "Снимает заявку. Если она была текущей, происходит новый выбор, в том числе среди заявок других объектов."
+sends = ["attr:PrioritizeEvents:6"]
+addr = "0x006AAB00"
+conf = "exe"
+
+[[class.PrioritizeEvents.attr]]
+packet = "PrioritizeEvents"
+i = 3
+name = "start_1"
+kind = "msg_in"
+field = "+0x68"
+does = "Подать заявку."
+addr = "0x006AADB0"
+conf = "exe"
+
+[[class.PrioritizeEvents.attr]]
+packet = "PrioritizeEvents"
+i = 4
+name = "stop_1"
+kind = "msg_in"
+field = "+0x78"
+does = "Снять заявку."
+addr = "0x006AADB0"
+conf = "exe"
+
+[[class.PrioritizeEvents.attr]]
+packet = "PrioritizeEvents"
+i = 5
+name = "on_selected_1"
+kind = "msg_out"
+field = "+0x88"
+does = "Когда заявка становится текущей. Пустое имя пропускается."
+addr = "0x006AADB0"
+conf = "exe"
+
+[[class.PrioritizeEvents.attr]]
+packet = "PrioritizeEvents"
+i = 6
+name = "on_deselected_1"
+kind = "msg_out"
+field = "+0x98"
+does = "При потере текущей позиции. Пустое имя пропускается."
+addr = "0x006AADB0"
+conf = "exe"
+
+[[class.PrioritizeEvents.attr]]
+packet = "PrioritizeEvents"
+i = 7
+name = "priority_1"
+kind = "int"
+field = "+0xC8"
+does = "Приоритет. Ноль исключает регистрацию."
+addr = "0x006AADB0"
+conf = "exe"
+
+[[class.PrioritizeEvents.on]]
+msg = "attr:PrioritizeEvents:8"
+does = "Включает заявку. При выигрыше уходит сообщение выбора этой записи, при вытеснении прежней — также её сообщение потери приоритета."
+sends = ["attr:PrioritizeEvents:10"]
+addr = "0x006AAB00"
+conf = "exe"
+
+[[class.PrioritizeEvents.on]]
+msg = "attr:PrioritizeEvents:9"
+does = "Снимает заявку. Если она была текущей, происходит новый выбор, в том числе среди заявок других объектов."
+sends = ["attr:PrioritizeEvents:11"]
+addr = "0x006AAB00"
+conf = "exe"
+
+[[class.PrioritizeEvents.attr]]
+packet = "PrioritizeEvents"
+i = 8
+name = "start_2"
+kind = "msg_in"
+field = "+0xD4"
+does = "Подать заявку."
+addr = "0x006AADB0"
+conf = "exe"
+
+[[class.PrioritizeEvents.attr]]
+packet = "PrioritizeEvents"
+i = 9
+name = "stop_2"
+kind = "msg_in"
+field = "+0xE4"
+does = "Снять заявку."
+addr = "0x006AADB0"
+conf = "exe"
+
+[[class.PrioritizeEvents.attr]]
+packet = "PrioritizeEvents"
+i = 10
+name = "on_selected_2"
+kind = "msg_out"
+field = "+0xF4"
+does = "Когда заявка становится текущей. Пустое имя пропускается."
+addr = "0x006AADB0"
+conf = "exe"
+
+[[class.PrioritizeEvents.attr]]
+packet = "PrioritizeEvents"
+i = 11
+name = "on_deselected_2"
+kind = "msg_out"
+field = "+0x104"
+does = "При потере текущей позиции. Пустое имя пропускается."
+addr = "0x006AADB0"
+conf = "exe"
+
+[[class.PrioritizeEvents.attr]]
+packet = "PrioritizeEvents"
+i = 12
+name = "priority_2"
+kind = "int"
+field = "+0x134"
+does = "Приоритет. Ноль исключает регистрацию."
+addr = "0x006AADB0"
+conf = "exe"
+
+[[class.PrioritizeEvents.on]]
+msg = "attr:PrioritizeEvents:13"
+does = "Включает заявку. При выигрыше уходит сообщение выбора этой записи, при вытеснении прежней — также её сообщение потери приоритета."
+sends = ["attr:PrioritizeEvents:15"]
+addr = "0x006AAB00"
+conf = "exe"
+
+[[class.PrioritizeEvents.on]]
+msg = "attr:PrioritizeEvents:14"
+does = "Снимает заявку. Если она была текущей, происходит новый выбор, в том числе среди заявок других объектов."
+sends = ["attr:PrioritizeEvents:16"]
+addr = "0x006AAB00"
+conf = "exe"
+
+[[class.PrioritizeEvents.attr]]
+packet = "PrioritizeEvents"
+i = 13
+name = "start_3"
+kind = "msg_in"
+field = "+0x140"
+does = "Подать заявку."
+addr = "0x006AADB0"
+conf = "exe"
+
+[[class.PrioritizeEvents.attr]]
+packet = "PrioritizeEvents"
+i = 14
+name = "stop_3"
+kind = "msg_in"
+field = "+0x150"
+does = "Снять заявку."
+addr = "0x006AADB0"
+conf = "exe"
+
+[[class.PrioritizeEvents.attr]]
+packet = "PrioritizeEvents"
+i = 15
+name = "on_selected_3"
+kind = "msg_out"
+field = "+0x160"
+does = "Когда заявка становится текущей. Пустое имя пропускается."
+addr = "0x006AADB0"
+conf = "exe"
+
+[[class.PrioritizeEvents.attr]]
+packet = "PrioritizeEvents"
+i = 16
+name = "on_deselected_3"
+kind = "msg_out"
+field = "+0x170"
+does = "При потере текущей позиции. Пустое имя пропускается."
+addr = "0x006AADB0"
+conf = "exe"
+
+[[class.PrioritizeEvents.attr]]
+packet = "PrioritizeEvents"
+i = 17
+name = "priority_3"
+kind = "int"
+field = "+0x1A0"
+does = "Приоритет. Ноль исключает регистрацию."
+addr = "0x006AADB0"
+conf = "exe"
+
+[[class.PrioritizeEvents.on]]
+msg = "attr:PrioritizeEvents:18"
+does = "Включает заявку. При выигрыше уходит сообщение выбора этой записи, при вытеснении прежней — также её сообщение потери приоритета."
+sends = ["attr:PrioritizeEvents:20"]
+addr = "0x006AAB00"
+conf = "exe"
+
+[[class.PrioritizeEvents.on]]
+msg = "attr:PrioritizeEvents:19"
+does = "Снимает заявку. Если она была текущей, происходит новый выбор, в том числе среди заявок других объектов."
+sends = ["attr:PrioritizeEvents:21"]
+addr = "0x006AAB00"
+conf = "exe"
+
+[[class.PrioritizeEvents.attr]]
+packet = "PrioritizeEvents"
+i = 18
+name = "start_4"
+kind = "msg_in"
+field = "+0x1AC"
+does = "Подать заявку."
+addr = "0x006AADB0"
+conf = "exe"
+
+[[class.PrioritizeEvents.attr]]
+packet = "PrioritizeEvents"
+i = 19
+name = "stop_4"
+kind = "msg_in"
+field = "+0x1BC"
+does = "Снять заявку."
+addr = "0x006AADB0"
+conf = "exe"
+
+[[class.PrioritizeEvents.attr]]
+packet = "PrioritizeEvents"
+i = 20
+name = "on_selected_4"
+kind = "msg_out"
+field = "+0x1CC"
+does = "Когда заявка становится текущей. Пустое имя пропускается."
+addr = "0x006AADB0"
+conf = "exe"
+
+[[class.PrioritizeEvents.attr]]
+packet = "PrioritizeEvents"
+i = 21
+name = "on_deselected_4"
+kind = "msg_out"
+field = "+0x1DC"
+does = "При потере текущей позиции. Пустое имя пропускается."
+addr = "0x006AADB0"
+conf = "exe"
+
+[[class.PrioritizeEvents.attr]]
+packet = "PrioritizeEvents"
+i = 22
+name = "priority_4"
+kind = "int"
+field = "+0x20C"
+does = "Приоритет. Ноль исключает регистрацию."
+addr = "0x006AADB0"
+conf = "exe"
+
+[[class.PrioritizeEvents.on]]
+msg = "attr:PrioritizeEvents:23"
+does = "Включает заявку. При выигрыше уходит сообщение выбора этой записи, при вытеснении прежней — также её сообщение потери приоритета."
+sends = ["attr:PrioritizeEvents:25"]
+addr = "0x006AAB00"
+conf = "exe"
+
+[[class.PrioritizeEvents.on]]
+msg = "attr:PrioritizeEvents:24"
+does = "Снимает заявку. Если она была текущей, происходит новый выбор, в том числе среди заявок других объектов."
+sends = ["attr:PrioritizeEvents:26"]
+addr = "0x006AAB00"
+conf = "exe"
+
+[[class.PrioritizeEvents.attr]]
+packet = "PrioritizeEvents"
+i = 23
+name = "start_5"
+kind = "msg_in"
+field = "+0x218"
+does = "Подать заявку."
+addr = "0x006AADB0"
+conf = "exe"
+
+[[class.PrioritizeEvents.attr]]
+packet = "PrioritizeEvents"
+i = 24
+name = "stop_5"
+kind = "msg_in"
+field = "+0x228"
+does = "Снять заявку."
+addr = "0x006AADB0"
+conf = "exe"
+
+[[class.PrioritizeEvents.attr]]
+packet = "PrioritizeEvents"
+i = 25
+name = "on_selected_5"
+kind = "msg_out"
+field = "+0x238"
+does = "Когда заявка становится текущей. Пустое имя пропускается."
+addr = "0x006AADB0"
+conf = "exe"
+
+[[class.PrioritizeEvents.attr]]
+packet = "PrioritizeEvents"
+i = 26
+name = "on_deselected_5"
+kind = "msg_out"
+field = "+0x248"
+does = "При потере текущей позиции. Пустое имя пропускается."
+addr = "0x006AADB0"
+conf = "exe"
+
+[[class.PrioritizeEvents.attr]]
+packet = "PrioritizeEvents"
+i = 27
+name = "priority_5"
+kind = "int"
+field = "+0x278"
+does = "Приоритет. Ноль исключает регистрацию."
+addr = "0x006AADB0"
+conf = "exe"
+
+[[class.PrioritizeEvents.on]]
+msg = "attr:PrioritizeEvents:28"
+does = "Включает заявку. При выигрыше уходит сообщение выбора этой записи, при вытеснении прежней — также её сообщение потери приоритета."
+sends = ["attr:PrioritizeEvents:30"]
+addr = "0x006AAB00"
+conf = "exe"
+
+[[class.PrioritizeEvents.on]]
+msg = "attr:PrioritizeEvents:29"
+does = "Снимает заявку. Если она была текущей, происходит новый выбор, в том числе среди заявок других объектов."
+sends = ["attr:PrioritizeEvents:31"]
+addr = "0x006AAB00"
+conf = "exe"
+
+[[class.PrioritizeEvents.attr]]
+packet = "PrioritizeEvents"
+i = 28
+name = "start_6"
+kind = "msg_in"
+field = "+0x284"
+does = "Подать заявку."
+addr = "0x006AADB0"
+conf = "exe"
+
+[[class.PrioritizeEvents.attr]]
+packet = "PrioritizeEvents"
+i = 29
+name = "stop_6"
+kind = "msg_in"
+field = "+0x294"
+does = "Снять заявку."
+addr = "0x006AADB0"
+conf = "exe"
+
+[[class.PrioritizeEvents.attr]]
+packet = "PrioritizeEvents"
+i = 30
+name = "on_selected_6"
+kind = "msg_out"
+field = "+0x2A4"
+does = "Когда заявка становится текущей. Пустое имя пропускается."
+addr = "0x006AADB0"
+conf = "exe"
+
+[[class.PrioritizeEvents.attr]]
+packet = "PrioritizeEvents"
+i = 31
+name = "on_deselected_6"
+kind = "msg_out"
+field = "+0x2B4"
+does = "При потере текущей позиции. Пустое имя пропускается."
+addr = "0x006AADB0"
+conf = "exe"
+
+[[class.PrioritizeEvents.attr]]
+packet = "PrioritizeEvents"
+i = 32
+name = "priority_6"
+kind = "int"
+field = "+0x2E4"
+does = "Приоритет. Ноль исключает регистрацию."
+addr = "0x006AADB0"
+conf = "exe"
+
+[[class.PrioritizeEvents.on]]
+msg = "attr:PrioritizeEvents:33"
+does = "Включает заявку. При выигрыше уходит сообщение выбора этой записи, при вытеснении прежней — также её сообщение потери приоритета."
+sends = ["attr:PrioritizeEvents:35"]
+addr = "0x006AAB00"
+conf = "exe"
+
+[[class.PrioritizeEvents.on]]
+msg = "attr:PrioritizeEvents:34"
+does = "Снимает заявку. Если она была текущей, происходит новый выбор, в том числе среди заявок других объектов."
+sends = ["attr:PrioritizeEvents:36"]
+addr = "0x006AAB00"
+conf = "exe"
+
+[[class.PrioritizeEvents.attr]]
+packet = "PrioritizeEvents"
+i = 33
+name = "start_7"
+kind = "msg_in"
+field = "+0x2F0"
+does = "Подать заявку."
+addr = "0x006AADB0"
+conf = "exe"
+
+[[class.PrioritizeEvents.attr]]
+packet = "PrioritizeEvents"
+i = 34
+name = "stop_7"
+kind = "msg_in"
+field = "+0x300"
+does = "Снять заявку."
+addr = "0x006AADB0"
+conf = "exe"
+
+[[class.PrioritizeEvents.attr]]
+packet = "PrioritizeEvents"
+i = 35
+name = "on_selected_7"
+kind = "msg_out"
+field = "+0x310"
+does = "Когда заявка становится текущей. Пустое имя пропускается."
+addr = "0x006AADB0"
+conf = "exe"
+
+[[class.PrioritizeEvents.attr]]
+packet = "PrioritizeEvents"
+i = 36
+name = "on_deselected_7"
+kind = "msg_out"
+field = "+0x320"
+does = "При потере текущей позиции. Пустое имя пропускается."
+addr = "0x006AADB0"
+conf = "exe"
+
+[[class.PrioritizeEvents.attr]]
+packet = "PrioritizeEvents"
+i = 37
+name = "priority_7"
+kind = "int"
+field = "+0x350"
+does = "Приоритет. Ноль исключает регистрацию."
+addr = "0x006AADB0"
+conf = "exe"
+
+[[class.PrioritizeEvents.on]]
+msg = "attr:PrioritizeEvents:38"
+does = "Включает заявку. При выигрыше уходит сообщение выбора этой записи, при вытеснении прежней — также её сообщение потери приоритета."
+sends = ["attr:PrioritizeEvents:40"]
+addr = "0x006AAB00"
+conf = "exe"
+
+[[class.PrioritizeEvents.on]]
+msg = "attr:PrioritizeEvents:39"
+does = "Снимает заявку. Если она была текущей, происходит новый выбор, в том числе среди заявок других объектов."
+sends = ["attr:PrioritizeEvents:41"]
+addr = "0x006AAB00"
+conf = "exe"
+
+[[class.PrioritizeEvents.attr]]
+packet = "PrioritizeEvents"
+i = 38
+name = "start_8"
+kind = "msg_in"
+field = "+0x35C"
+does = "Подать заявку."
+addr = "0x006AADB0"
+conf = "exe"
+
+[[class.PrioritizeEvents.attr]]
+packet = "PrioritizeEvents"
+i = 39
+name = "stop_8"
+kind = "msg_in"
+field = "+0x36C"
+does = "Снять заявку."
+addr = "0x006AADB0"
+conf = "exe"
+
+[[class.PrioritizeEvents.attr]]
+packet = "PrioritizeEvents"
+i = 40
+name = "on_selected_8"
+kind = "msg_out"
+field = "+0x37C"
+does = "Когда заявка становится текущей. Пустое имя пропускается."
+addr = "0x006AADB0"
+conf = "exe"
+
+[[class.PrioritizeEvents.attr]]
+packet = "PrioritizeEvents"
+i = 41
+name = "on_deselected_8"
+kind = "msg_out"
+field = "+0x38C"
+does = "При потере текущей позиции. Пустое имя пропускается."
+addr = "0x006AADB0"
+conf = "exe"
+
+[[class.PrioritizeEvents.attr]]
+packet = "PrioritizeEvents"
+i = 42
+name = "priority_8"
+kind = "int"
+field = "+0x3BC"
+does = "Приоритет. Ноль исключает регистрацию."
+addr = "0x006AADB0"
+conf = "exe"
+
+[class.db90da76]
+status = "partial"
+ctor = "0x0070A050"
+reader = "0x00709F30"
+summary = "Таблица предметов. *0x01129910 хранит до 30 пар с шагом 0x14, число пар в +0x25C. В игре заполнены 28 пар. Читатель забирает значения попарно по порядку."
+update = "Загрузка через отдельный обработчик SimManager. Подписка на такты у этого объекта не найдена."
+fires = "Через 0x0067F4C0 при создании из пакета. В 0x007FF260 ключ выбирает GUID предмета с помощью 0x00709FC0."
+open = ["Имя класса, все исходные названия ключей и эффект смены предмета в игре не подтверждены."]
+
+[[class.db90da76.attr]]
+packet = "db90da76"
+i = 0
+name = "item_key_1"
+kind = "hash"
+field = "+0x4"
+does = "Ключ поиска по имени. 0x00709FC0 сравнивает целые слова и возвращает первую подходящую запись."
+addr = "0x00709FC0"
+conf = "exe"
+
+[[class.db90da76.attr]]
+packet = "db90da76"
+i = 1
+name = "item_guid_1"
+kind = "guid"
+field = "+0x8"
+does = "GUID предмета. В таблице игры все заполненные ссылки ведут на объекты с пакетом Item."
+addr = "0x00709F30"
+conf = "exe"
+
+[[class.db90da76.attr]]
+packet = "db90da76"
+i = 2
+name = "item_key_2"
+kind = "hash"
+field = "+0x18"
+does = "Ключ поиска по имени. 0x00709FC0 сравнивает целые слова и возвращает первую подходящую запись."
+addr = "0x00709FC0"
+conf = "exe"
+
+[[class.db90da76.attr]]
+packet = "db90da76"
+i = 3
+name = "item_guid_2"
+kind = "guid"
+field = "+0x1C"
+does = "GUID предмета. В таблице игры все заполненные ссылки ведут на объекты с пакетом Item."
+addr = "0x00709F30"
+conf = "exe"
+
+[[class.db90da76.attr]]
+packet = "db90da76"
+i = 4
+name = "item_key_3"
+kind = "hash"
+field = "+0x2C"
+does = "Ключ поиска по имени. 0x00709FC0 сравнивает целые слова и возвращает первую подходящую запись."
+addr = "0x00709FC0"
+conf = "exe"
+
+[[class.db90da76.attr]]
+packet = "db90da76"
+i = 5
+name = "item_guid_3"
+kind = "guid"
+field = "+0x30"
+does = "GUID предмета. В таблице игры все заполненные ссылки ведут на объекты с пакетом Item."
+addr = "0x00709F30"
+conf = "exe"
+
+[[class.db90da76.attr]]
+packet = "db90da76"
+i = 6
+name = "item_key_4"
+kind = "hash"
+field = "+0x40"
+does = "Ключ поиска по имени. 0x00709FC0 сравнивает целые слова и возвращает первую подходящую запись."
+addr = "0x00709FC0"
+conf = "exe"
+
+[[class.db90da76.attr]]
+packet = "db90da76"
+i = 7
+name = "item_guid_4"
+kind = "guid"
+field = "+0x44"
+does = "GUID предмета. В таблице игры все заполненные ссылки ведут на объекты с пакетом Item."
+addr = "0x00709F30"
+conf = "exe"
+
+[[class.db90da76.attr]]
+packet = "db90da76"
+i = 8
+name = "item_key_5"
+kind = "hash"
+field = "+0x54"
+does = "Ключ поиска по имени. 0x00709FC0 сравнивает целые слова и возвращает первую подходящую запись."
+addr = "0x00709FC0"
+conf = "exe"
+
+[[class.db90da76.attr]]
+packet = "db90da76"
+i = 9
+name = "item_guid_5"
+kind = "guid"
+field = "+0x58"
+does = "GUID предмета. В таблице игры все заполненные ссылки ведут на объекты с пакетом Item."
+addr = "0x00709F30"
+conf = "exe"
+
+[[class.db90da76.attr]]
+packet = "db90da76"
+i = 10
+name = "item_key_6"
+kind = "hash"
+field = "+0x68"
+does = "Ключ поиска по имени. 0x00709FC0 сравнивает целые слова и возвращает первую подходящую запись."
+addr = "0x00709FC0"
+conf = "exe"
+
+[[class.db90da76.attr]]
+packet = "db90da76"
+i = 11
+name = "item_guid_6"
+kind = "guid"
+field = "+0x6C"
+does = "GUID предмета. В таблице игры все заполненные ссылки ведут на объекты с пакетом Item."
+addr = "0x00709F30"
+conf = "exe"
+
+[[class.db90da76.attr]]
+packet = "db90da76"
+i = 12
+name = "item_key_7"
+kind = "hash"
+field = "+0x7C"
+does = "Ключ поиска по имени. 0x00709FC0 сравнивает целые слова и возвращает первую подходящую запись."
+addr = "0x00709FC0"
+conf = "exe"
+
+[[class.db90da76.attr]]
+packet = "db90da76"
+i = 13
+name = "item_guid_7"
+kind = "guid"
+field = "+0x80"
+does = "GUID предмета. В таблице игры все заполненные ссылки ведут на объекты с пакетом Item."
+addr = "0x00709F30"
+conf = "exe"
+
+[[class.db90da76.attr]]
+packet = "db90da76"
+i = 14
+name = "item_key_8"
+kind = "hash"
+field = "+0x90"
+does = "Ключ поиска по имени. 0x00709FC0 сравнивает целые слова и возвращает первую подходящую запись."
+addr = "0x00709FC0"
+conf = "exe"
+
+[[class.db90da76.attr]]
+packet = "db90da76"
+i = 15
+name = "item_guid_8"
+kind = "guid"
+field = "+0x94"
+does = "GUID предмета. В таблице игры все заполненные ссылки ведут на объекты с пакетом Item."
+addr = "0x00709F30"
+conf = "exe"
+
+[[class.db90da76.attr]]
+packet = "db90da76"
+i = 16
+name = "item_key_9"
+kind = "hash"
+field = "+0xA4"
+does = "Ключ поиска по имени. 0x00709FC0 сравнивает целые слова и возвращает первую подходящую запись."
+addr = "0x00709FC0"
+conf = "exe"
+
+[[class.db90da76.attr]]
+packet = "db90da76"
+i = 17
+name = "item_guid_9"
+kind = "guid"
+field = "+0xA8"
+does = "GUID предмета. В таблице игры все заполненные ссылки ведут на объекты с пакетом Item."
+addr = "0x00709F30"
+conf = "exe"
+
+[[class.db90da76.attr]]
+packet = "db90da76"
+i = 18
+name = "item_key_10"
+kind = "hash"
+field = "+0xB8"
+does = "Ключ поиска по имени. 0x00709FC0 сравнивает целые слова и возвращает первую подходящую запись."
+addr = "0x00709FC0"
+conf = "exe"
+
+[[class.db90da76.attr]]
+packet = "db90da76"
+i = 19
+name = "item_guid_10"
+kind = "guid"
+field = "+0xBC"
+does = "GUID предмета. В таблице игры все заполненные ссылки ведут на объекты с пакетом Item."
+addr = "0x00709F30"
+conf = "exe"
+
+[[class.db90da76.attr]]
+packet = "db90da76"
+i = 20
+name = "item_key_11"
+kind = "hash"
+field = "+0xCC"
+does = "Ключ поиска по имени. 0x00709FC0 сравнивает целые слова и возвращает первую подходящую запись."
+addr = "0x00709FC0"
+conf = "exe"
+
+[[class.db90da76.attr]]
+packet = "db90da76"
+i = 21
+name = "item_guid_11"
+kind = "guid"
+field = "+0xD0"
+does = "GUID предмета. В таблице игры все заполненные ссылки ведут на объекты с пакетом Item."
+addr = "0x00709F30"
+conf = "exe"
+
+[[class.db90da76.attr]]
+packet = "db90da76"
+i = 22
+name = "item_key_12"
+kind = "hash"
+field = "+0xE0"
+does = "Ключ поиска по имени. 0x00709FC0 сравнивает целые слова и возвращает первую подходящую запись."
+addr = "0x00709FC0"
+conf = "exe"
+
+[[class.db90da76.attr]]
+packet = "db90da76"
+i = 23
+name = "item_guid_12"
+kind = "guid"
+field = "+0xE4"
+does = "GUID предмета. В таблице игры все заполненные ссылки ведут на объекты с пакетом Item."
+addr = "0x00709F30"
+conf = "exe"
+
+[[class.db90da76.attr]]
+packet = "db90da76"
+i = 24
+name = "item_key_13"
+kind = "hash"
+field = "+0xF4"
+does = "Ключ поиска по имени. 0x00709FC0 сравнивает целые слова и возвращает первую подходящую запись."
+addr = "0x00709FC0"
+conf = "exe"
+
+[[class.db90da76.attr]]
+packet = "db90da76"
+i = 25
+name = "item_guid_13"
+kind = "guid"
+field = "+0xF8"
+does = "GUID предмета. В таблице игры все заполненные ссылки ведут на объекты с пакетом Item."
+addr = "0x00709F30"
+conf = "exe"
+
+[[class.db90da76.attr]]
+packet = "db90da76"
+i = 26
+name = "item_key_14"
+kind = "hash"
+field = "+0x108"
+does = "Ключ поиска по имени. 0x00709FC0 сравнивает целые слова и возвращает первую подходящую запись."
+addr = "0x00709FC0"
+conf = "exe"
+
+[[class.db90da76.attr]]
+packet = "db90da76"
+i = 27
+name = "item_guid_14"
+kind = "guid"
+field = "+0x10C"
+does = "GUID предмета. В таблице игры все заполненные ссылки ведут на объекты с пакетом Item."
+addr = "0x00709F30"
+conf = "exe"
+
+[[class.db90da76.attr]]
+packet = "db90da76"
+i = 28
+name = "item_key_15"
+kind = "hash"
+field = "+0x11C"
+does = "Ключ поиска по имени. 0x00709FC0 сравнивает целые слова и возвращает первую подходящую запись."
+addr = "0x00709FC0"
+conf = "exe"
+
+[[class.db90da76.attr]]
+packet = "db90da76"
+i = 29
+name = "item_guid_15"
+kind = "guid"
+field = "+0x120"
+does = "GUID предмета. В таблице игры все заполненные ссылки ведут на объекты с пакетом Item."
+addr = "0x00709F30"
+conf = "exe"
+
+[[class.db90da76.attr]]
+packet = "db90da76"
+i = 30
+name = "item_key_16"
+kind = "hash"
+field = "+0x130"
+does = "Ключ поиска по имени. 0x00709FC0 сравнивает целые слова и возвращает первую подходящую запись."
+addr = "0x00709FC0"
+conf = "exe"
+
+[[class.db90da76.attr]]
+packet = "db90da76"
+i = 31
+name = "item_guid_16"
+kind = "guid"
+field = "+0x134"
+does = "GUID предмета. В таблице игры все заполненные ссылки ведут на объекты с пакетом Item."
+addr = "0x00709F30"
+conf = "exe"
+
+[[class.db90da76.attr]]
+packet = "db90da76"
+i = 32
+name = "item_key_17"
+kind = "hash"
+field = "+0x144"
+does = "Ключ поиска по имени. 0x00709FC0 сравнивает целые слова и возвращает первую подходящую запись."
+addr = "0x00709FC0"
+conf = "exe"
+
+[[class.db90da76.attr]]
+packet = "db90da76"
+i = 33
+name = "item_guid_17"
+kind = "guid"
+field = "+0x148"
+does = "GUID предмета. В таблице игры все заполненные ссылки ведут на объекты с пакетом Item."
+addr = "0x00709F30"
+conf = "exe"
+
+[[class.db90da76.attr]]
+packet = "db90da76"
+i = 34
+name = "item_key_18"
+kind = "hash"
+field = "+0x158"
+does = "Ключ поиска по имени. 0x00709FC0 сравнивает целые слова и возвращает первую подходящую запись."
+addr = "0x00709FC0"
+conf = "exe"
+
+[[class.db90da76.attr]]
+packet = "db90da76"
+i = 35
+name = "item_guid_18"
+kind = "guid"
+field = "+0x15C"
+does = "GUID предмета. В таблице игры все заполненные ссылки ведут на объекты с пакетом Item."
+addr = "0x00709F30"
+conf = "exe"
+
+[[class.db90da76.attr]]
+packet = "db90da76"
+i = 36
+name = "item_key_19"
+kind = "hash"
+field = "+0x16C"
+does = "Ключ поиска по имени. 0x00709FC0 сравнивает целые слова и возвращает первую подходящую запись."
+addr = "0x00709FC0"
+conf = "exe"
+
+[[class.db90da76.attr]]
+packet = "db90da76"
+i = 37
+name = "item_guid_19"
+kind = "guid"
+field = "+0x170"
+does = "GUID предмета. В таблице игры все заполненные ссылки ведут на объекты с пакетом Item."
+addr = "0x00709F30"
+conf = "exe"
+
+[[class.db90da76.attr]]
+packet = "db90da76"
+i = 38
+name = "item_key_20"
+kind = "hash"
+field = "+0x180"
+does = "Ключ поиска по имени. 0x00709FC0 сравнивает целые слова и возвращает первую подходящую запись."
+addr = "0x00709FC0"
+conf = "exe"
+
+[[class.db90da76.attr]]
+packet = "db90da76"
+i = 39
+name = "item_guid_20"
+kind = "guid"
+field = "+0x184"
+does = "GUID предмета. В таблице игры все заполненные ссылки ведут на объекты с пакетом Item."
+addr = "0x00709F30"
+conf = "exe"
+
+[[class.db90da76.attr]]
+packet = "db90da76"
+i = 40
+name = "item_key_21"
+kind = "hash"
+field = "+0x194"
+does = "Ключ поиска по имени. 0x00709FC0 сравнивает целые слова и возвращает первую подходящую запись."
+addr = "0x00709FC0"
+conf = "exe"
+
+[[class.db90da76.attr]]
+packet = "db90da76"
+i = 41
+name = "item_guid_21"
+kind = "guid"
+field = "+0x198"
+does = "GUID предмета. В таблице игры все заполненные ссылки ведут на объекты с пакетом Item."
+addr = "0x00709F30"
+conf = "exe"
+
+[[class.db90da76.attr]]
+packet = "db90da76"
+i = 42
+name = "item_key_22"
+kind = "hash"
+field = "+0x1A8"
+does = "Ключ поиска по имени. 0x00709FC0 сравнивает целые слова и возвращает первую подходящую запись."
+addr = "0x00709FC0"
+conf = "exe"
+
+[[class.db90da76.attr]]
+packet = "db90da76"
+i = 43
+name = "item_guid_22"
+kind = "guid"
+field = "+0x1AC"
+does = "GUID предмета. В таблице игры все заполненные ссылки ведут на объекты с пакетом Item."
+addr = "0x00709F30"
+conf = "exe"
+
+[[class.db90da76.attr]]
+packet = "db90da76"
+i = 44
+name = "item_key_23"
+kind = "hash"
+field = "+0x1BC"
+does = "Ключ поиска по имени. 0x00709FC0 сравнивает целые слова и возвращает первую подходящую запись."
+addr = "0x00709FC0"
+conf = "exe"
+
+[[class.db90da76.attr]]
+packet = "db90da76"
+i = 45
+name = "item_guid_23"
+kind = "guid"
+field = "+0x1C0"
+does = "GUID предмета. В таблице игры все заполненные ссылки ведут на объекты с пакетом Item."
+addr = "0x00709F30"
+conf = "exe"
+
+[[class.db90da76.attr]]
+packet = "db90da76"
+i = 46
+name = "item_key_24"
+kind = "hash"
+field = "+0x1D0"
+does = "Ключ поиска по имени. 0x00709FC0 сравнивает целые слова и возвращает первую подходящую запись."
+addr = "0x00709FC0"
+conf = "exe"
+
+[[class.db90da76.attr]]
+packet = "db90da76"
+i = 47
+name = "item_guid_24"
+kind = "guid"
+field = "+0x1D4"
+does = "GUID предмета. В таблице игры все заполненные ссылки ведут на объекты с пакетом Item."
+addr = "0x00709F30"
+conf = "exe"
+
+[[class.db90da76.attr]]
+packet = "db90da76"
+i = 48
+name = "item_key_25"
+kind = "hash"
+field = "+0x1E4"
+does = "Ключ поиска по имени. 0x00709FC0 сравнивает целые слова и возвращает первую подходящую запись."
+addr = "0x00709FC0"
+conf = "exe"
+
+[[class.db90da76.attr]]
+packet = "db90da76"
+i = 49
+name = "item_guid_25"
+kind = "guid"
+field = "+0x1E8"
+does = "GUID предмета. В таблице игры все заполненные ссылки ведут на объекты с пакетом Item."
+addr = "0x00709F30"
+conf = "exe"
+
+[[class.db90da76.attr]]
+packet = "db90da76"
+i = 50
+name = "item_key_26"
+kind = "hash"
+field = "+0x1F8"
+does = "Ключ поиска по имени. 0x00709FC0 сравнивает целые слова и возвращает первую подходящую запись."
+addr = "0x00709FC0"
+conf = "exe"
+
+[[class.db90da76.attr]]
+packet = "db90da76"
+i = 51
+name = "item_guid_26"
+kind = "guid"
+field = "+0x1FC"
+does = "GUID предмета. В таблице игры все заполненные ссылки ведут на объекты с пакетом Item."
+addr = "0x00709F30"
+conf = "exe"
+
+[[class.db90da76.attr]]
+packet = "db90da76"
+i = 52
+name = "item_key_27"
+kind = "hash"
+field = "+0x20C"
+does = "Ключ поиска по имени. 0x00709FC0 сравнивает целые слова и возвращает первую подходящую запись."
+addr = "0x00709FC0"
+conf = "exe"
+
+[[class.db90da76.attr]]
+packet = "db90da76"
+i = 53
+name = "item_guid_27"
+kind = "guid"
+field = "+0x210"
+does = "GUID предмета. В таблице игры все заполненные ссылки ведут на объекты с пакетом Item."
+addr = "0x00709F30"
+conf = "exe"
+
+[[class.db90da76.attr]]
+packet = "db90da76"
+i = 54
+name = "item_key_28"
+kind = "hash"
+field = "+0x220"
+does = "Ключ поиска по имени. 0x00709FC0 сравнивает целые слова и возвращает первую подходящую запись."
+addr = "0x00709FC0"
+conf = "exe"
+
+[[class.db90da76.attr]]
+packet = "db90da76"
+i = 55
+name = "item_guid_28"
+kind = "guid"
+field = "+0x224"
+does = "GUID предмета. В таблице игры все заполненные ссылки ведут на объекты с пакетом Item."
+addr = "0x00709F30"
+conf = "exe"
+
+[[class.db90da76.attr]]
+packet = "db90da76"
+i = 56
+name = "item_key_29"
+kind = "hash"
+field = "+0x234"
+does = "Ключ поиска по имени. 0x00709FC0 сравнивает целые слова и возвращает первую подходящую запись."
+addr = "0x00709FC0"
+conf = "exe"
+
+[[class.db90da76.attr]]
+packet = "db90da76"
+i = 57
+name = "item_guid_29"
+kind = "guid"
+field = "+0x238"
+does = "GUID предмета. В таблице игры все заполненные ссылки ведут на объекты с пакетом Item."
+addr = "0x00709F30"
+conf = "exe"
+
+[[class.db90da76.attr]]
+packet = "db90da76"
+i = 58
+name = "item_key_30"
+kind = "hash"
+field = "+0x248"
+does = "Ключ поиска по имени. 0x00709FC0 сравнивает целые слова и возвращает первую подходящую запись."
+addr = "0x00709FC0"
+conf = "exe"
+
+[[class.db90da76.attr]]
+packet = "db90da76"
+i = 59
+name = "item_guid_30"
+kind = "guid"
+field = "+0x24C"
+does = "GUID предмета. В таблице игры все заполненные ссылки ведут на объекты с пакетом Item."
+addr = "0x00709F30"
+conf = "exe"
+[class.LightingTODMessage]
+status = "partial"
+ctor = "0x009D3740"
+reader = "0x009D3680"
+summary = "Ключ освещения. Время и последовательность задаёт пакет TODMessage. Последовательность создаёт 0x0082DA00. Метод 0x0082DBA0 интерполирует четыре числа, до рендера прослежены первые два."
+update = "0x00831B70 копирует значения в +0x7C…+0x88 последовательности, 0x0082DB00 применяет +0x7C и +0x80."
+fires = "Сам ключ сообщений не рассылает в разобранном пути."
+open = [
+  "Атрибуты 2 и 3 (+0x54 и +0x58) участвуют в интерполяции. Читатель результата за пределами последовательности не найден.",
+]
+
+[[class.LightingTODMessage.attr]]
+packet = "LightingTODMessage"
+i = 0
+name = "shadow_density"
+kind = "float"
+field = "+0x4C"
+does = "Плотность тени солнца. Через 0x0042C190 попадает в 0x0110AC2C. В полной тени от прямого света остаётся 1 минус плотность. На стенде в 12:03 плотность 0,675 → 0,125 дала в 15:03 0,5875 → 0,3125."
+addr = "0x009D3680"
+conf = "exe"
+
+[[class.LightingTODMessage.attr]]
+packet = "LightingTODMessage"
+i = 1
+name = "diffuse_wrap"
+kind = "float"
+field = "+0x50"
+does = "Добавка к скалярному произведению нормали и направления света перед ограничением в пределах 0…1. Через 0x0042C1A0 попадает в 0x0110AC30."
+addr = "0x009D3680"
+conf = "exe"
+
+[class.TestScore]
+status = "partial"
+ctor = "0x00895F00"
+reader = "0x00895FA0"
+handler = "0x008961D0"
+summary = "Сравнивает величину документа score с порогом и пересылает данные запроса одному из двух выходов. В игре 40 объектов. У 24 маска равна 2, у 16 равна 4. Порог ни в одном пакете явно не задан."
+update = "В конструкторе и читателе подписки на тики не найдены."
+fires = "Каждое сообщение проверки, один выход по результату."
+open = ["Если хэш не найден, 0x008934E0 не записывает результат, а 0x00896140 не проверяет код возврата. Результат сравнения в этом случае ненадёжен."]
+
+[[class.TestScore.on]]
+msg = "attr:TestScore:3"
+does = "Читает f32 по хэшу через 0x008934E0. Любое совпадение с маской даёт выход 4, иначе выход 5. В обоих случаях 0x00408A00 передаёт исходное слово данных."
+sends = ["attr:TestScore:4", "attr:TestScore:5"]
+addr = "0x00896140"
+conf = "exe"
+
+[[class.TestScore.attr]]
+packet = "TestScore"
+i = 0
+name = "score"
+kind = "hash"
+field = "+0x50"
+does = "Хэш имени величины score, не события."
+addr = "0x00896140"
+conf = "exe"
+
+[[class.TestScore.attr]]
+packet = "TestScore"
+i = 1
+name = "threshold"
+kind = "float"
+field = "+0x54"
+does = "Порог сравнения. В данных игры отсутствует, при чтении пакета это ноль."
+addr = "0x00896140"
+conf = "exe"
+
+[[class.TestScore.attr]]
+packet = "TestScore"
+i = 2
+name = "comparison"
+kind = "flags"
+field = "+0x58"
+does = "Младший байт. Бит со значением 1 задаёт «меньше», 2 — разность по модулю строго меньше 2⁻²³ (0x00E44598), 4 — «больше». Проверки объединены по ИЛИ."
+addr = "0x00896140"
+conf = "exe"
+
+[[class.TestScore.attr]]
+packet = "TestScore"
+i = 3
+name = "test"
+kind = "msg_in"
+field = "+0x5C"
+does = "Проверить величину."
+addr = "0x00896140"
+conf = "exe"
+
+[[class.TestScore.attr]]
+packet = "TestScore"
+i = 4
+name = "on_true"
+kind = "msg_out"
+field = "+0x64"
+does = "Условие выполнено."
+addr = "0x00896140"
+conf = "exe"
+
+[[class.TestScore.attr]]
+packet = "TestScore"
+i = 5
+name = "on_false"
+kind = "msg_out"
+field = "+0x6C"
+does = "Условие не выполнено."
+addr = "0x00896140"
+conf = "exe"
+
+[class.DynamicJobInvoker]
+status = "partial"
+ctor = "0x008E6BD0"
+reader = "0x008E6CD0"
+handler = "0x008E6E70"
+summary = "Запрашивает у менеджера *0x0112A670 запуск услуги с конкретными участниками. В игре 13 объектов. Во всех указан первый персонаж, в шести есть второй, ещё в семи задано заведение."
+update = "В конструкторе и читателе подписки на тики не найдены."
+fires = "По сообщению запуска. Сам факт приёма сообщения не гарантирует начало задания."
+open = ["Проверки менеджера 0x008E6780 и подбор кандидатов 0x008E4330 разобраны не полностью."]
+
+[[class.DynamicJobInvoker.on]]
+msg = "attr:DynamicJobInvoker:0"
+does = "Находит задание через 0x00446100 и интерфейс 0xC48A0E3E, разрешает GUID атрибутов 2 и 3. Если найден второй NPC, обнуляет +0x88 в самом объекте. Вызов 0x008E6780 по адресу 0x008E6F86 передаёт задание, двух NPC и номер заведения. У активного задания (+0x1A5) повторный запуск отклоняется."
+sends = []
+addr = "0x008E6E70"
+conf = "exe"
+
+[[class.DynamicJobInvoker.attr]]
+packet = "DynamicJobInvoker"
+i = 0
+name = "start"
+kind = "msg_in"
+field = "+0x50"
+does = "Запрос запуска."
+addr = "0x008E6CD0"
+conf = "exe"
+
+[[class.DynamicJobInvoker.attr]]
+packet = "DynamicJobInvoker"
+i = 1
+name = "job"
+kind = "guid"
+field = "+0x58"
+does = "Объект DynamicJob."
+addr = "0x008E6CD0"
+conf = "exe"
+
+[[class.DynamicJobInvoker.attr]]
+packet = "DynamicJobInvoker"
+i = 2
+name = "giver"
+kind = "guid"
+field = "+0x68"
+does = "Первый SimNpc для роли 0 (+0x88 задания)."
+addr = "0x008E4BE0"
+conf = "exe"
+
+[[class.DynamicJobInvoker.attr]]
+packet = "DynamicJobInvoker"
+i = 3
+name = "target"
+kind = "guid"
+field = "+0x78"
+does = "Второй SimNpc для роли 1 (+0xE4 задания)."
+addr = "0x008E4BE0"
+conf = "exe"
+
+[[class.DynamicJobInvoker.attr]]
+packet = "DynamicJobInvoker"
+i = 4
+name = "venue"
+kind = "int"
+field = "+0x88"
+does = "Номер заведения для ролей 1 и 2. Сбрасывается при успешном поиске второго SimNpc."
+addr = "0x008E4BE0"
+conf = "exe"
+
+[class.DynamicJob]
+status = "partial"
+ctor = "0x008E2F90"
+reader = "0x008E1FF0"
+handler = "0x008E5140"
+summary = "Услуга с тремя ролями и до трёх этапов. При успешной подготовке (0x008E4D10, 0x008E4BE0) выставляется признак активности +0x1A5 и уходит сигнал первого этапа. Принятое игроком задание отмечено отдельно (+0x1A4)."
+update = "В конструкторе и читателе подписки на тики не найдены."
+fires = "По сообщениям, завершение этапа принимается только для активного принятого задания и текущего номера +0x1DC."
+open = ["Подбор участников, флаги 9, поля 25, 30, 35 и все источники смены награды не разобраны. Не проверено прохождение своего задания в игре."]
+
+[[class.DynamicJob.on]]
+msg = "iMsgPostSpawnInitialize"
+does = "При сброшенном бите 0 атрибута 9 добавляет объект в список менеджера (0x008E6700), затем отписывается."
+sends = []
+addr = "0x008E5140"
+conf = "exe"
+
+[[class.DynamicJob.on]]
+msg = "attr:DynamicJob:1"
+does = "Для активного задания при счётчике менеджера +0x30 меньше 12 вызывает принятие (0x008E4AB0). Иначе показывает окно $job_cancel. Из 0x008E2B60 при результате −1 уходит сигнал 3, на другой ветви подписка на iMsgExitedPauseMap."
+sends = ["attr:DynamicJob:3"]
+addr = "0x008E5140"
+conf = "exe"
+
+[[class.DynamicJob.on]]
+msg = "iMsgExitedPauseMap"
+does = "Для активного ещё не принятого задания повторяет проверку лимита 12, при нехватке места шлёт выход 3, затем отписывается."
+sends = ["attr:DynamicJob:3"]
+addr = "0x008E5140"
+conf = "exe"
+
+[[class.DynamicJob.on]]
+msg = "attr:DynamicJob:2"
+does = "Менеджер шлёт выход 4 с указателем на задание (0x008E29D0), затем убирает его из списка активных (0x008E6320)."
+sends = ["attr:DynamicJob:4"]
+addr = "0x008E6380"
+conf = "exe"
+
+[[class.DynamicJob.on]]
+msg = "attr:DynamicJob:7"
+does = "Удаление и сброс задания через 0x008E6320, минуя сигнал отмены. Этот путь рассчитывает найти задание в активном списке."
+sends = []
+addr = "0x008E5140"
+conf = "exe"
+
+[[class.DynamicJob.on]]
+msg = "attr:DynamicJob:22"
+does = "Если это текущий этап 1, шлёт его выход 23, когда он задан. При наличии следующего этапа шлёт его старт и обновляет интерфейс (0x008E4020). Иначе завершает задание. При завершении 0x008E3770 шлёт выход 5, обрабатывает награду, убирает задание и шлёт iMsgDynamicJobCompleted."
+sends = ["attr:DynamicJob:23", "attr:DynamicJob:26", "attr:DynamicJob:5", "iMsgDynamicJobCompleted"]
+addr = "0x008E5140"
+conf = "exe"
+
+[[class.DynamicJob.attr]]
+packet = "DynamicJob"
+i = 21
+name = "on_stage_1_started"
+kind = "msg_out"
+field = "+0x1E0"
+does = "Старт этапа. Ненулевая ручка означает, что такой следующий этап есть (0x008E2CA0)."
+addr = "0x008E1FF0"
+conf = "exe"
+
+[[class.DynamicJob.attr]]
+packet = "DynamicJob"
+i = 22
+name = "finish_stage_1"
+kind = "msg_in"
+field = "+0x1E8"
+does = "Вход завершения этого этапа."
+addr = "0x008E1FF0"
+conf = "exe"
+
+[[class.DynamicJob.attr]]
+packet = "DynamicJob"
+i = 23
+name = "on_stage_1_finished"
+kind = "msg_out"
+field = "+0x1F0"
+does = "Выход перед переходом к следующему этапу или завершением задания."
+addr = "0x008E1FF0"
+conf = "exe"
+
+[[class.DynamicJob.attr]]
+packet = "DynamicJob"
+i = 24
+name = "stage_1_actor"
+kind = "int"
+field = "+0x1F8"
+does = "Индекс роли для интерфейса задания, используется 0x008E4020 со смещением 0x88 и шагом 0x5C."
+addr = "0x008E1FF0"
+conf = "exe"
+
+[[class.DynamicJob.on]]
+msg = "attr:DynamicJob:27"
+does = "Если это текущий этап 2, шлёт его выход 28, когда он задан. При наличии следующего этапа шлёт его старт и обновляет интерфейс (0x008E4020). Иначе завершает задание. При завершении 0x008E3770 шлёт выход 5, обрабатывает награду, убирает задание и шлёт iMsgDynamicJobCompleted."
+sends = ["attr:DynamicJob:28", "attr:DynamicJob:31", "attr:DynamicJob:5", "iMsgDynamicJobCompleted"]
+addr = "0x008E5140"
+conf = "exe"
+
+[[class.DynamicJob.attr]]
+packet = "DynamicJob"
+i = 26
+name = "on_stage_2_started"
+kind = "msg_out"
+field = "+0x200"
+does = "Старт этапа. Ненулевая ручка означает, что такой следующий этап есть (0x008E2CA0)."
+addr = "0x008E1FF0"
+conf = "exe"
+
+[[class.DynamicJob.attr]]
+packet = "DynamicJob"
+i = 27
+name = "finish_stage_2"
+kind = "msg_in"
+field = "+0x208"
+does = "Вход завершения этого этапа."
+addr = "0x008E1FF0"
+conf = "exe"
+
+[[class.DynamicJob.attr]]
+packet = "DynamicJob"
+i = 28
+name = "on_stage_2_finished"
+kind = "msg_out"
+field = "+0x210"
+does = "Выход перед переходом к следующему этапу или завершением задания."
+addr = "0x008E1FF0"
+conf = "exe"
+
+[[class.DynamicJob.attr]]
+packet = "DynamicJob"
+i = 29
+name = "stage_2_actor"
+kind = "int"
+field = "+0x218"
+does = "Индекс роли для интерфейса задания, используется 0x008E4020 со смещением 0x88 и шагом 0x5C."
+addr = "0x008E1FF0"
+conf = "exe"
+
+[[class.DynamicJob.on]]
+msg = "attr:DynamicJob:32"
+does = "Если это текущий этап 3, шлёт его выход 33, когда он задан. Завершает задание. При завершении 0x008E3770 шлёт выход 5, обрабатывает награду, убирает задание и шлёт iMsgDynamicJobCompleted."
+sends = ["attr:DynamicJob:33", "attr:DynamicJob:5", "iMsgDynamicJobCompleted"]
+addr = "0x008E5140"
+conf = "exe"
+
+[[class.DynamicJob.attr]]
+packet = "DynamicJob"
+i = 31
+name = "on_stage_3_started"
+kind = "msg_out"
+field = "+0x220"
+does = "Старт этапа. Ненулевая ручка означает, что такой следующий этап есть (0x008E2CA0)."
+addr = "0x008E1FF0"
+conf = "exe"
+
+[[class.DynamicJob.attr]]
+packet = "DynamicJob"
+i = 32
+name = "finish_stage_3"
+kind = "msg_in"
+field = "+0x228"
+does = "Вход завершения этого этапа."
+addr = "0x008E1FF0"
+conf = "exe"
+
+[[class.DynamicJob.attr]]
+packet = "DynamicJob"
+i = 33
+name = "on_stage_3_finished"
+kind = "msg_out"
+field = "+0x230"
+does = "Выход перед переходом к следующему этапу или завершением задания."
+addr = "0x008E1FF0"
+conf = "exe"
+
+[[class.DynamicJob.attr]]
+packet = "DynamicJob"
+i = 34
+name = "stage_3_actor"
+kind = "int"
+field = "+0x238"
+does = "Индекс роли для интерфейса задания, используется 0x008E4020 со смещением 0x88 и шагом 0x5C."
+addr = "0x008E1FF0"
+conf = "exe"
+
+[[class.DynamicJob.attr]]
+packet = "DynamicJob"
+i = 1
+name = "accept"
+kind = "msg_in"
+field = "+0x19C"
+does = "Принять подготовленное задание."
+addr = "0x008E1FF0"
+conf = "exe"
+
+[[class.DynamicJob.attr]]
+packet = "DynamicJob"
+i = 2
+name = "cancel"
+kind = "msg_in"
+field = "+0x1AC"
+does = "Отменить."
+addr = "0x008E1FF0"
+conf = "exe"
+
+[[class.DynamicJob.attr]]
+packet = "DynamicJob"
+i = 3
+name = "on_cannot_accept"
+kind = "msg_out"
+field = "+0x1B4"
+does = "Отказ в принятии."
+addr = "0x008E1FF0"
+conf = "exe"
+
+[[class.DynamicJob.attr]]
+packet = "DynamicJob"
+i = 4
+name = "on_cancelled"
+kind = "msg_out"
+field = "+0x1BC"
+does = "Отменено."
+addr = "0x008E1FF0"
+conf = "exe"
+
+[[class.DynamicJob.attr]]
+packet = "DynamicJob"
+i = 5
+name = "on_completed"
+kind = "msg_out"
+field = "+0x54"
+does = "Пройдено."
+addr = "0x008E1FF0"
+conf = "exe"
+
+[[class.DynamicJob.attr]]
+packet = "DynamicJob"
+i = 6
+name = "reward"
+kind = "guid"
+field = "+0x64"
+does = "Награда JobReward при отсутствии подмены. Если эта ссылка пуста, 0x008E4BE0 обращается к 0x00892070."
+addr = "0x008E1FF0"
+conf = "exe"
+
+[[class.DynamicJob.attr]]
+packet = "DynamicJob"
+i = 7
+name = "reset"
+kind = "msg_in"
+field = "+0x5C"
+does = "Сброс задания."
+addr = "0x008E1FF0"
+conf = "exe"
+
+[[class.DynamicJob.attr]]
+packet = "DynamicJob"
+i = 8
+name = "job_info"
+kind = "guid"
+field = "+0x74"
+does = "Ссылка на UIJobInfo для 0x008E4020."
+addr = "0x008E1FF0"
+conf = "exe"
+
+[[class.DynamicJob.attr]]
+packet = "DynamicJob"
+i = 9
+name = "flags"
+kind = "flags"
+field = "+0x84"
+does = "Бит со значением 1 исключает регистрацию в 0x008E6700 при появлении."
+addr = "0x008E1FF0"
+conf = "exe"
+
+[[class.DynamicJob.attr]]
+packet = "DynamicJob"
+i = 10
+name = "giver_actor"
+kind = "guid"
+field = "+0x88"
+does = "Актёр роли 0."
+addr = "0x008E1FF0"
+conf = "exe"
+
+[[class.DynamicJob.attr]]
+packet = "DynamicJob"
+i = 11
+name = "giver_filter"
+kind = "guid"
+field = "+0x98"
+does = "Фильтр кандидатов для роли 0 (0x008E4330)."
+addr = "0x008E1FF0"
+conf = "exe"
+
+[[class.DynamicJob.attr]]
+packet = "DynamicJob"
+i = 13
+name = "target_actor"
+kind = "guid"
+field = "+0xE4"
+does = "Актёр роли 1."
+addr = "0x008E1FF0"
+conf = "exe"
+
+[[class.DynamicJob.attr]]
+packet = "DynamicJob"
+i = 15
+name = "target_building_filter"
+kind = "guid"
+field = "+0x104"
+does = "Фильтр здания для роли 1. В данных ссылка на BuildingFilter."
+addr = "0x008E1FF0"
+conf = "guess"
+
+[[class.DynamicJob.attr]]
+packet = "DynamicJob"
+i = 16
+name = "on_target_spawned"
+kind = "msg_out"
+field = "+0x114"
+does = "Сообщение роли 1, по именам в данных цель появилась."
+addr = "0x008E1FF0"
+conf = "guess"
+
+[[class.DynamicJob.attr]]
+packet = "DynamicJob"
+i = 17
+name = "third_actor"
+kind = "guid"
+field = "+0x140"
+does = "Актёр роли 2, ссылка необязательна (0x008E4330)."
+addr = "0x008E1FF0"
+conf = "exe"
+
+[class.DynamicJobChatterFiles]
+status = "partial"
+ctor = "0x008E58D0"
+reader = "0x008E5370"
+handler = "0x008E58C0"
+summary = "Таблица выбора голоса при услуге. Атрибут 24 ChangeNPCSettings ссылается на неё. Восемь записей с шагом 0x24, в каждой ключ и два GUID наборов речи chv. Из 57 таблиц игры у 31 есть альтернативы."
+update = "В конструкторе и читателе подписки на тики не найдены."
+fires = "Обработчик сообщений пуст. Выбор вызывает 0x00710260 для активного задания, результат попадает в слот 3 персонажа."
+open = ["Что означает младший бит +0xD4 в записи участника, не выяснено. Ключи 14 и 17 в общей схеме распознаны по битам как float, но выбор сравнивает целое слово."]
+
+[[class.DynamicJobChatterFiles.attr]]
+packet = "DynamicJobChatterFiles"
+i = 1
+name = "job"
+kind = "guid"
+field = "+0x50"
+does = "Задание, у которого проверяется активность +0x1A5."
+addr = "0x008E5370"
+conf = "exe"
+
+[[class.DynamicJobChatterFiles.attr]]
+packet = "DynamicJobChatterFiles"
+i = 2
+name = "key_1"
+kind = "hash"
+field = "+0x70"
+does = "Сравнивается с ChatterComponent 6, выбирается первая совпавшая запись."
+addr = "0x008E5B20"
+conf = "exe"
+
+[[class.DynamicJobChatterFiles.attr]]
+packet = "DynamicJobChatterFiles"
+i = 3
+name = "voice_1"
+kind = "guid"
+field = "+0x74"
+does = "Основной GUID chv. Используется также при пустом альтернативном GUID."
+addr = "0x008E5B20"
+conf = "exe"
+
+[[class.DynamicJobChatterFiles.attr]]
+packet = "DynamicJobChatterFiles"
+i = 4
+name = "alternate_voice_1"
+kind = "guid"
+field = "+0x84"
+does = "GUID chv для случая, когда у участника роли 1 выставлен бит со значением 1 в +0xD4."
+addr = "0x008E5B20"
+conf = "exe"
+
+[[class.DynamicJobChatterFiles.attr]]
+packet = "DynamicJobChatterFiles"
+i = 5
+name = "key_2"
+kind = "hash"
+field = "+0x94"
+does = "Сравнивается с ChatterComponent 6, выбирается первая совпавшая запись."
+addr = "0x008E5B20"
+conf = "exe"
+
+[[class.DynamicJobChatterFiles.attr]]
+packet = "DynamicJobChatterFiles"
+i = 6
+name = "voice_2"
+kind = "guid"
+field = "+0x98"
+does = "Основной GUID chv. Используется также при пустом альтернативном GUID."
+addr = "0x008E5B20"
+conf = "exe"
+
+[[class.DynamicJobChatterFiles.attr]]
+packet = "DynamicJobChatterFiles"
+i = 7
+name = "alternate_voice_2"
+kind = "guid"
+field = "+0xA8"
+does = "GUID chv для случая, когда у участника роли 1 выставлен бит со значением 1 в +0xD4."
+addr = "0x008E5B20"
+conf = "exe"
+
+[[class.DynamicJobChatterFiles.attr]]
+packet = "DynamicJobChatterFiles"
+i = 8
+name = "key_3"
+kind = "hash"
+field = "+0xB8"
+does = "Сравнивается с ChatterComponent 6, выбирается первая совпавшая запись."
+addr = "0x008E5B20"
+conf = "exe"
+
+[[class.DynamicJobChatterFiles.attr]]
+packet = "DynamicJobChatterFiles"
+i = 9
+name = "voice_3"
+kind = "guid"
+field = "+0xBC"
+does = "Основной GUID chv. Используется также при пустом альтернативном GUID."
+addr = "0x008E5B20"
+conf = "exe"
+
+[[class.DynamicJobChatterFiles.attr]]
+packet = "DynamicJobChatterFiles"
+i = 10
+name = "alternate_voice_3"
+kind = "guid"
+field = "+0xCC"
+does = "GUID chv для случая, когда у участника роли 1 выставлен бит со значением 1 в +0xD4."
+addr = "0x008E5B20"
+conf = "exe"
+
+[[class.DynamicJobChatterFiles.attr]]
+packet = "DynamicJobChatterFiles"
+i = 11
+name = "key_4"
+kind = "hash"
+field = "+0xDC"
+does = "Сравнивается с ChatterComponent 6, выбирается первая совпавшая запись."
+addr = "0x008E5B20"
+conf = "exe"
+
+[[class.DynamicJobChatterFiles.attr]]
+packet = "DynamicJobChatterFiles"
+i = 12
+name = "voice_4"
+kind = "guid"
+field = "+0xE0"
+does = "Основной GUID chv. Используется также при пустом альтернативном GUID."
+addr = "0x008E5B20"
+conf = "exe"
+
+[[class.DynamicJobChatterFiles.attr]]
+packet = "DynamicJobChatterFiles"
+i = 13
+name = "alternate_voice_4"
+kind = "guid"
+field = "+0xF0"
+does = "GUID chv для случая, когда у участника роли 1 выставлен бит со значением 1 в +0xD4."
+addr = "0x008E5B20"
+conf = "exe"
+
+[[class.DynamicJobChatterFiles.attr]]
+packet = "DynamicJobChatterFiles"
+i = 14
+name = "key_5"
+kind = "hash"
+field = "+0x100"
+does = "Сравнивается с ChatterComponent 6, выбирается первая совпавшая запись."
+addr = "0x008E5B20"
+conf = "exe"
+
+[[class.DynamicJobChatterFiles.attr]]
+packet = "DynamicJobChatterFiles"
+i = 15
+name = "voice_5"
+kind = "guid"
+field = "+0x104"
+does = "Основной GUID chv. Используется также при пустом альтернативном GUID."
+addr = "0x008E5B20"
+conf = "exe"
+
+[[class.DynamicJobChatterFiles.attr]]
+packet = "DynamicJobChatterFiles"
+i = 16
+name = "alternate_voice_5"
+kind = "guid"
+field = "+0x114"
+does = "GUID chv для случая, когда у участника роли 1 выставлен бит со значением 1 в +0xD4."
+addr = "0x008E5B20"
+conf = "exe"
+
+[[class.DynamicJobChatterFiles.attr]]
+packet = "DynamicJobChatterFiles"
+i = 17
+name = "key_6"
+kind = "hash"
+field = "+0x124"
+does = "Сравнивается с ChatterComponent 6, выбирается первая совпавшая запись."
+addr = "0x008E5B20"
+conf = "exe"
+
+[[class.DynamicJobChatterFiles.attr]]
+packet = "DynamicJobChatterFiles"
+i = 18
+name = "voice_6"
+kind = "guid"
+field = "+0x128"
+does = "Основной GUID chv. Используется также при пустом альтернативном GUID."
+addr = "0x008E5B20"
+conf = "exe"
+
+[[class.DynamicJobChatterFiles.attr]]
+packet = "DynamicJobChatterFiles"
+i = 19
+name = "alternate_voice_6"
+kind = "guid"
+field = "+0x138"
+does = "GUID chv для случая, когда у участника роли 1 выставлен бит со значением 1 в +0xD4."
+addr = "0x008E5B20"
+conf = "exe"
+
+[[class.DynamicJobChatterFiles.attr]]
+packet = "DynamicJobChatterFiles"
+i = 20
+name = "key_7"
+kind = "hash"
+field = "+0x148"
+does = "Сравнивается с ChatterComponent 6, выбирается первая совпавшая запись."
+addr = "0x008E5B20"
+conf = "exe"
+
+[[class.DynamicJobChatterFiles.attr]]
+packet = "DynamicJobChatterFiles"
+i = 21
+name = "voice_7"
+kind = "guid"
+field = "+0x14C"
+does = "Основной GUID chv. Используется также при пустом альтернативном GUID."
+addr = "0x008E5B20"
+conf = "exe"
+
+[[class.DynamicJobChatterFiles.attr]]
+packet = "DynamicJobChatterFiles"
+i = 22
+name = "alternate_voice_7"
+kind = "guid"
+field = "+0x15C"
+does = "GUID chv для случая, когда у участника роли 1 выставлен бит со значением 1 в +0xD4."
+addr = "0x008E5B20"
+conf = "exe"
+
+[[class.DynamicJobChatterFiles.attr]]
+packet = "DynamicJobChatterFiles"
+i = 23
+name = "key_8"
+kind = "hash"
+field = "+0x16C"
+does = "Сравнивается с ChatterComponent 6, выбирается первая совпавшая запись."
+addr = "0x008E5B20"
+conf = "exe"
+
+[[class.DynamicJobChatterFiles.attr]]
+packet = "DynamicJobChatterFiles"
+i = 24
+name = "voice_8"
+kind = "guid"
+field = "+0x170"
+does = "Основной GUID chv. Используется также при пустом альтернативном GUID."
+addr = "0x008E5B20"
+conf = "exe"
+
+[[class.DynamicJobChatterFiles.attr]]
+packet = "DynamicJobChatterFiles"
+i = 25
+name = "alternate_voice_8"
+kind = "guid"
+field = "+0x180"
+does = "GUID chv для случая, когда у участника роли 1 выставлен бит со значением 1 в +0xD4."
+addr = "0x008E5B20"
+conf = "exe"
+
+[class.ChatterComponent]
+status = "partial"
+reader = "0x006F38A0"
+summary = "Наборы речи персонажа. По коду 0x006F3B80 первым проверяется слот 3, затем 2, 1, 0."
+update = "Обновление компонента не разбиралось."
+fires = "При выборе события речи. У SimpleChatterBox бывает отдельный набор с более высоким приоритетом."
+open = ["Назначение случайного числа +0xE0 и смена голоса у каждого отдельного персонажа не проверены."]
+
+[[class.ChatterComponent.attr]]
+packet = "ChatterComponent"
+i = 0
+name = "chatter_0"
+kind = "guid"
+field = "+0x14"
+does = "GUID набора речи chv, слот 0. Его может заменить атрибут 20 ChangeNPCSettings."
+addr = "0x006F38A0"
+conf = "exe"
+
+[[class.ChatterComponent.attr]]
+packet = "ChatterComponent"
+i = 1
+name = "chatter_1"
+kind = "guid"
+field = "+0x48"
+does = "GUID набора речи chv, слот 1. Его может заменить атрибут 21 ChangeNPCSettings."
+addr = "0x006F38A0"
+conf = "exe"
+
+[[class.ChatterComponent.attr]]
+packet = "ChatterComponent"
+i = 2
+name = "chatter_2"
+kind = "guid"
+field = "+0x7C"
+does = "GUID набора речи chv, слот 2. Его может заменить атрибут 22 ChangeNPCSettings."
+addr = "0x006F38A0"
+conf = "exe"
+
+[[class.ChatterComponent.attr]]
+packet = "ChatterComponent"
+i = 3
+name = "chatter_3"
+kind = "guid"
+field = "+0xB0"
+does = "GUID набора речи chv, слот 3. Его может заменить атрибут 23 ChangeNPCSettings."
+addr = "0x006F38A0"
+conf = "exe"
+
+[[class.ChatterComponent.attr]]
+packet = "ChatterComponent"
+i = 4
+name = "random_min"
+kind = "float"
+field = "+0xE0"
+does = "Нижняя граница случайного числа. В +0xE0 сохраняется результат, дальнейшее применение не выяснено."
+addr = "0x006F38A0"
+conf = "exe"
+
+[[class.ChatterComponent.attr]]
+packet = "ChatterComponent"
+i = 5
+name = "random_max"
+kind = "float"
+field = "+0xE0"
+does = "Верхняя граница случайного числа. При значении меньше нижней границы заменяется нижней."
+addr = "0x006F38A0"
+conf = "exe"
+
+[[class.ChatterComponent.attr]]
+packet = "ChatterComponent"
+i = 6
+name = "job_voice_key"
+kind = "hash"
+field = "+0xE4"
+does = "Ключ в таблице DynamicJobChatterFiles для смены слота 3."
+addr = "0x00710260"
+conf = "exe"
+
+[class.Checkpoint]
+status = "partial"
+ctor = "0x008FBD20"
+reader = "0x008FBA00"
+handler = "0x008FC1A0"
+summary = "Единица сюжета. Менеджер *0x011299C4 хранит один текущий объект, в сохранении остаётся его номер или номер замены. Подробности в docs/analysis/story.md §3."
+update = "В конструкторе и читателе подписки на тики не найдены."
+fires = "По запросу загрузки, после загрузки потоков и при перезапуске."
+open = ["Какой сценарий игры вызывает режим 2 функции 0x008FD380 (телепорт атрибута 13), не найден."]
+
+[[class.Checkpoint.on]]
+msg = "iMsgPostSpawnInitialize"
+does = "Регистрирует чекпоинт в списке менеджера (0x008FD320)."
+sends = []
+addr = "0x008FC1A0"
+conf = "exe"
+
+[[class.Checkpoint.on]]
+msg = "attr:Checkpoint:7"
+does = "Если разрешена загрузка, 0x008FC9E0 делает этот объект текущим, при наличии реле 11 вызывает перенос и запрашивает набор потоков. Без набора 0x008FBFE0 ставит в очередь iMsgStreamSetLoadComplete."
+sends = []
+addr = "0x008FC1A0"
+conf = "exe"
+
+[[class.Checkpoint.on]]
+msg = "iMsgStreamSetLoadComplete"
+does = "После уведомлений менеджера рассылает выход 8 и затем 9 либо 10. В данных обеих рассылок ссылка на этот чекпоинт."
+sends = ["attr:Checkpoint:8", "attr:Checkpoint:9", "attr:Checkpoint:10"]
+addr = "0x008FC090"
+conf = "exe"
+
+[[class.Checkpoint.attr]]
+packet = "Checkpoint"
+i = 5
+name = "stream_set"
+kind = "guid"
+field = "+0xCC"
+does = "Набор потоков задания."
+addr = "0x008FBA00"
+conf = "exe"
+
+[[class.Checkpoint.attr]]
+packet = "Checkpoint"
+i = 6
+name = "failure_checkpoint"
+kind = "int"
+field = "+0xC0"
+does = "Номер для второй кнопки окна провала (0x008FD4A0)."
+addr = "0x008FBA00"
+conf = "exe"
+
+[[class.Checkpoint.attr]]
+packet = "Checkpoint"
+i = 7
+name = "load"
+kind = "msg_in"
+field = "+0x10C"
+does = "Сделать чекпоинт текущим."
+addr = "0x008FBA00"
+conf = "exe"
+
+[[class.Checkpoint.attr]]
+packet = "Checkpoint"
+i = 8
+name = "on_loaded"
+kind = "msg_out"
+field = "+0x114"
+does = "Потоки загружены."
+addr = "0x008FBA00"
+conf = "exe"
+
+[[class.Checkpoint.attr]]
+packet = "Checkpoint"
+i = 9
+name = "on_started"
+kind = "msg_out"
+field = "+0x11C"
+does = "Обычный старт."
+addr = "0x008FBA00"
+conf = "exe"
+
+[[class.Checkpoint.attr]]
+packet = "Checkpoint"
+i = 10
+name = "on_restarted"
+kind = "msg_out"
+field = "+0x124"
+does = "Перезапуск."
+addr = "0x008FBA00"
+conf = "exe"
+
+[[class.Checkpoint.attr]]
+packet = "Checkpoint"
+i = 11
+name = "entry_teleport"
+kind = "guid"
+field = "+0xDC"
+does = "Реле переноса игрока при переходе сюда через 0x008FC9E0 до запроса потоков."
+addr = "0x008FBA00"
+conf = "exe"
+
+[[class.Checkpoint.attr]]
+packet = "Checkpoint"
+i = 12
+name = "restart_teleport"
+kind = "guid"
+field = "+0xEC"
+does = "Реле при перезапуске или загрузке в режиме 1. Если реле найдено, позиция в блок чекпоинта не записывается (0x008FD0F0)."
+addr = "0x008FBA00"
+conf = "exe"
+
+[[class.Checkpoint.attr]]
+packet = "Checkpoint"
+i = 13
+name = "mode_2_teleport"
+kind = "guid"
+field = "+0xFC"
+does = "Реле только для режима 2 функции 0x008FD380. В найденном вызове загрузки используются 0 и 1."
+addr = "0x008FBA00"
+conf = "exe"
+
+[class.SimpleChatterBox]
+status = "partial"
+ctor = "0x006F2FD0"
+reader = "0x006F24D0"
+handler = "0x006F26D0"
+summary = "По сообщению воспроизводит событие речи. При заданном GUID говорящего нужен существующий объект. Без GUID работает отдельный путь без говорящего (0x006F2220)."
+update = "После запуска слушает 0x012069C4, уменьшает задержку +0x78 и по её истечении вызывает слот 10 (0x006F2890)."
+fires = "Сначала выбирается говорящий, затем отсчитывается задержка. При отказе воспроизведения повтор не гарантирован."
+open = ["Все варианты остановки и отмены, смысл атрибута 13, движение губ и выбор вариантов новой реплики в игре не проверены."]
+
+[[class.SimpleChatterBox.on]]
+msg = "attr:SimpleChatterBox:2"
+does = "Если данные переданы и стоит бит 0x100, выбирает говорящего из них. Иначе при 0x200 берёт ближайшего ведомого игрока. При неудаче этих поисков не запускает ожидание. Штатный GUID говорящего хранится в +0xDC."
+sends = []
+addr = "0x006F26D0"
+conf = "exe"
+
+[[class.SimpleChatterBox.on]]
+msg = "attr:SimpleChatterBox:5"
+does = "Включает объект через 0x006F0910(1), ставит бит 0x10 в +0x8C."
+sends = []
+addr = "0x006F26D0"
+conf = "exe"
+
+[[class.SimpleChatterBox.on]]
+msg = "attr:SimpleChatterBox:6"
+does = "Выключает через 0x006F0910(0), снимает бит 0x10 в +0x8C."
+sends = []
+addr = "0x006F26D0"
+conf = "exe"
+
+[[class.SimpleChatterBox.attr]]
+packet = "SimpleChatterBox"
+i = 0
+name = "flags"
+kind = "flags"
+field = "+0x50"
+does = "0x80 проверяет прежний успешный запуск, 0x100 и 0x200 меняют источник говорящего. При любом бите маски 0x60 читатель добавляет бит 0x10."
+addr = "0x006F24D0"
+conf = "exe"
+
+[[class.SimpleChatterBox.attr]]
+packet = "SimpleChatterBox"
+i = 1
+name = "importance"
+kind = "int"
+field = "+0x54"
+does = "Уровень важности, преобразуемый в приоритет (0x006F1890)."
+addr = "0x006F24D0"
+conf = "exe"
+
+[[class.SimpleChatterBox.attr]]
+packet = "SimpleChatterBox"
+i = 2
+name = "play"
+kind = "msg_in"
+field = "+0xC4"
+does = "Запрос реплики."
+addr = "0x006F24D0"
+conf = "exe"
+
+[[class.SimpleChatterBox.attr]]
+packet = "SimpleChatterBox"
+i = 3
+name = "stop"
+kind = "msg_in"
+field = "+0x58"
+does = "Слот 9 с параметром 1 при активной реплике."
+addr = "0x006F24D0"
+conf = "guess"
+
+[[class.SimpleChatterBox.attr]]
+packet = "SimpleChatterBox"
+i = 4
+name = "cancel"
+kind = "msg_in"
+field = "+0x60"
+does = "Слот 11 при активной реплике."
+addr = "0x006F24D0"
+conf = "guess"
+
+[[class.SimpleChatterBox.attr]]
+packet = "SimpleChatterBox"
+i = 5
+name = "enable"
+kind = "msg_in"
+field = "+0x68"
+does = "Включение."
+addr = "0x006F24D0"
+conf = "exe"
+
+[[class.SimpleChatterBox.attr]]
+packet = "SimpleChatterBox"
+i = 6
+name = "disable"
+kind = "msg_in"
+field = "+0x70"
+does = "Выключение."
+addr = "0x006F24D0"
+conf = "exe"
+
+[[class.SimpleChatterBox.attr]]
+packet = "SimpleChatterBox"
+i = 7
+name = "voice"
+kind = "guid"
+field = "+0x94"
+does = "Собственный набор речи chv. При проверке имеет приоритет над слотами персонажа."
+addr = "0x006F24D0"
+conf = "exe"
+
+[[class.SimpleChatterBox.attr]]
+packet = "SimpleChatterBox"
+i = 8
+name = "other_actor"
+kind = "guid"
+field = "+0xCC"
+does = "Второй объект. Участвует в обращении персонажей друг к другу в 0x006F2070."
+addr = "0x006F24D0"
+conf = "exe"
+
+[[class.SimpleChatterBox.attr]]
+packet = "SimpleChatterBox"
+i = 9
+name = "speaker"
+kind = "guid"
+field = "+0xDC"
+does = "GUID говорящего. При пустом GUID используется путь без говорящего."
+addr = "0x006F2320"
+conf = "exe"
+
+[[class.SimpleChatterBox.attr]]
+packet = "SimpleChatterBox"
+i = 10
+name = "speech_event"
+kind = "string"
+field = "+0xEC"
+does = "Имя события, хэш сохраняется через 0x006F08A0."
+addr = "0x006F2320"
+conf = "exe"
+
+[[class.SimpleChatterBox.attr]]
+packet = "SimpleChatterBox"
+i = 11
+name = "request_flag_4"
+kind = "bool"
+field = "+0xF0"
+does = "Ненулевое значение добавляет 4 к маске флагов запроса речи через побитовое ИЛИ."
+addr = "0x006F2320"
+conf = "exe"
+
+[[class.SimpleChatterBox.attr]]
+packet = "SimpleChatterBox"
+i = 12
+name = "delay"
+kind = "float"
+unit = "seconds"
+field = "+0xF4"
+does = "Задержка перед запуском. Отрицательная заменяется нулём."
+addr = "0x006F2320"
+conf = "exe"
+
+[[class.SimpleChatterBox.attr]]
+packet = "SimpleChatterBox"
+i = 14
+name = "on_finished"
+kind = "msg_out"
+field = "+0xFC"
+does = "Сообщение продолжения цепочки реплик."
+addr = "0x006F2320"
 conf = "exe"

@@ -57,6 +57,13 @@ pub const PARAM_MODE: u32 = 0x97CA_47AB;
 /// Parameter `mipmap`: `"1"` in almost every texture.
 pub const PARAM_MIPMAP: u32 = 0x9659_7B2E;
 
+/// Last id of a stock `tg4h` / `tg4d` pair. The two strings are stored in
+/// lower case. There is no delimiter or terminator in the CRC input.
+/// Modded textures can keep a different, explicitly assigned identifier.
+pub fn texture_id(package: &str, name: &str) -> u32 {
+    crate::hash::crc32(format!("{package}{name}").to_ascii_lowercase().as_bytes())
+}
+
 /// Pixel formats found in The Godfather II.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Format {
@@ -481,6 +488,8 @@ mod tests {
         assert_eq!(h.package, "assets_shared_fonts");
         assert_eq!(h.name, "aachen_std_bold");
         assert_eq!(h.name_hash, 0x078B_D24A);
+        assert_eq!(texture_id(&h.package, &h.name), h.name_hash);
+        assert_eq!(texture_id("assets_shared_fonts", "buttons"), 0x9CF5_7F36);
         assert_eq!((h.width, h.height), (1024, 512));
         assert_eq!(h.format(), Format::Dxt5);
         assert_eq!(h.kind(), Kind::Flat);

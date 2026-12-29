@@ -16,7 +16,8 @@ What is collected (see docs/analysis/message-bus.md):
             `0x408240(variable, "name")` or
             `0x408260(variable, 0x4DAFD0("name"))`;
 * `listen`  engine code subscribes a listener to a message:
-            `0x408900(listener, variable, flags)`, `0x408680(variable)` and
+            `0x408900(listener, variable, flags)`, `0x408680(variable)`,
+            `0x4086B0(variable, priority)` and
             `0x407E60(listener, variable)` for a variable that has its hash,
             `0x4089B0(variable, "name")` and `0x473EC0` that also name it, and
             the common tail `0x4084D0(variable, flags)`;
@@ -32,7 +33,9 @@ Each call is read by a symbolic pass over the instructions that precede it
 (after the last return or jump elsewhere; every way through the forward jumps
 in between is followed): which variable the hash comes from and what is stored
 in the data word. A value the pass cannot follow is `?`; nothing is guessed.
-A call that sends one of several messages has a row for each.
+A call that sends one of several messages has a row for each. A few checked
+branches outside the symbolic window are resolved by Sites.add for this exact
+executable (verified by SHA256). For 0x4086B0, "-" marks unused columns.
 
 Columns (tab-separated): kind, site, function, call, message, data, force.
 For `name` rows the data column holds the variable. `message` is a name,
@@ -52,7 +55,7 @@ import sys
 SHA256 = "31f579a80cfd14f42c0379bbfa5b5b7f151bb06ec5163593023ab5002b1f1286"
 
 # call target -> index of the argument that is the message variable
-LISTEN = {0x408900: 1, 0x4089B0: 0, 0x473EC0: 0, 0x408980: 0, 0x408680: 0, 0x407E60: 1, 0x4084D0: 0}
+LISTEN = {0x408900: 1, 0x4089B0: 0, 0x473EC0: 0, 0x408980: 0, 0x408680: 0, 0x4086B0: 0, 0x407E60: 1, 0x4084D0: 0}
 SEND = 0x408A00
 HASH = 0x4DAFD0  # sdbm(lower(name))
 INTERN = 0x408260  # (variable, hash): the variable gets the hash
@@ -506,6 +509,30 @@ class Sites:
     def add(self, kind, site, fn, target, found):
         """One row per different reading of a call; a way the pass could not
         follow is dropped when another way names the message."""
+        # Branches ending in a shared call, early returns and EBP-based locals
+        # can hide the name or data. Read the actual message variables, not
+        # strings copied from a previous build of the table.
+        if target == 0x4086B0:
+            found = {(msg, "-", "-") for msg, _, _ in found}
+        if site == 0x4C1FF8:
+            # 0x4C1F7B jumps past the other push (0x4C1FF3). Both paths
+            # call 0x45CA00 with the touched entity before the direct send.
+            found = {(self.names[v], "obj:0x00E31E2C", "0") for v in (0x12180F0, 0x12180F8)}
+        elif site in (0x4C1FB8, 0x4C2048):
+            # Allocation can fail. The delayed send then passes null.
+            var = 0x12180F0 if site == 0x4C1FB8 else 0x12180F8
+            found = {(self.names[var], d, "?") for d in ("obj:0x00E31E2C", "none")}
+        elif site == 0x6B2653:  # unlock arm after ret 4 at 0x6B2642
+            found = {(self.names[0x112A5E8], "obj:0x00D5DBB0", "0")}
+        elif site in (0x7218B2, 0x7218C1):  # direct or broadcast, same local
+            fn = 0x721760
+            found = {(self.names[0x112AD8C], "obj:0x00D5DBBC", "0")}
+        elif site == 0x960C32:  # 0x960C10 is inside an instruction
+            fn = 0x960B20
+            found = {(self.names[0x11304D8], "none", "0")}
+        elif site in (0x989E92, 0x989ED2):  # message at [ebp-0x10]
+            var = 0x11302C0 if site == 0x989E92 else 0x11301C0
+            found = {(self.names[var], "none", "0")}
         if any(f[0] != "?" for f in found):
             found = {f for f in found if f[0] != "?"}
         for msg, data, force in sorted(found) or [("?", "?" if kind != "listen" else "", "?" if kind != "listen" else "")]:

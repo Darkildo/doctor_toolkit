@@ -333,6 +333,13 @@ fn every_texture_parses_pairs_and_converts() {
                 }
             };
             let at = format!("{} #{} {}", file.rel_path, pair.header, header.name);
+            let id = doctor_toolkit::resource::tg4::texture_id(&header.package, &header.name);
+            if header.name_hash != id
+                || layout.resources[pair.header].header.ids[3] != id
+                || layout.resources[pair.data].header.ids[3] != id
+            {
+                failures.push(format!("{at}: texture id differs from package + name CRC"));
+            }
             if header.to_bytes().ok().as_deref() != Some(&raw[..]) {
                 failures.push(format!("{at}: header rewrite differs"));
             }
@@ -1771,11 +1778,20 @@ fn simgroup_group_hash_is_the_stream_hash() {
 
 #[test]
 fn every_rig_parses() {
-    use doctor_toolkit::resource::rcb::Rig;
+    use doctor_toolkit::resource::rcb::{Rig, bone_set_hash};
+    let sets = std::sync::atomic::AtomicUsize::new(0);
     let bones = std::sync::atomic::AtomicUsize::new(0);
     let named = std::sync::atomic::AtomicUsize::new(0);
     let count = for_each_resource("rcb", |_, data| {
         let rig = Rig::parse(data).map_err(|e| e.to_string())?;
+        for set in &rig.bone_sets {
+            let mut words = vec![0u32; rig.skeletons[0].bones.len().div_ceil(32)];
+            for &index in &set.bones {
+                words[index / 32] |= 1 << (index % 32);
+            }
+            assert_eq!(bone_set_hash(&words), set.hash);
+            sets.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        }
         for bone in rig.skeletons.iter().flat_map(|s| &s.bones) {
             bones.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             if bone.name.is_some() {
@@ -1791,6 +1807,7 @@ fn every_rig_parses() {
             named.into_inner()
         );
         assert_eq!(count, 122);
+        assert_eq!(sets.into_inner(), 594);
     }
 }
 
@@ -1868,6 +1885,24 @@ fn every_font_parses_and_finds_its_atlas() {
             }
             let font = Font::parse(&stream.resource_data(index).unwrap())
                 .unwrap_or_else(|e| panic!("{} #{index}: {e}", file.rel_path));
+            let pairs: u32 = font.glyphs.iter().map(|g| u32::from(g.kerning_count)).sum();
+            assert_eq!(pairs, font.kerning_count);
+            let adjustments = font
+                .glyphs
+                .iter()
+                .flat_map(|left| font.glyphs.iter().map(move |right| (left.code, right.code)))
+                .filter(|&(l, r)| font.kerning_adjustment(l, r) != 0)
+                .count();
+            let expected = match font.name.as_str() {
+                "impact_lt_std" => (121, 28, -4),
+                "aachen_std_bold" => (79, 20, 0),
+                "buttons" => (0, 0, 0),
+                other => panic!("unexpected font {other}"),
+            };
+            assert_eq!(
+                (pairs, adjustments, font.kerning_adjustment(0x54, 0x2c)),
+                expected
+            );
             let atlas = font.find_atlas(stream.data(), stream.layout());
             let atlas = atlas.unwrap_or_else(|| panic!("{}: no atlas", font.name));
             for g in &font.glyphs {
@@ -6148,6 +6183,8 @@ fn audio_config_and_mixes_write_back() {
             return Err("does not write back identically".into());
         }
         for channel in &mix.channels {
+            assert_eq!(channel.levels[5], -1.0);
+            assert_eq!(channel.volume(), channel.levels[3]);
             if config.name_of(channel.category).is_none() {
                 return Err(format!(
                     "{}: category {:08x} is not in auc",
@@ -8315,6 +8352,27 @@ fn score_documents_parse() {
         if document.len() != 594 || document.variables().any(|v| v.name.is_none()) {
             return Err(format!("{} variables", document.len()));
         }
+        assert_eq!(document.cash_rewards().len(), 10);
+        assert!(
+            document
+                .cash_reward_index("GF2_IPMM_STARTUP_PACK")
+                .is_none()
+        );
+        let index = document.cash_reward_index("reward_cash_event").unwrap();
+        // The event selected by ExecuteScoreEvent.1 in the paired runs of §109.
+        let reward = document.cash_rewards().nth(index).unwrap();
+        assert_eq!(reward.event, 0xdcc5_cabe);
+        assert_eq!(reward.amount, 1500.0);
+        let mut changed = document.clone();
+        changed.set_cash_reward(index, 17.0).unwrap();
+        let mut expected = data.to_vec();
+        expected[0x9094..0x9098].copy_from_slice(&17f32.to_le_bytes());
+        assert_eq!(changed.to_bytes(), expected);
+        let reread = ScoreDocument::parse(&changed.to_bytes()).unwrap();
+        let edited = reread.cash_rewards().nth(index).unwrap();
+        assert_eq!(edited.event, reward.event);
+        assert_eq!(edited.amount, 17.0);
+        assert!(reread.variables().eq(document.variables()));
         copies.lock().unwrap().push(document.to_bytes());
         Ok(())
     });

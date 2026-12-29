@@ -4,9 +4,9 @@ status: partial
 confidence: bench
 editions: ["1.0.789.0"]
 stages: [72, 59]
-sources: ["docs/analysis/game-bench.md §29", "docs/analysis/performance.md §10"]
+sources: ["docs/analysis/game-bench.md §29", "docs/analysis/performance.md §10", "docs/analysis/renderer.md §12.4", "docs/analysis/game-bench.md §113.1"]
 tags: [render-module, fov, fxaa, vsync, time-of-day]
-updated: 2026-11-16
+updated: 2026-12-29
 ---
 # Графический модуль: проверки на стенде (этап 59)
 
@@ -20,7 +20,7 @@ updated: 2026-11-16
 | `N0`, `T1` | 640×480 | без ограничения: 88 и 106 к/с, время суток 43,5 и 48,7 игровых с/с вместо 60 |
 | `F30`, `F60`, `F120` | 640×480 | предел модуля: 30,05 к/с при 170 мс/с потока рендера; 60 и 120 упёрлись в загруженную машину (35–59 к/с); время суток 59,7–60,3 |
 | `FT` | 1280×720 | трассировка 11 вызовов `SetFov` (`fov_trace=1`): картинку меняет только `0x00425FE4` |
-| `FOV90`, `FOV75` | 1280×720 | вертикальный угол (`live camera`) 41,2° → 66,1° и 51,9°; 41,2° — камера на бегу (67,5° по горизонтали), в покое 36,0° — см. [вопрос](../questions/fov-run-camera-angle.md) |
+| `FOV90`, `FOV75` | 1280×720 | вертикальный угол (`live camera`) 41,2° → 66,1° и 51,9°; 41,2° и 36,0° соответствуют горизонтальным углам 67,5° и 60°, связь с бегом отдельно проверена [без модуля](../../analysis/game-bench.md) §113.1. См. [вопрос](../questions/fov-run-camera-angle.md) |
 | `P0`–`P3` | 1280×720 | без модуля, FXAA, резкость 60 %, оба: края сглажены, интерфейс читается; 23–28 к/с во всех |
 | `D_none`, `D_dense`, `D_light` | 1280×720 | плотность `TrafficManager` ×2 и ×¼ — без разницы ([заметка](traffic-density-no-effect.md)) |
 | `L0`, `L1` | 1280×720, Нью-Йорк | `play --render` и `play --laa --low-memory 256` ([память и LAA](memory-and-laa.md)) |

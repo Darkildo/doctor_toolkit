@@ -195,10 +195,10 @@ impl MessageFact {
         for &(kind, places, resources) in self.other {
             out.push(match (kind, ru) {
                 ("lua", false) => {
-                    format!("Lua: {places} call(s) of SendMessage in {resources} script(s)")
+                    format!("Lua: {places} send site(s) in {resources} script(s)")
                 }
                 ("lua", true) => {
-                    format!("Lua: вызовов SendMessage — {places}, скриптов — {resources}")
+                    format!("Lua: мест отправки — {places}, скриптов — {resources}")
                 }
                 ("cutscene", false) => {
                     format!("cut-scene: {places} command(s) 0x402 in {resources} sequence(s)")
@@ -809,9 +809,8 @@ mod tests {
 mod bus_tests {
     use super::*;
 
-    /// What stage 78 read in the executable and the game files: senders in
-    /// the code and the data word (the numbers of
-    /// `docs/analysis/message-bus.md`).
+    /// Count senders and data words against the current SimGroup pin schema.
+    /// The matching coverage figures are in `docs/analysis/message-bus.md`.
     #[test]
     fn senders_and_data_words_are_known() {
         let engine = engine_messages();
@@ -846,9 +845,12 @@ mod bus_tests {
         assert_eq!(engine.len(), 645);
         assert_eq!(
             (with_sender, with_listener, with_data, with_whole_data),
-            (320, 262, 310, 277)
+            (321, 262, 311, 280)
         );
-        assert_eq!((game_data, game_whole, other), (33_023, 32_890, 124));
+        assert_eq!((game_data, game_whole, other), (33_061, 32_928, 127));
+        for name in ["high_stop_msg", "reward_start_msg"] {
+            assert_eq!(MessageId::from_name(name).info().data, "none");
+        }
         // A relay passes the data on, a gate sends itself.
         assert_eq!(
             data_of_class("MultiManager").map(|c| c.data),
@@ -860,6 +862,14 @@ mod bus_tests {
         let before = MessageId::from_name("iMsgBeforeRender").info();
         assert_eq!(before.data, "none");
         assert!(before.engine_sites.contains(&(0x0040_E230, 0)));
+        let unlock = MessageId::from_name("iMsgBuildingUnlockDoors").info();
+        assert_eq!(unlock.data, "building");
+        assert!(unlock.engine_sites.contains(&(0x006B_2653, 0)));
+        for name in ["iMsgTrigger", "iMsgReverseTrigger"] {
+            let info = MessageId::from_name(name).info();
+            assert!(info.engine_sites.contains(&(0x004C_1FF8, 1)));
+            assert_eq!(info.data, "none | object");
+        }
         // A cut-scene sends the music message; its data word is 0.
         let music = MessageId::from_name("mus_play_igc_01").info();
         assert!(music.data.split(" | ").any(|k| k == "none"));

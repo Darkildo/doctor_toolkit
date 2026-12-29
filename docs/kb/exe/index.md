@@ -14,7 +14,7 @@ updated: 2026-12-29
 
 Функции и данные `godfather2.exe` по темам. Адреса — виртуальные, издание PC 1.0.789.0.
 
-Заметок: 74 (`known` — 49, `partial` — 25).
+Заметок: 75 (`known` — 49, `partial` — 26).
 
 | Заметка | Статус | Уверенность | Этапы |
 |---|---|---|---|
@@ -49,11 +49,11 @@ updated: 2026-12-29
 | [Часы игры: такт, шаг кадра, время симуляции](game-clock.md) | known | exe | 72, 58, 59, 78 |
 | [Файловая система игры, архивы и cmd.txt](game-filesystem.md) | known | exe | 72, 32, 46 |
 | [Журнал игры: отладочная печать и Lua print](game-journal-print.md) | known | exe | 72, 49 |
-| [Ввод: порт контроллера и карты действий](input-ports.md) | known | exe | 72, 45, 114 |
+| [Ввод: порт контроллера и карты действий](input-ports.md) | known | exe | 72, 45, 114, 94, 95 |
 | [Выдача предметов, денег и улучшений: реле, подбор, адаптеры](items-and-money.md) | partial | exe | 75 |
 | [Известные падения: адреса](known-crashes.md) | known | bench | 72, 32, 14, 28, 63, 99, 74, 77, 89 |
 | [Флаги запуска: места разбора](launch-flags.md) | known | exe | 72, 32 |
-| [Свет, тональная кривая и таблицы цвета: код и данные](lighting-tone-lut.md) | partial | exe | 72, 66, 70 |
+| [Свет, тональная кривая и таблицы цвета: код и данные](lighting-tone-lut.md) | partial | exe | 72, 66, 70, 95 |
 | [Обработчики логических классов SimGroup](logic-class-handlers.md) | partial | exe | 72, 38, 16, 48, 77, 79 |
 | [Ошибки Lua: защищённые вызовы и стек](lua-errors.md) | known | exe | 72, 49, 99 |
 | [Функции и таблицы Lua из exe: полный список](lua-functions.md) | known | exe | 74 |
@@ -73,6 +73,7 @@ updated: 2026-12-29
 | [Профиль: где стоят потоки](profile-hotspots.md) | partial | bench | 72, 58 |
 | [Поток рендера и буферы команд кадра](render-thread.md) | known | exe | 72, 58, 35 |
 | [Загрузчик ресурсов и таблица загруженных по GUID](resource-loader.md) | known | exe | 72, 5, 32, 100 |
+| [Таблицы эффектов, материалов и света](resource-tables.md) | partial | exe | 98 |
 | [Сохранение и загрузка: функции и адреса](saves.md) | known | exe | 76 |
 | [Байткод шейдеров в exe: смещения](shader-bytecode-offsets.md) | partial | exe | 72, 58, 66, 69, 70, 17 |
 | [Шейдеры материалов: таблица в exe и обработчики параметров](shader-table.md) | known | exe | 72, 17, 58, 66 |

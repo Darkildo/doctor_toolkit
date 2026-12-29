@@ -716,8 +716,8 @@ fn a_dialogue_reads_as_a_text() {
     assert_eq!(
         read::text(&parts),
         format!(
-            "   #0 set 0x49 = true  (opening: needed before the first line for the menu to appear)\n   \
-             #1 set 0x30 = true  (opening: starts a timer of the conversation (needed for the menu))\n   \
+            "   #0 set 0x49 = true  (opening: activate the F2F interface before the first line)\n   \
+             #1 set 0x30 = true  (opening: start a one-second fade)\n   \
              #2 {who}: Hello, I am the clerk.  [F2F_HELLO]\n   \
              #3 ANSWER\n          left: Да -> #4\n         right: Нет -> #5\n   \
              #4 PLAYER: Hello, I am Dominic.  [F2F_HELLO]\n   \

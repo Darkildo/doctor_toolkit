@@ -40,11 +40,11 @@ confidence = "exe"
 docs = ["docs/formats/bricknmortarres.md", "docs/formats/resource-types.md §8"]
 
 [type.cec]
-summary = "раскладки управления (`basic_aiming_player.cec`)"
-parse = "нет"
-status = "partial"
-confidence = "data"
-docs = ["docs/formats/resource-types.md §8"]
+summary = "карты действий игрока и машины, 102 действия"
+parse = "исследовательский скрипт `research/ui_effects.py`"
+status = "known"
+confidence = "exe"
+docs = ["docs/formats/resource-types.md §13"]
 
 [type.chv]
 summary = "события речи персонажа: записи, вес, id субтитра"
@@ -76,9 +76,9 @@ docs = ["docs/formats/resource-types.md §8", "docs/formats/audio.md"]
 
 [type.ffn]
 summary = "растровые шрифты (magic `TNOF`)"
-parse = "полный; раскладка кернинга не разобрана"
+parse = "глифы, атлас, кернинг и две из трёх метрик"
 status = "known"
-confidence = "data"
+confidence = "exe"
 docs = ["docs/formats/resource-types.md §11"]
 
 [type.get]
@@ -117,11 +117,11 @@ confidence = "data"
 docs = ["docs/formats/havok.md", "docs/formats/resource-types.md §10"]
 
 [type.ism]
-summary = "назначение неизвестно (один ресурс, 14 944 байта)"
-parse = "нет"
-status = "unknown"
-confidence = "data"
-docs = ["docs/formats/resource-types.md §8"]
+summary = "таблица эффектов по событию и поверхности, 92 × 36 индексов в 227 результатов с GUID `vfx`"
+parse = "проверка таблиц и ссылок в `research/resource_tables.py`"
+status = "known"
+confidence = "exe"
+docs = ["docs/formats/resource-types.md §8", "docs/formats/resource-tables.md §1"]
 
 [type.lh2]
 summary = "таблицы строк локализации (magic `LCH2`): записи по хэшу имени, текст по языкам"
@@ -138,11 +138,11 @@ confidence = "data"
 docs = ["docs/formats/resource-types.md §4"]
 
 [type.lighttoc]
-summary = "списки источников света (`earslight_point`)"
-parse = "нет"
-status = "partial"
-confidence = "data"
-docs = ["docs/formats/resource-types.md §8"]
+summary = "источники света, два массива с шагами 0xA0 и 0x130"
+parse = "проверка заголовка, типов, размеров и матриц в `research/resource_tables.py`"
+status = "known"
+confidence = "exe"
+docs = ["docs/formats/resource-types.md §8", "docs/formats/resource-tables.md §4"]
 
 [type.lua]
 summary = "байт-код Lua 5.0 (звуковые и музыкальные скрипты)"
@@ -163,7 +163,7 @@ summary = "списки замены материалов модели одно�
 parse = "списки и пары (все 188 файлов, `resource::material_swap`); смысл третьего слова пары не известен"
 status = "partial"
 confidence = "data"
-docs = ["docs/analysis/resource-placement.md §3", "docs/formats/resource-types.md §8", "docs/navigation.md §7"]
+docs = ["docs/analysis/resource-placement.md §3", "docs/formats/resource-types.md §8", "docs/formats/resource-tables.md §3", "docs/navigation.md §7"]
 
 [type.mesh]
 summary = "геометрия (заголовок `MGAE`): буферы, записи отрисовки, форматы вершин"
@@ -188,17 +188,17 @@ docs = ["docs/formats/metamodel.md"]
 
 [type.mix]
 summary = "снимки звукового микшера (`occlusion.mix`): уровни категорий звука"
-parse = "структура полностью, запись побайтно, правка каналов; смысл уровней — по данным"
+parse = "структура полностью, запись побайтно, правка каналов, порядок полей и режимы наложения по коду игры, приоритет уровня громкости проверен в игре"
 status = "partial"
-confidence = "data"
-docs = ["docs/formats/audio.md §14", "docs/formats/resource-types.md §8"]
+confidence = "exe"
+docs = ["docs/formats/audio.md §14", "docs/formats/resource-types.md §8", "docs/analysis/game-bench.md §112"]
 
 [type.mnl]
-summary = "таблица смещений, назначение неизвестно (один ресурс, 82 632 байта)"
-parse = "нет"
-status = "unknown"
-confidence = "data"
-docs = ["docs/formats/resource-types.md §8"]
+summary = "таблица номеров материалов по CRC-32 имени, 13 770 ключей"
+parse = "проверка структуры и связей с `material` в `research/resource_tables.py`"
+status = "known"
+confidence = "exe"
+docs = ["docs/formats/resource-types.md §8", "docs/formats/resource-tables.md §2"]
 
 [type.mobface]
 summary = "редактор внешности: палитры, ползунки лица, меню одежды (magic `FboM`)"
@@ -237,17 +237,17 @@ docs = ["docs/formats/audio.md §3", "docs/formats/resource-types.md §8"]
 
 [type.score]
 summary = "документ счёта: величины (цены навыков, лицензий, взяток), события и действия (награды, достижения); действие вида 1 шлёт сообщение на шину (два одинаковых ресурса)"
-parse = "все таблицы; запись — значения величин (`resource::score`, `tunables`); часть видов действий не названа"
+parse = "чтение и запись величин и десяти одиночных выплат (`resource::score`, `tunables`). В игре проверена цена навыка"
 status = "partial"
 confidence = "bench"
 docs = ["docs/formats/score.md", "docs/formats/resource-types.md §8", "docs/formats/mission-logic.md", "docs/logic-graph.md §8"]
 
 [type.shk]
-summary = "тряска камеры (несколько чисел)"
-parse = "нет"
-status = "partial"
-confidence = "data"
-docs = ["docs/formats/resource-types.md §8"]
+summary = "вибрация геймпада по двум каналам"
+parse = "исследовательский скрипт `research/ui_effects.py`"
+status = "known"
+confidence = "exe"
+docs = ["docs/formats/resource-types.md §14"]
 
 [type.simgroup]
 summary = "SimGroup (magic `SimG`): объекты уровня и логики, пакеты атрибутов классов"

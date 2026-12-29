@@ -1,12 +1,12 @@
 ---
 type: resource
 status: known
-confidence: data
+confidence: exe
 editions: ["1.0.789.0"]
 stages: [72]
 sources: ["data/gf2/type_tags.txt", "data/gf2/resource_types.ru.toml", "docs/formats/resource-types.md §11"]
 tags: [resource-type]
-updated: 2026-11-16
+updated: 2026-12-29
 ---
 # Тип ресурса `ffn`
 
@@ -14,7 +14,7 @@ updated: 2026-11-16
 
 - Идентификатор типа в потоке: `0x32a046ee` — SDBM тега `ffn`.
 - Что это: растровые шрифты (magic `TNOF`).
-- Разбор в тулките: полный; раскладка кернинга не разобрана.
+- Разбор в тулките: глифы, атлас, кернинг и две из трёх метрик.
 
 ## Подробнее
 

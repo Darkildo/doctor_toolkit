@@ -1,12 +1,12 @@
 ---
 type: class
 status: partial
-confidence: data
+confidence: exe
 editions: ["1.0.789.0"]
-stages: [72]
-sources: ["data/gf2/sim_classes.txt", "data/gf2/simgroup_schema.txt", "data/gf2/logic_schema.toml"]
+stages: [72, 79]
+sources: ["data/gf2/sim_classes.txt", "data/gf2/simgroup_schema.txt", "data/gf2/logic_schema.toml", "data/gf2/class_behavior.toml", "data/gf2/tunables.toml"]
 tags: [simgroup, class, object]
-updated: 2026-11-16
+updated: 2026-12-29
 ---
 # Класс `LightingTODMessage`
 
@@ -15,7 +15,20 @@ updated: 2026-11-16
 - Хэш класса: `0xda70156a` — SDBM имени `LightingTODMessage` в нижнем регистре.
 - Класс объектов; категория в графе логики: `object`.
 - Пакеты нового объекта, базовый класс первым (в скобках — число атрибутов): [CSystemCommands](CSystemCommands.md) (5), [TODMessage](TODMessage.md) (5), [LightingTODMessage](LightingTODMessage.md) (4).
-- Поведение класса (обработчики сообщений, обновление) здесь не описано: см. ручной раздел и карту [логики](../maps/logic.md).
+- Поведение прочитано в коде `godfather2.exe`: раздел «Поведение» ниже.
+
+## Поведение
+
+Ключ освещения. Время и последовательность задаёт пакет TODMessage. Последовательность создаёт 0x0082DA00. Метод 0x0082DBA0 интерполирует четыре числа, до рендера прослежены первые два.
+
+- Код класса прочитан частично: что осталось — в списке ниже (`data/gf2/class_behavior.toml`; адреса — издание 1.0.789.0).
+- Код: конструктор `0x009D3740`, читатель атрибутов `0x009D3680`.
+- Обновление: 0x00831B70 копирует значения в +0x7C…+0x88 последовательности, 0x0082DB00 применяет +0x7C и +0x80.
+- Когда срабатывает: Сам ключ сообщений не рассылает в разобранном пути.
+
+Что не выяснено:
+
+- Атрибуты 2 и 3 (+0x54 и +0x58) участвуют в интерполяции. Читатель результата за пределами последовательности не найден.
 
 ## Атрибуты
 
@@ -23,10 +36,32 @@ updated: 2026-11-16
 
 | № | Вид | Роль | Имя | Смысл | Уверенность | Значений |
 |---:|---|---|---|---|---|---:|
-| 0 | float | — | — | — | — | 78 |
-| 1 | float | — | — | — | — | 71 |
+| 0 | float | параметр | `shadow_density` | — | имя: exe | 78 |
+| 1 | float | параметр | `diffuse_wrap` | — | имя: exe | 71 |
 | 2 | float | — | — | — | — | 78 |
 | 3 | float | — | — | — | — | 78 |
+
+## Атрибуты по коду
+
+Как значение использует код читателя класса (`data/gf2/class_behavior.toml`): вид — `int`, `float`, `bool` (важно только «ноль или нет»), `flags` (проверяются отдельные биты), `enum`, `hash`, `string`, `guid`, `vec3`, `matrix`, `msg_in` (сообщение, которое объект слушает), `msg_out` (сообщение, которое он шлёт); поле — куда читатель кладёт значение в объекте. Атрибут, которого в пакете объекта нет, читатель получает как 0 или пустую строку. Уверенность `guess` — имя условное.
+
+| № | Имя | Вид по коду | Поле | Что делает | Код | Уверенность |
+|---:|---|---|---|---|---|---|
+| 0 | `shadow_density` | float | `+0x4C` | Плотность тени солнца. Через 0x0042C190 попадает в 0x0110AC2C. В полной тени от прямого света остаётся 1 минус плотность. На стенде в 12:03 плотность 0,675 → 0,125 дала в 15:03 0,5875 → 0,3125. | `0x009D3680` | exe |
+| 1 | `diffuse_wrap` | float | `+0x50` | Добавка к скалярному произведению нормали и направления света перед ограничением в пределах 0…1. Через 0x0042C1A0 попадает в 0x0110AC30. | `0x009D3680` | exe |
+
+## Параметры игры
+
+Атрибуты этого класса в списке параметров мастера «Изменить параметры игры» (`data/gf2/tunables.toml`):
+
+| Параметр | Атрибут | Вид | Подпись |
+|---|---:|---|---|
+| `world.cuba.shadow_density` | 0 | float | Havana: sun shadow density |
+| `world.cuba.diffuse_wrap` | 1 | float | Havana: diffuse light wrap |
+| `world.miami.shadow_density` | 0 | float | Miami: sun shadow density |
+| `world.miami.diffuse_wrap` | 1 | float | Miami: diffuse light wrap |
+| `world.queens.shadow_density` | 0 | float | New York: sun shadow density |
+| `world.queens.diffuse_wrap` | 1 | float | New York: diffuse light wrap |
 
 ## Подробнее
 

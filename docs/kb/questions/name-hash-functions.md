@@ -1,20 +1,22 @@
 ---
 type: question
-status: unknown
+status: partial
 confidence: data
 editions: ["1.0.789.0"]
 stages: [72]
-sources: ["docs/navigation.md §7", "docs/formats/logic-types.md §1", "docs/formats/characters.md §8", "docs/formats/resource-types.md §1"]
+sources: ["docs/formats/resource-types.md §1", "docs/formats/logic-types.md §1", "docs/navigation.md §2", "research/resource_tables.py"]
 tags: [question, hash, names]
-updated: 2026-11-16
+updated: 2026-12-29
 ---
-# Функции хэшей имён текстур, переменных и id ресурсов
+# Идентификаторы текстур, переменных и прочих ресурсов
 
-Не найдены: функция хэша имени текстуры (`tg4h`), хэш имени переменной `variabledictionary` (не SDBM, FNV-1a, FNV-1, djb2 и не CRC-32), функция id ресурсов, кроме `smb` и `sbk` (SDBM пути сборки). Id мешей — SDBM строки с неизвестным префиксом и четырьмя символами после LOD; для правки не нужна.
+В 28 246 парах `tg4h`/`tg4d` третий id — CRC-32 пакета, четвёртый — CRC-32 **пакета и имени подряд**. Например, `assets_shared_fontsbuttons` даёт `9CF57F36`. Проверка — `every_texture_parses_pairs_and_converts`, функция — `resource::tg4::texture_id`.
+
+У `variabledictionary` нужно различать ключ записи для сохранений и SDBM имени в нижнем регистре для поиска из Lua (`0x004423F0`). Первый хранится отдельно, способ получения его из имени не установлен. Для `smb` и `sbk` известен SDBM пути сборки. У id мешей не установлен полный вход SDBM.
 
 ## Следующий шаг
 
-Найти в exe места, где эти хэши считаются во время выполнения (поиск переменной по имени, текстуры по имени), и восстановить функцию.
+Сравнить одноимённые записи словарей в разных потоках и пройти от места регистрации ключа в `0x004423F0` до поиска по имени. Для мешей сверить имена моделей и LOD с путями в исходных данных уровня.
 
 ## Связанное
 

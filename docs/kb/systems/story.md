@@ -6,7 +6,7 @@ editions: ["1.0.789.0"]
 stages: [72, 16, 27, 28, 38, 48, 63, 76, 77]
 sources: ["docs/analysis/story.md", "docs/analysis/game-bench.md §40", "docs/analysis/game-bench.md §73", "docs/formats/mission-logic.md §1, §4, §6", "docs/logic-graph.md §2, §8, §9.2", "docs/analysis/live-link.md §13.6–13.7", "docs/analysis/queens.md §7", "docs/analysis/game-bench.md §30", "docs/scripts.md §1", "docs/analysis/tunables.md §3", "docs/formats/save.md §4"]
 tags: [story, missions, checkpoints, simgroup, logic, variables]
-updated: 2026-12-24
+updated: 2026-12-29
 ---
 # Сюжет и миссии
 
@@ -26,10 +26,12 @@ updated: 2026-12-24
 - Свои узлы логики — ресурс `lua` и объект `LuaAudioScript`: запуск при загрузке и по сообщению, приём сообщений, `SendMessage` до объектов SimGroup, переменные и таймеры проверены в игре.
 - Переменные сюжета — ресурсы `variabledictionary` (26 ресурсов). Менеджер — `*0x01223428`; переменная вида 1 пишется в [сохранения](saves.md) по хэшу записи. Объекты SimGroup обращаются к переменной по хэшу записи, Lua — по `sdbm` имени; `logic-import` добавляет в словарь новые переменные.
 - Сообщение `cp_325_start_now` со старта `-stream` включает Миссию 3; вход в стартовый триггер у (232; 14; −345) переводит на чекпоинт 326. Падение `0x6E756F7B` в этом месте — не сюжет: [слишком длинный путь папки игры](../questions/crash-6e756f7b.md).
+- При смерти во время своей миссии после «Continue» возвращается первая цель (стенд §75).
+- [DynamicJob](../classes/DynamicJob.md) может запустить первый этап ещё до принятия. Входы завершения действуют после принятия и только на текущем этапе. Награды услуг могут запускать события [документа счёта](../../formats/score.md) с денежной выплатой.
 
 ## Что неизвестно
 
-- Смерть игрока во время своей миссии, «History Log», формат базы очков, поведение `HitMission` и `DynamicJob` — [вопрос](../questions/story-open-items.md).
+- Показ записей «History Log», вызов режима 2 переноса и подбор участников услуг — [вопрос](../questions/story-open-items.md).
 - Смысл атрибутов 1–2 `MultiManager` и 6, 8–10 `TriggerBase`.
 - Реакция большинства классов-действий в прогоне без игры — «чёрный ящик».
 

@@ -6,7 +6,7 @@ editions: ["1.0.789.0"]
 stages: [72, 73, 79]
 sources: ["data/gf2/sim_classes.txt", "data/gf2/simgroup_schema.txt", "data/gf2/logic_schema.toml", "data/gf2/attr_types.toml", "data/gf2/class_behavior.toml"]
 tags: [simgroup, class, relay]
-updated: 2026-12-24
+updated: 2026-12-29
 ---
 # Класс `ChangeNPCSettings`
 
@@ -39,7 +39,7 @@ updated: 2026-12-24
 - Смысл остальных чисел атрибута 26 (персонаж+0x1F98, маска из одного бита): 2 — «Talk», 1, 6, 11 и 13 не проверены.
 - Где персонаж шлёт сообщения из переменных +0x1FF8, +0x20D0…+0x20F8, +0x1CC0…+0x1CD0 и из StandardDamageComponent +0x54, +0x5C: места отправки не читались, имена атрибутов 7–19 взяты из значений в файлах игры. Атрибуты 3, 4, 5 шлёт запись «переменных» диалога 0x23, 0x27, 0x24 (этап 75, docs/analysis/handing-out.md §7.3).
 - В начале применения (0x00710260) не разобраны вызовы 0x007E3D30 (при игроке и ненулевом 0x00625050(0xC4BC3CE7, 0)) и 0x00898360 (семь вызовов 0x008982E0 для персонажа).
-- Ветка атрибута 24: 0x008E5B20 выбирает реплику из объекта DynamicJobChatterFiles — прочитана поверхностно.
+- Для атрибута 24 остаётся неясен смысл бита +0xD4 второго участника задания (см. DynamicJobChatterFiles).
 
 ## Атрибуты
 
@@ -67,10 +67,10 @@ updated: 2026-12-24
 | 17 | string | выход (сообщение, которое объект шлёт) | `on_stunned` | `MsgOut` | роль: exe, имя: guess | 32 |
 | 18 | string | выход (сообщение, которое объект шлёт) | `on_grabbed` | `MsgOut` | роль: exe, имя: guess | 33 |
 | 19 | string | выход (сообщение, которое объект шлёт) | `on_to_knees` | `MsgOut` | роль: exe, имя: guess | 31 |
-| 20 | — | параметр | `chatter_0` | — | имя: guess | — |
-| 21 | guid | ссылка на ресурс | `chatter_1` | [`Res<chv>`](../resources/chv.md) | роль: data, имя: guess, смысл: data | 14 |
-| 22 | guid | ссылка на ресурс | `chatter_2` | [`Res<chv>`](../resources/chv.md) | роль: data, имя: guess, смысл: data | 24 |
-| 23 | guid | ссылка на ресурс | `chatter_3` | [`Res<chv>`](../resources/chv.md) | роль: data, имя: guess, смысл: data | 101 |
+| 20 | — | параметр | `chatter_0` | — | имя: exe | — |
+| 21 | guid | ссылка на ресурс | `chatter_1` | [`Res<chv>`](../resources/chv.md) | роль: data, имя: exe, смысл: data | 14 |
+| 22 | guid | ссылка на ресурс | `chatter_2` | [`Res<chv>`](../resources/chv.md) | роль: data, имя: exe, смысл: data | 24 |
+| 23 | guid | ссылка на ресурс | `chatter_3` | [`Res<chv>`](../resources/chv.md) | роль: data, имя: exe, смысл: data | 101 |
 | 24 | guid | ссылка на объект (GUID) | `job_chatter_files` | [`Ref<DynamicJobChatterFiles>`](DynamicJobChatterFiles.md) | роль: data, имя: exe, смысл: data | 50 |
 | 25 | — | параметр | `flags` | — | имя: exe | — |
 | 26 | int | параметр | `mask_index` | — | имя: guess | 136 |
@@ -103,10 +103,10 @@ updated: 2026-12-24
 | 17 | `on_stunned` | msg_out | `+0xA8` | Хэш имени → персонаж+0x1CC0. Имя — по значениям в файлах игры (…targetStunned…). | `0x00710260` | guess |
 | 18 | `on_grabbed` | msg_out | `+0xAC` | Хэш имени → персонаж+0x1CC8. Имя — по значениям в файлах игры (…Target_grabbed…). | `0x00710260` | guess |
 | 19 | `on_to_knees` | msg_out | `+0xB0` | Хэш имени → персонаж+0x1CD0. Имя — по значениям в файлах игры (…Target_to_knees…). | `0x00710260` | guess |
-| 20 | `chatter_0` | guid | `+0xB4` | 16 байт → ChatterComponent персонажа (индекс [0x0112A9FC]) +0x14..+0x20; нули пропускаются. В файлах игры не встречается. Имя — догадка по соседним атрибутам 21–23. | `0x00710260` | guess |
-| 21 | `chatter_1` | guid | `+0xC4` | 16 байт (в файлах игры — id ресурса chv) → ChatterComponent+0x48..+0x54; нули пропускаются. Какая это реплика — не установлено. | `0x00710260` | guess |
-| 22 | `chatter_2` | guid | `+0xD4` | 16 байт (id ресурса chv) → ChatterComponent+0x7C..+0x88; нули пропускаются. Какая это реплика — не установлено. | `0x00710260` | guess |
-| 23 | `chatter_3` | guid | `+0xE4` | 16 байт (id ресурса chv) → ChatterComponent+0xB0..+0xBC; нули пропускаются. Это же поле может переписать атрибут 24. | `0x00710260` | guess |
+| 20 | `chatter_0` | guid | `+0xB4` | GUID набора речи слота 0 ChatterComponent (+0x14). Нулевой GUID пропускается при применении. В данных не задан. | `0x00710260` | exe |
+| 21 | `chatter_1` | guid | `+0xC4` | GUID набора речи слота 1 ChatterComponent (+0x48). Нулевой GUID пропускается при применении. При восстановлении копируется и пустой слот. | `0x00710260` | exe |
+| 22 | `chatter_2` | guid | `+0xD4` | GUID набора речи слота 2 ChatterComponent (+0x7C). Нулевой GUID пропускается при применении. При восстановлении копируется и пустой слот. | `0x00710260` | exe |
+| 23 | `chatter_3` | guid | `+0xE4` | GUID набора речи слота 3 ChatterComponent (+0xB0). Нулевой GUID пропускается при применении. При восстановлении копируется и пустой слот. | `0x00710260` | exe |
 | 24 | `job_chatter_files` | guid | `+0xF4` | GUID объекта (в файлах игры — DynamicJobChatterFiles). Если объект найден, найден объект по GUID из его +0x50 и у того байт +0x1A5 не ноль — 0x008E5B20 выбирает id по слову ChatterComponent+0xE4 и, если он не пуст, пишет его в ChatterComponent+0xB0. | `0x00710260` | exe |
 | 25 | `flags` | flags | `+0x108` | Бит 0 (1): ставит бит 0x1000000 слова персонаж+0x1F54; иначе бит 2 (4) его снимает. Бит 1 (2): ставит бит 0x2000000 того же слова; иначе бит 3 (8) его снимает. Смысл битов персонажа не установлен. В файлах игры не встречается. | `0x00710260` | exe |
 | 26 | `mask_index` | int | `+0x104` | Номер n превращается в маску 1 << (n−1) (0 → 0, 0x0072D500); ненулевая маска пишется в персонаж+0x1F98. В файлах игры: 2, 13, 1, 11, 6. Что игрок делает с персонажем: у торговца игры без атрибута подсказка «E Extort», с 2 — «E Talk» (стенд, docs/analysis/game-bench.md §75); остальные числа не проверены, имя — догадка. | `0x0070FBD0` | guess |

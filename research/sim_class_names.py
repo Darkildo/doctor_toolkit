@@ -3,6 +3,9 @@
 
 Usage: sim_class_names.py <godfather2.exe> <simgroup_dump_dir> [<other dump dirs>...] > data/gf2/sim_classes.txt
 
+To count names already known (including component-only hashes):
+    sim_class_names.py --coverage <simgroup_dump_dir>
+
 A SimGroup attribute packet and an object are tagged with the SDBM hash of the
 lower-case class name (`sdbm("entity") == 0x38523FC3`). Candidates are:
 
@@ -40,8 +43,10 @@ def identifiers(blob):
         yield re.sub(r"[_0-9]+$", "", t)
 
 
-def wanted_hashes(simgroup_dir):
-    want = collections.Counter()
+def class_kinds(simgroup_dir):
+    objects = collections.Counter()
+    packets_by_hash = collections.Counter()
+    components = collections.Counter()
     for dp, _, fns in os.walk(simgroup_dir):
         for fn in fns:
             d = open(os.path.join(dp, fn), "rb").read()
@@ -49,15 +54,31 @@ def wanted_hashes(simgroup_dir):
             offs = struct.unpack_from("<%dI" % n, d, tbl)
             units, _ = packets(d, tbl + 4 * n + auxsz + strsz, offs[0] if n else len(d))
             for h, _, _, _, _ in units.values():
-                want[h] += 1
+                packets_by_hash[h] += 1
             for o in offs:
-                want[struct.unpack_from("<I", d, o + 0x28)[0]] += 1
+                objects[struct.unpack_from("<I", d, o + 0x28)[0]] += 1
                 comp = struct.unpack_from("<i", d, o + 0x20)[0]
                 if comp:
                     # The component packet holds the class hashes of the components.
                     for q in units[o + 0x20 + comp][3]:
-                        want[struct.unpack_from("<I", d, q)[0]] += 1
-    return want
+                        components[struct.unpack_from("<I", d, q)[0]] += 1
+    return {"objects": objects, "packets": packets_by_hash, "components": components}
+
+
+def wanted_hashes(simgroup_dir):
+    return sum(class_kinds(simgroup_dir).values(), collections.Counter())
+
+
+def coverage(simgroup_dir):
+    from class_usage import names
+
+    known = names()
+    kinds = class_kinds(simgroup_dir)
+    kinds["all"] = sum(kinds.values(), collections.Counter())
+    for label, hashes in kinds.items():
+        missing = hashes.keys() - known.keys()
+        print(f"{label}: {len(hashes) - len(missing)} of {len(hashes)} named")
+        print("  missing:", " ".join(f"{h:08X}" for h in sorted(missing)))
 
 
 def camel(name):
@@ -122,4 +143,7 @@ def main(exe, simgroup_dir, others):
 
 
 if __name__ == "__main__":
-    main(sys.argv[1], sys.argv[2], sys.argv[3:])
+    if len(sys.argv) == 3 and sys.argv[1] == "--coverage":
+        coverage(sys.argv[2])
+    else:
+        main(sys.argv[1], sys.argv[2], sys.argv[3:])

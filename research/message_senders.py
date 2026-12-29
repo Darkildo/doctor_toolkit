@@ -24,6 +24,9 @@ Only sends that the code of godfather2.exe proves are listed:
   from the name and call the bus `0x00408A00` (`SendMessage`: C function
   `0x004C8510` -> `0x004C82C0`; `SendMessageEx`: `0x004C86D0`). A call whose
   name is not a constant is counted by `stats`, not listed.
+* `lua` — also a deferred send: `SetEarsAudioStreamStopMessage` names the
+  event that 0x00439580 sends via 0x004C82C0 on status 3, with a pointer
+  to the stream handle. The setter itself does not send anything.
 * `cutscene` — a text command `0x402` of kind 1 of a `trinity_seq_master`
   resource: the handler `0x00845A50` (branch `0x00845DB6`) names a message
   variable with the text (`0x00408240`) and calls `0x00408A00` with data 0.
@@ -38,12 +41,12 @@ Output, tab-separated, sorted: name, kind, resource, detail, data.
 - kind: `lua`, `cutscene` or `score`;
 - resource: the stream path, then `/` and the script file (`lua`), the name of
   the sequence (`cutscene`) or `score` (`score`);
-- detail: `SendMessage:<line>` or `SendMessageEx:<line>` (line of the call in
+- detail: `SendMessage:<line>`, `SendMessageEx:<line>` or `SetEarsAudioStreamStopMessage:<line>` (line of the call in
   the script source), `command:<index>@<seconds>` (index of the command in
   the sequence and its time on the scale of the shot), `action:<count>@<delay>`
   (how many actions of the document send the name and their delay, seconds);
 - data: what goes into the data word: `-` when nothing (0), `params` for the
-  argument table of `SendMessageEx`, a constant for a constant third argument
+  argument table of `SendMessageEx`, `handle` for the stream stop event, a constant for a constant third argument
   of `SendMessage`, `?` when the argument is not a constant.
 
 `stats` also reads data/gf2/game_messages.tsv and data/gf2/engine_messages.txt
@@ -81,7 +84,8 @@ OP_JMP, OP_EQ, OP_LT, OP_LE, OP_TEST, OP_CALL, OP_TAILCALL = 20, 21, 22, 23, 24,
 OP_FORLOOP, OP_TFORLOOP, OP_TFORPREP = 28, 29, 30
 # Instructions that do not write register A.
 NO_WRITE = {7, 8, 9, OP_JMP, OP_EQ, OP_LT, OP_LE, 27, 31, 32, 33}
-SENDERS = ('SendMessage', 'SendMessageEx')
+STOP = 'SetEarsAudioStreamStopMessage'
+SENDERS = ('SendMessage', 'SendMessageEx', STOP)
 
 
 class Reader:
@@ -185,11 +189,14 @@ def lua_rows(root, unknown):
         for name, line, args in lua_calls(f):
             if name not in SENDERS:
                 continue
-            first = args[0] if args else None
+            index = 1 if name == STOP else 0
+            first = args[index] if len(args) > index else None
             if not first or first[0] != 'k' or not isinstance(first[1], str):
                 unknown.append((stream, script, name, line))
                 continue
-            if name == 'SendMessageEx':
+            if name == STOP:
+                data = 'handle'
+            elif name == 'SendMessageEx':
                 data = 'params' if len(args) > 1 else '-'
             elif len(args) < 3:
                 data = '-'

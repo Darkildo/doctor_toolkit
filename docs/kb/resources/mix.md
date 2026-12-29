@@ -1,12 +1,12 @@
 ---
 type: resource
 status: partial
-confidence: data
+confidence: exe
 editions: ["1.0.789.0"]
 stages: [72]
-sources: ["data/gf2/type_tags.txt", "data/gf2/resource_types.ru.toml", "docs/formats/audio.md §14", "docs/formats/resource-types.md §8"]
+sources: ["data/gf2/type_tags.txt", "data/gf2/resource_types.ru.toml", "docs/formats/audio.md §14", "docs/formats/resource-types.md §8", "docs/analysis/game-bench.md §112"]
 tags: [resource-type]
-updated: 2026-11-16
+updated: 2026-12-29
 ---
 # Тип ресурса `mix`
 
@@ -14,12 +14,13 @@ updated: 2026-11-16
 
 - Идентификатор типа в потоке: `0x3615b43c` — SDBM тега `mix`.
 - Что это: снимки звукового микшера (`occlusion.mix`): уровни категорий звука.
-- Разбор в тулките: структура полностью, запись побайтно, правка каналов; смысл уровней — по данным.
+- Разбор в тулките: структура полностью, запись побайтно, правка каналов, порядок полей и режимы наложения по коду игры, приоритет уровня громкости проверен в игре.
 
 ## Подробнее
 
 - [docs/formats/audio.md](../../formats/audio.md) §14
 - [docs/formats/resource-types.md](../../formats/resource-types.md) §8
+- [docs/analysis/game-bench.md](../../analysis/game-bench.md) §112
 - [Список типов ресурсов](index.md)
 
 <!-- kb:manual:begin -->

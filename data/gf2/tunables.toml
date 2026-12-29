@@ -4833,6 +4833,21 @@ min = 50.0
 max = 10000.0
 
 [[tunable]]
+id = "world.follow_camera.fov"
+category = "world"
+label = "Follow camera: field of view"
+description = "Horizontal angle in degrees at 16:9 for the follow camera (67.5 in the game data). The graphics module can scale the angle again. Tested in Queens at 16:9 without the graphics module. Changing 67.5 to 85 increased vertical FOV while running from 41.2 to 54.5 degrees. At rest it stayed at 36 degrees."
+source = "simgroup"
+resource = "gf2/globals_global:simgroup:00000000"
+class = "FollowCameraInfo"
+attribute = 0
+objects = ["e8c0c832a53dd9ff535a414b414c3230"]  # FollowCameraInfo
+object_names = ["FollowCameraInfo"]
+kind = "float"
+min = 45.0
+max = 90.0
+
+[[tunable]]
 id = "world.rivals.turn_max"
 category = "world"
 label = "Rival families: longest wait between moves"
@@ -4891,3 +4906,251 @@ object_names = ["Carmine Rosato", "Tony Rosato", "Granados", "Mangano", "Almeida
 kind = "float"
 min = 0.0
 max = 100.0
+
+[[tunable]]
+id = "economy.reward.cash"
+category = "economy"
+label = "Standard cash reward"
+description = "Money added by reward_cash_event (1500). Applies to future payouts. Two payments of 17 added 34 in game (game-bench.md, section 109)."
+source = "score_reward"
+resource = "gf2/globals_global:score:84b33acd"
+copies = ["gf2/frontend:score:84b33acd"]
+objects = ["reward_cash_event"]
+object_names = ["reward_cash_event"]
+kind = "int"
+min = 0
+max = 1000000
+
+[[tunable]]
+id = "economy.reward.cash_3000"
+category = "economy"
+label = "Cash reward of 3,000"
+description = "Money added by reward_cash_event_3000 (3000). Applies to future payouts. Read from the score action and code (0x00893E70), not tried in the game."
+source = "score_reward"
+resource = "gf2/globals_global:score:84b33acd"
+copies = ["gf2/frontend:score:84b33acd"]
+objects = ["reward_cash_event_3000"]
+object_names = ["reward_cash_event_3000"]
+kind = "int"
+min = 0
+max = 1000000
+
+[[tunable]]
+id = "economy.reward.cash_5000"
+category = "economy"
+label = "Cash reward of 5,000"
+description = "Money added by reward_cash_event_5000 (5000). Applies to future payouts. Read from the score action and code (0x00893E70), not tried in the game."
+source = "score_reward"
+resource = "gf2/globals_global:score:84b33acd"
+copies = ["gf2/frontend:score:84b33acd"]
+objects = ["reward_cash_event_5000"]
+object_names = ["reward_cash_event_5000"]
+kind = "int"
+min = 0
+max = 1000000
+
+[[tunable]]
+id = "economy.reward.cash_10000"
+category = "economy"
+label = "Cash reward of 10,000"
+description = "Money added by reward_cash_event_10000 (10000). Applies to future payouts. Read from the score action and code (0x00893E70), not tried in the game."
+source = "score_reward"
+resource = "gf2/globals_global:score:84b33acd"
+copies = ["gf2/frontend:score:84b33acd"]
+objects = ["reward_cash_event_10000"]
+object_names = ["reward_cash_event_10000"]
+kind = "int"
+min = 0
+max = 1000000
+
+[[tunable]]
+id = "economy.reward.intel_failed"
+category = "economy"
+label = "Cash on failed intel reward"
+description = "Money added by reward_intel_failed_event (2000). Applies to future payouts. Read from the score action and code (0x00893E70), not tried in the game."
+source = "score_reward"
+resource = "gf2/globals_global:score:84b33acd"
+copies = ["gf2/frontend:score:84b33acd"]
+objects = ["reward_intel_failed_event"]
+object_names = ["reward_intel_failed_event"]
+kind = "int"
+min = 0
+max = 1000000
+
+[[tunable]]
+id = "economy.reward.carmine"
+category = "economy"
+label = "Carmine's compound reward"
+description = "Money added by reward_cash_carmines_compound (10000). Applies to future payouts. Read from the score action and code (0x00893E70), not tried in the game."
+source = "score_reward"
+resource = "gf2/globals_global:score:84b33acd"
+copies = ["gf2/frontend:score:84b33acd"]
+objects = ["reward_cash_carmines_compound"]
+object_names = ["reward_cash_carmines_compound"]
+kind = "int"
+min = 0
+max = 1000000
+
+[[tunable]]
+id = "economy.reward.tony"
+category = "economy"
+label = "Tony's compound reward"
+description = "Money added by reward_cash_tonys_compound (20000). Applies to future payouts. Read from the score action and code (0x00893E70), not tried in the game."
+source = "score_reward"
+resource = "gf2/globals_global:score:84b33acd"
+copies = ["gf2/frontend:score:84b33acd"]
+objects = ["reward_cash_tonys_compound"]
+object_names = ["reward_cash_tonys_compound"]
+kind = "int"
+min = 0
+max = 1000000
+
+[[tunable]]
+id = "economy.reward.granados"
+category = "economy"
+label = "Granados compound reward"
+description = "Money added by reward_cash_granados_compound (30000). Applies to future payouts. Read from the score action and code (0x00893E70), not tried in the game."
+source = "score_reward"
+resource = "gf2/globals_global:score:84b33acd"
+copies = ["gf2/frontend:score:84b33acd"]
+objects = ["reward_cash_granados_compound"]
+object_names = ["reward_cash_granados_compound"]
+kind = "int"
+min = 0
+max = 1000000
+
+[[tunable]]
+id = "economy.reward.mangano"
+category = "economy"
+label = "Mangano compound reward"
+description = "Money added by reward_cash_mangano_compound (40000). Applies to future payouts. Read from the score action and code (0x00893E70), not tried in the game."
+source = "score_reward"
+resource = "gf2/globals_global:score:84b33acd"
+copies = ["gf2/frontend:score:84b33acd"]
+objects = ["reward_cash_mangano_compound"]
+object_names = ["reward_cash_mangano_compound"]
+kind = "int"
+min = 0
+max = 1000000
+
+[[tunable]]
+id = "economy.reward.almeida"
+category = "economy"
+label = "Almeida compound reward"
+description = "Money added by reward_cash_almeida_compound (50000). Applies to future payouts. Read from the score action and code (0x00893E70), not tried in the game."
+source = "score_reward"
+resource = "gf2/globals_global:score:84b33acd"
+copies = ["gf2/frontend:score:84b33acd"]
+objects = ["reward_cash_almeida_compound"]
+object_names = ["reward_cash_almeida_compound"]
+kind = "int"
+min = 0
+max = 1000000
+
+[[tunable]]
+id = "world.havana.boundary_interval"
+category = "world"
+label = "Havana: boundary trigger repeat interval"
+description = "Minimum seconds between boundary_fade_out messages from each of nine volumes in gf2/cuba/local (default 1). For mods that activate them. None has Base.0 in the original data. Changing the interval alone does not activate the volumes. Their damage type 11 can kill instantly. Read from game code (0x004C1E40). Not tested on these volumes in play."
+source = "simgroup"
+resource = "gf2/cuba/local:simgroup:00000000"
+class = "TriggerBase"
+attribute = 10
+objects = [  # 9 objects
+  "4823c9585e058c9c4130343332585858", "4823c95860058c9c4130343332585858", "4823c95861058c9c4130343332585858",
+  "4823c95862058c9c4130343332585858", "4823c95863058c9c4130343332585858", "4823c95864058c9c4130343332585858",
+  "4823c95865058c9c4130343332585858", "4823c95866058c9c4130343332585858", "4823c95867058c9c4130343332585858",
+]
+kind = "float"
+min = 0.1
+max = 10.0
+
+[[tunable]]
+id = "world.cuba.shadow_density"
+category = "world"
+label = "Havana: sun shadow density"
+description = "How much the shadow cuts direct sunlight. Higher values darken the shadow. One value per time of day. The game interpolates between keys, including across midnight (0x0082DF70, 0x0082DB00)."
+source = "simgroup"
+resource = "gf2/cuba/local:simgroup:00000000"
+class = "LightingTODMessage"
+attribute = 0
+objects = ["43c0c8378725ed064348524953543432", "43c0c8378a25ed064348524953543432", "43c0c8378825ed064348524953543432", "43c0c8378925ed064348524953543432", "43c0c8378625ed064348524953543432"]
+object_names = ["04:03:00", "06:03:00", "12:03:00", "18:03:00", "21:03:00"]
+kind = "float"
+min = 0.0
+max = 1.0
+
+[[tunable]]
+id = "world.cuba.diffuse_wrap"
+category = "world"
+label = "Havana: diffuse light wrap"
+description = "Added to the normal-dot-light term before clamping. Higher values light more of the surface. One value per time of day. The game interpolates between keys, including across midnight (0x0082DF70, 0x0082DB00)."
+source = "simgroup"
+resource = "gf2/cuba/local:simgroup:00000000"
+class = "LightingTODMessage"
+attribute = 1
+objects = ["43c0c8378725ed064348524953543432", "43c0c8378a25ed064348524953543432", "43c0c8378825ed064348524953543432", "43c0c8378925ed064348524953543432", "43c0c8378625ed064348524953543432"]
+object_names = ["04:03:00", "06:03:00", "12:03:00", "18:03:00", "21:03:00"]
+kind = "float"
+min = 0.0
+max = 1.0
+
+[[tunable]]
+id = "world.miami.shadow_density"
+category = "world"
+label = "Miami: sun shadow density"
+description = "How much the shadow cuts direct sunlight. Higher values darken the shadow. One value per time of day. The game interpolates between keys, including across midnight (0x0082DF70, 0x0082DB00)."
+source = "simgroup"
+resource = "gf2/miami/local:simgroup:00000000"
+class = "LightingTODMessage"
+attribute = 0
+objects = ["42c0c837fd0ce85e4348524953543432", "42c0c837000de85e4348524953543432", "42c0c837fe0ce85e4348524953543432", "42c0c837ff0ce85e4348524953543432", "42c0c837fc0ce85e4348524953543432"]
+object_names = ["04:03:00", "06:03:00", "12:03:00", "18:03:00", "21:03:00"]
+kind = "float"
+min = 0.0
+max = 1.0
+
+[[tunable]]
+id = "world.miami.diffuse_wrap"
+category = "world"
+label = "Miami: diffuse light wrap"
+description = "Added to the normal-dot-light term before clamping. Higher values light more of the surface. One value per time of day. The game interpolates between keys, including across midnight (0x0082DF70, 0x0082DB00)."
+source = "simgroup"
+resource = "gf2/miami/local:simgroup:00000000"
+class = "LightingTODMessage"
+attribute = 1
+objects = ["42c0c837fd0ce85e4348524953543432", "42c0c837000de85e4348524953543432", "42c0c837fe0ce85e4348524953543432", "42c0c837ff0ce85e4348524953543432", "42c0c837fc0ce85e4348524953543432"]
+object_names = ["04:03:00", "06:03:00", "12:03:00", "18:03:00", "21:03:00"]
+kind = "float"
+min = 0.0
+max = 1.0
+
+[[tunable]]
+id = "world.queens.shadow_density"
+category = "world"
+label = "New York: sun shadow density"
+description = "How much the shadow cuts direct sunlight. Higher values darken the shadow. One value per time of day. The game interpolates between keys, including across midnight (0x0082DF70, 0x0082DB00)."
+source = "simgroup"
+resource = "gf2/queens/local:simgroup:00000000"
+class = "LightingTODMessage"
+attribute = 0
+objects = ["43c0c8379374f14c4348524953543432", "43c0c8379674f14c4348524953543432", "43c0c8379474f14c4348524953543432", "43c0c8379574f14c4348524953543432", "43c0c8379274f14c4348524953543432"]
+object_names = ["04:03:00", "06:03:00", "12:03:00", "18:03:00", "21:03:00"]
+kind = "float"
+min = 0.0
+max = 1.0
+
+[[tunable]]
+id = "world.queens.diffuse_wrap"
+category = "world"
+label = "New York: diffuse light wrap"
+description = "Added to the normal-dot-light term before clamping. Higher values light more of the surface. One value per time of day. The game interpolates between keys, including across midnight (0x0082DF70, 0x0082DB00)."
+source = "simgroup"
+resource = "gf2/queens/local:simgroup:00000000"
+class = "LightingTODMessage"
+attribute = 1
+objects = ["43c0c8379374f14c4348524953543432", "43c0c8379674f14c4348524953543432", "43c0c8379474f14c4348524953543432", "43c0c8379574f14c4348524953543432", "43c0c8379274f14c4348524953543432"]
+object_names = ["04:03:00", "06:03:00", "12:03:00", "18:03:00", "21:03:00"]
+kind = "float"
+min = 0.0
+max = 1.0

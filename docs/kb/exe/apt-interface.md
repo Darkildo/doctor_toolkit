@@ -4,9 +4,9 @@ status: partial
 confidence: exe
 editions: ["1.0.789.0"]
 stages: [94]
-sources: ["docs/screens.md", "docs/analysis/game-bench.md §85", "docs/kb/engine/ui-apt.md"]
+sources: ["docs/screens.md", "docs/analysis/game-bench.md §85", "docs/kb/engine/ui-apt.md", "docs/formats/resource-types.md §11"]
 tags: [exe, ui, apt]
-updated: 2026-12-25
+updated: 2026-12-29
 ---
 # Интерфейс Apt: адреса
 
@@ -16,6 +16,10 @@ updated: 2026-12-25
 
 | Адрес | Что это | Источник |
 |---|---|---|
+| `0x0048C120` | загрузка шрифта `ffn` версии 7 | resource-types.md §11 |
+| `0x004CFE00` | установка указателей на страницы и кернинг | resource-types.md §11 |
+| `0x004CFEC0` | поправка кернинга по текущему и предыдущему знакам | resource-types.md §11 |
+| `0x0048AA50` | раскладка текста с привязкой базовой линии | resource-types.md §11 |
 | `0x005A04A0` | вызов функции скрипта ролика программой | этап 94 |
 | `0x005A4850` | загрузка ролика: смещения в файле становятся указателями на месте | этап 94 |
 | `0x005AC442` | проверка порядка констант ролика: при нарушении игра останавливается (`int3` `0x005AC4CD`) | этап 94, стенд |

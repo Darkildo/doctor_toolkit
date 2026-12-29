@@ -191,6 +191,19 @@ pub struct FormatUse {
     pub bytes: u64,
 }
 
+/// Clip a VirtualQuery region to the remaining 32-bit address walk.
+/// Returns the next cursor and byte counts below and at/above 2 GiB.
+/// A single region can straddle the split or end exactly at 4 GiB.
+pub fn region_bytes(cursor: usize, base: usize, size: usize) -> Option<(usize, usize, usize)> {
+    let start = base.max(cursor);
+    let end = base.saturating_add(size).min(0xffff_0000);
+    if end <= start {
+        return None;
+    }
+    let split = 0x8000_0000usize.clamp(start, end);
+    Some((end, split - start, end - split))
+}
+
 /// The address space of the game (`VirtualQuery` region by region).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct MemoryMap {
@@ -802,6 +815,33 @@ pub(crate) fn get_profile(r: &mut Reader<'_>) -> Result<Profile, DecodeError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn memory_regions_split_at_two_gib_and_stop_at_the_top() {
+        let start = 0x7fff_0000;
+        let split = 0x8000_0000;
+        let page = 0x1_0000;
+        assert_eq!(region_bytes(start, start, page), Some((split, page, 0)));
+        assert_eq!(
+            region_bytes(split, split, page),
+            Some((split + page, 0, page))
+        );
+        assert_eq!(
+            region_bytes(start, start, 2 * page),
+            Some((split + page, page, page))
+        );
+        assert_eq!(
+            region_bytes(split, start, 2 * page),
+            Some((split + page, 0, page))
+        );
+        assert_eq!(region_bytes(start, start, 0), None);
+        assert_eq!(region_bytes(split, start, page), None);
+        let last = 0xfffe_0000;
+        assert_eq!(
+            region_bytes(last, last, 2 * page),
+            Some((0xffff_0000, 0, page))
+        );
+    }
 
     #[test]
     fn stats_of_a_ring() {

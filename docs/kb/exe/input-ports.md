@@ -3,10 +3,10 @@ type: exe
 status: known
 confidence: exe
 editions: ["1.0.789.0"]
-stages: [72, 45, 114]
-sources: ["docs/analysis/live-link.md §5.1", "docs/analysis/game-bench.md §20.1", "docs/analysis/launch-flags.md §3", "docs/analysis/performance.md §3", "crates/doctor-toolkit-live/src/addr.rs", "crates/doctor-toolkit-live/src/edition.rs", "docs/analysis/dev-menu-overlay.md §2.1", "docs/analysis/dev-menu-overlay.md §2.3"]
+stages: [72, 45, 114, 94, 95]
+sources: ["docs/analysis/live-link.md §5.1", "docs/analysis/game-bench.md §20.1", "docs/analysis/launch-flags.md §3", "docs/analysis/performance.md §3", "crates/doctor-toolkit-live/src/addr.rs", "crates/doctor-toolkit-live/src/edition.rs", "docs/analysis/dev-menu-overlay.md §2.1", "docs/analysis/dev-menu-overlay.md §2.3", "docs/formats/resource-types.md §13", "docs/formats/resource-types.md §14"]
 tags: [exe, input, player]
-updated: 2026-11-20
+updated: 2026-12-29
 ---
 # Ввод: порт контроллера и карты действий
 
@@ -14,6 +14,15 @@ updated: 2026-11-20
 
 | Адрес | Что это | Источник |
 |---|---|---|
+| `0x00463E30` | загрузка карты действий `cec` | resource-types.md §13 |
+| `0x00464DD0` | обновление истории порта | resource-types.md §13 |
+| `0x00465850` | проверка шагов от последнего к первому | resource-types.md §13 |
+| `0x00455980` | загрузка ресурса вибрации `shk` | resource-types.md §14 |
+| `0x00444660` | запуск вибрации на порту | resource-types.md §14 |
+| `0x00444E70` | чтение событий вибрации по игровым часам | resource-types.md §14 |
+| `0x00444790` | поканальный максимум силы вибрации | resource-types.md §14 |
+| `0x00411320` | перевод силы двух каналов в шкалу 0…65535 | resource-types.md §14 |
+| `0x00B92D90` | вывод вибрации через XInput | resource-types.md §14 |
 | `0x01129814` | данные: менеджер контроллера (указатель); `+0x14` — порт (байт) того, кто играет: `0x0F` клавиатура и мышь, меньше `0x10` устройство, `0x12`/`0x13` — нет | live-link.md §5.1; crates/doctor-toolkit-live/src/addr.rs |
 | `0x0068CBC0`, `0x0068C7A0`, `0x0068C7E0` | функции менеджера контроллера, по которым выведено поле порта | crates/doctor-toolkit-live/src/addr.rs |
 | `0x007A2A5A` | конструктор `Player`: порт менеджера → `Player+0x2498` и `0x00444D20(порт, 1)` | live-link.md §5.1; crates/doctor-toolkit-live/src/addr.rs |

@@ -4,9 +4,9 @@ status: partial
 confidence: data
 editions: ["1.0.789.0"]
 stages: [72]
-sources: ["data/gf2/type_tags.txt", "data/gf2/resource_types.ru.toml", "docs/analysis/resource-placement.md §3", "docs/formats/resource-types.md §8", "docs/navigation.md §7"]
+sources: ["data/gf2/type_tags.txt", "data/gf2/resource_types.ru.toml", "docs/analysis/resource-placement.md §3", "docs/formats/resource-types.md §8", "docs/formats/resource-tables.md §3", "docs/navigation.md §7"]
 tags: [resource-type]
-updated: 2026-11-20
+updated: 2026-12-29
 ---
 # Тип ресурса `materialswaplistresource`
 
@@ -20,6 +20,7 @@ updated: 2026-11-20
 
 - [docs/analysis/resource-placement.md](../../analysis/resource-placement.md) §3
 - [docs/formats/resource-types.md](../../formats/resource-types.md) §8
+- [docs/formats/resource-tables.md](../../formats/resource-tables.md) §3
 - [docs/navigation.md](../../navigation.md) §7
 - [Список типов ресурсов](index.md)
 
@@ -28,5 +29,5 @@ updated: 2026-11-20
 
 - Раскладка: `u32 0x1008, 0, 0, N`, `N` смещений списков; список — число пар и пары `{материал, замена, третье слово}`, материалы — CRC-32 имени в нижнем регистре, как в записях отрисовки меша. Все 188 файлов игры разбираются (`resource::material_swap`); 7 775 из 7 923 ссылок на материалы находятся в потоках.
 - Ids ресурса — GUID объекта SimGroup того же потока (`ZoneRenderLOD`, `Entity`), к модели которого применяется список; объект на список не ссылается. Все 188 списков лежат в потоке своего объекта — [раскладка ресурсов](../../analysis/resource-placement.md) §3.
-- Смысл третьего слова пары не известен.
+- Третье слово одно на все списки ресурса, смысл неизвестен. [Выбор списка](../../formats/resource-tables.md) §3.
 <!-- kb:manual:end -->

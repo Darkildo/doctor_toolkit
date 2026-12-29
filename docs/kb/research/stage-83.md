@@ -4,9 +4,9 @@ status: known
 confidence: bench
 editions: ["1.0.789.0"]
 stages: [83]
-sources: ["docs/formats/audio.md §13", "docs/formats/audio.md §14", "docs/formats/audio.md §15", "docs/formats/dialogues.md §3.1", "docs/formats/dialogues.md §4", "docs/formats/dialogues.md §6", "docs/analysis/game-bench.md §34", "research/speech_survey.py"]
+sources: ["docs/formats/audio.md §13", "docs/formats/audio.md §14", "docs/formats/audio.md §15", "docs/formats/dialogues.md §3.1", "docs/formats/dialogues.md §4", "docs/formats/dialogues.md §6", "docs/analysis/game-bench.md §34", "research/speech_survey.py", "docs/analysis/game-bench.md §112"]
 tags: [research, speech, audio]
-updated: 2026-11-16
+updated: 2026-12-29
 ---
 # Этап 83: Озвучка
 
@@ -26,7 +26,7 @@ updated: 2026-11-16
 - [Новые события речи](../questions/new-speech-events.md) — решён.
 - [Формат `auc`](../questions/resource-format-auc.md) — решён.
 - [Какой `chv` говорит реплику](../questions/dialogue-which-chv-speaks.md) — правило найдено, редактор его не применяет.
-- [Формат `mix`: смысл уровней](../questions/resource-format-mix.md) — структура есть, уровни названы по данным.
+- [Формат `mix`: смысл уровней](../questions/resource-format-mix.md) — по коду найдены порядок уровней и режимы наложения, на стенде проверены громкость и высота тона.
 - Новые: [реплика персонажа и диалога на стенде](../questions/voice-line-of-a-character.md), [поля `smb` и `get`](../questions/speech-bank-and-event-fields.md), [новая категория и микс в игре](../questions/new-audio-category-in-game.md).
 
 ## Дальше

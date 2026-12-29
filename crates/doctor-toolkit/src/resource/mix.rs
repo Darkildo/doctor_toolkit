@@ -26,10 +26,11 @@
 //! offset fix-up `0x005DDE90`; the mix is registered by the `sdbm` of its
 //! name (`0x00456530`).
 //!
-//! The meaning of the levels is read off the data, not off the code: level 3
-//! is the volume (0..1), levels 6 and 7 are equal times in seconds, the
-//! frequency is a low-pass cut-off (`occlusion.mix`: 6000 Hz). The rest is
-//! kept as numbers.
+//! `0x005DDC30` copies levels 5, 0, 1, 3, 2, 6, 7 in that order. Level 3
+//! is the volume unless level 5 overrides it (always -1 in stock mixes).
+//! Level 2 controls pitch, confirmed via SetMixValues on a looping tone.
+//! Levels 6 and 7 control the transitions into and out of a combined mix.
+//! See `docs/formats/audio.md` §14 for both mix modes.
 //!
 //! [`Mix::to_bytes`] reproduces every `mix` of the game byte for byte.
 
@@ -50,7 +51,9 @@ const FIRST: u32 = 0x38;
 const CHANNEL_SIZE: usize = 44;
 /// Index of the volume among the levels of a channel.
 pub const LEVEL_VOLUME: usize = 3;
-/// Indices of the two times (seconds) among the levels of a channel.
+/// A non-negative value in this slot overrides level 3 (0x005DD0D0).
+pub const LEVEL_VOLUME_OVERRIDE: usize = 5;
+/// Indices of the fade-in and fade-out times, respectively.
 pub const LEVEL_TIMES: [usize; 2] = [6, 7];
 
 /// The levels of one mix category.
@@ -64,9 +67,23 @@ pub struct MixChannel {
 }
 
 impl MixChannel {
-    /// The volume of the category in the mix, 0..1.
+    fn volume_index(&self) -> usize {
+        if self.levels[LEVEL_VOLUME_OVERRIDE] >= 0.0 {
+            LEVEL_VOLUME_OVERRIDE
+        } else {
+            LEVEL_VOLUME
+        }
+    }
+
+    /// The volume selected by this mix before category multipliers.
     pub fn volume(&self) -> f32 {
-        self.levels[LEVEL_VOLUME]
+        self.levels[self.volume_index()]
+    }
+
+    /// Change the level in effect, preserving the other slot.
+    pub(crate) fn set_volume(&mut self, volume: f32) {
+        let index = self.volume_index();
+        self.levels[index] = volume;
     }
 }
 
@@ -223,6 +240,39 @@ pub fn stored_name(name: &str) -> &str {
 mod tests {
     use super::*;
     use crate::hash::string_id;
+
+    #[test]
+    fn volume_edits_follow_the_override() {
+        for (override_value, expected, offset) in [
+            (-1.0, 1.0, 0x10),
+            (-0.5, 1.0, 0x10),
+            (-0.0, 0.0, 0x18),
+            (0.0, 0.0, 0x18),
+            (0.25, 0.25, 0x18),
+        ] {
+            let channel = MixChannel {
+                category: string_id("SSFX"),
+                levels: [1.0, 0.4, 1.0, 1.0, 0.0, override_value, 0.1, 0.2],
+                frequency: 96_000,
+            };
+            let mut mix = Mix {
+                stamp: 0x7C90_EE18,
+                name: "global_default.mix".into(),
+                version: VERSION,
+                flags: 0,
+                channels: vec![channel],
+            };
+            assert_eq!(mix.channels[0].volume(), expected);
+            let mut bytes = mix.to_bytes().unwrap();
+            let at = BODY + FIRST as usize + offset;
+            bytes[at..at + 4].copy_from_slice(&0.5f32.to_le_bytes());
+            mix.channels[0].set_volume(0.5);
+            assert_eq!(mix.to_bytes().unwrap(), bytes);
+            let parsed = Mix::parse(&bytes).unwrap();
+            assert_eq!(parsed.channels[0].volume(), 0.5);
+            assert_eq!(parsed, mix);
+        }
+    }
 
     #[test]
     fn round_trips() {

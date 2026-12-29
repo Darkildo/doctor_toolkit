@@ -131,9 +131,10 @@ int/float/hash эвристическое: булевы хранятся как 
 `CMD_SetModel`, `CMD_SetName`, `CMD_SetInitialHealth`, двери (`CMD_DoorSpeed`,
 …), `Destructible` (`CMD_SetTargetType`, …).
 
-**Имена классов**: `data/gf2/sim_classes.txt`, 278 из 329 хэшей корпуса
-(237 из 253 классов объектов), подобраны `research/sim_class_names.py` по
-идентификаторам из `godfather2.exe` и файлов игры.
+**Имена классов**: `data/gf2/sim_classes.txt`, 291 из 329 хэшей корпуса
+(240 из 253 классов объектов), подобраны `research/sim_class_names.py` по
+идентификаторам из `godfather2.exe` и файлов игры. Пересчёт по всем пакетам,
+объектам и компонентам — `research/sim_class_names.py --coverage <дамп>`.
 
 ## 5. GUID и ссылки
 
@@ -254,8 +255,8 @@ GUID, которых нет среди объектов SimGroup (часть и�
 ## 8. Неизвестное
 
 - Кто ставит маску запрета создания (`+0x24` менеджера объектов), с которой сверяется байт 0x1D объекта.
-- Имена 2614 из 3630 атрибутов (счёт — `research/class_behavior.py named`,
-  2026-12-29) и 51 из 329 классов (`CommonNPC` и
+- Имена 2106 из 3630 атрибутов (счёт — `research/class_behavior.py named`,
+  2026-12-29) и 38 из 329 классов (`CommonNPC` и
   др. названы, `0x82222D2E`, `0x84F8C155` — нет).
 - Точное деление int / float / hash / bool (см. §4).
 - Что задают атрибуты 2 и 3 `CSystemCommands` (int, почти у всех объектов 1).

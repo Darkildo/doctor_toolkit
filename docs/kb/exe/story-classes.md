@@ -6,7 +6,7 @@ editions: ["1.0.789.0"]
 stages: [77]
 sources: ["docs/analysis/story.md §2", "docs/analysis/story.md §3", "docs/analysis/story.md §6", "docs/analysis/story.md §7", "research/class_handlers.py"]
 tags: [exe, missions, checkpoints, objectives, rewards]
-updated: 2026-12-24
+updated: 2026-12-29
 ---
 # Классы сюжета: чекпоинты, цели, награды
 
@@ -53,19 +53,26 @@ updated: 2026-12-24
 | `0x008FEC30` | обработчик `HitMission`: подсказки 1–3, метка цели, связь с человеком (`0x008FDFF0`) | analysis/families.md §7 |
 | `0x008FE9C0` | `HitMission`: человек убит — нужным способом (`on_complete`) или нет (`on_fail`, счётчик) | analysis/families.md §7 |
 | `0x008E1FF0` | читатель атрибутов `DynamicJob` | analysis/story.md §2 |
-| `0x008E5140` | обработчик `DynamicJob` (не разобран) | analysis/story.md §2 |
+| `0x008E5140` | обработчик `DynamicJob` — принятие, отмена и этапы услуги | analysis/story.md §2 |
 | `0x008E6CD0` | читатель атрибутов `DynamicJobInvoker` | analysis/story.md §2 |
-| `0x008E6E70` | обработчик `DynamicJobInvoker` (не разобран) | analysis/story.md §2 |
+| `0x008E6E70` | обработчик `DynamicJobInvoker` — поиск задания и участников | analysis/story.md §2 |
 | `0x00895FA0` | читатель атрибутов `TestScore` | analysis/story.md §2 |
-| `0x008961D0` | обработчик `TestScore` (не разобран) | analysis/story.md §2 |
+| `0x008961D0` | обработчик `TestScore` — сравнение величины с порогом | analysis/story.md §2 |
 | `0x009065C0` | читатель атрибутов `UnlockCheck` | analysis/story.md §2 |
-| `0x00906860` | обработчик `UnlockCheck` (не разобран) | analysis/story.md §2 |
+| `0x00906860` | обработчик `UnlockCheck` — проверка разблокировки | analysis/story.md §2 |
 | `0x0094F7A0` | читатель атрибутов `UIHudTutorial` | analysis/story.md §2 |
-| `0x0094F9E0` | обработчик `UIHudTutorial` (не разобран) | analysis/story.md §2 |
+| `0x0094F9E0` | обработчик `UIHudTutorial` — показ подсказки | analysis/story.md §2 |
+| `0x008FD380` | запуск чекпоинта с выбором реле по режиму | analysis/story.md §3.1 |
+| `0x00938890` | история, добавление текста с удалением старейшей записи при лимите 300 | analysis/story.md §6.2 |
+| `0x0094F8C0` | при первом показе подсказки запись текста в историю | analysis/story.md §6.2 |
+| `0x008E4AB0` | принятие услуги | analysis/story.md §6.4 |
+| `0x008E3770` | завершение услуги с обработкой награды | analysis/story.md §6.4 |
+| `0x00896140` | сравнение величины с порогом и выбор выхода `TestScore` | analysis/story.md §7 |
 
 ## Что неизвестно
 
-Поведение `DynamicJob`, `DynamicJobInvoker`, `TestScore`, `UnlockCheck`, `UIHudTutorial`; формат базы очков — см. [вопрос](../questions/story-open-items.md).
+Открыты показ записей журнала, выбор реле при режиме 2 и подбор участников
+услуг. См. [вопрос](../questions/story-open-items.md).
 
 ## Подробнее
 

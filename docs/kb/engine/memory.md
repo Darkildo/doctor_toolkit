@@ -4,9 +4,9 @@ status: partial
 confidence: bench
 editions: ["1.0.789.0"]
 stages: [72, 5, 58, 59]
-sources: ["docs/analysis/performance.md §5", "docs/analysis/performance.md §10.5", "docs/formats/stream.md §6.4", "data/gf2/mem_policies.txt", "docs/analysis/new-resources.md §1.2", "docs/analysis/gf2-pc-verification.md §3", "docs/analysis/renderer.md §6"]
+sources: ["docs/analysis/performance.md §5", "docs/analysis/performance.md §10.5", "docs/formats/stream.md §6.4", "data/gf2/mem_policies.txt", "docs/analysis/new-resources.md §1.2", "docs/analysis/gf2-pc-verification.md §3", "docs/analysis/renderer.md §6", "crates/doctor-toolkit-live/src/profile.rs", "crates/doctor-toolkit-live-asi/src/profile.rs", "crates/doctor-toolkit-render-asi/src/memory.rs"]
 tags: [memory, laa, mem-policy, address-space]
-updated: 2026-11-16
+updated: 2026-12-29
 ---
 # Память
 
@@ -24,6 +24,8 @@ updated: 2026-11-16
 - LAA работает: копия `exe` с `Characteristics` `0x103` → `0x123` в зеркале папки игры (`play --laa`); проверка издания модулей на флаг не смотрит. С резервом нижней памяти (`low_memory`) кучи игры (384 МБ) легли выше 2 ГБ; 8 телепортов по Нью-Йорку без ошибок. Флаг читает загрузчик ОС — модуль внутри игры его не поменяет.
 - Телепорт на 800 м читает 24–26 МБ потоков зон.
 - Статистика памяти движка печатается через `OutputDebugStringA` (`0x0064D030`), на стенде в уровне игра её не зовёт.
+
+При обходе карты памяти оба модуля считают байты по обе стороны от `0x80000000` отдельно, даже если они принадлежат одному региону `VirtualQuery`. Для размера самого большого свободного участка профиль сохраняет длину непрерывного региона целиком. Старые измерения выше приведены по журналам без пересчёта.
 
 ## Что неизвестно
 

@@ -989,6 +989,8 @@ listen	0x006B71F0	0x006B7190	0x00408900	iMsgPostSpawnInitialize
 listen	0x006B733C	0x006B72D0	0x00408680	iMsgBuildingLoaded		
 listen	0x006B7348	0x006B72D0	0x00408680	iMsgBuildingChangedState		
 listen	0x006B7354	0x006B72D0	0x00408680	iMsgBuildingWindowIsNearby		
+listen	0x006B75F7	0x006B75C0	0x004086B0	iMsgPostSpawnInitialize	-	-
+listen	0x006B7AE2	0x006B7AA0	0x004086B0	iMsgPostSpawnInitialize	-	-
 listen	0x006B7D89	0x006B7D40	0x00408680	iMsgBuildingUnloaded		
 listen	0x006B7DDB	0x006B7D40	0x00408680	iMsgBuildingUnloaded		
 listen	0x006B7E2D	0x006B7D40	0x00408680	iMsgBuildingLoaded		
@@ -1001,6 +1003,8 @@ listen	0x006BAAC2	0x006BA9B0	0x004089B0	?
 listen	0x006BC09B	0x006BC090	0x00408680	iMsgRunningTick		
 listen	0x006BC265	0x006BC200	0x004089B0	[obj+0x188]		
 listen	0x006BC363	0x006BC2F0	0x00408900	iMsgPostSpawnInitialize		
+listen	0x006BD26B	0x006BD1D0	0x004086B0	iMsgStreamBeginUnload	-	-
+listen	0x006BD27C	0x006BD1D0	0x004086B0	iMsgPostSpawnInitialize	-	-
 listen	0x006BD66D	0x006BD560	0x004089B0	[obj+0x70]		
 listen	0x006BD68C	0x006BD560	0x004089B0	[obj+0x78]		
 listen	0x006BD93D	0x006BD820	0x00408900	iMsgPostSpawnInitialize		
@@ -1121,6 +1125,7 @@ listen	0x00739012	0x00738F80	0x00408900	iMsgPlayerReset
 listen	0x00739030	0x00738F80	0x00408900	iMsgFuelTruckExploded		
 listen	0x0077E9E6	0x0077E970	0x00408900	iMsgPostSpawnInitialize		
 listen	0x00782D3B	0x00782D10	0x00408900	iMsgStimulusReceived		
+listen	0x00783962	0x007838B0	0x004086B0	iMsgPostSpawnInitialize	-	-
 listen	0x0078415A	0x00784020	0x00408900	iMsgPlayerReset		
 listen	0x00784C56	0x00784AC0	0x00408900	iMsgStoreEntity		
 listen	0x00784C74	0x00784AC0	0x00408900	iMsgRestoreEntity		
@@ -1133,11 +1138,13 @@ listen	0x00789C27	0x00789B00	0x00408900	iMsgCSACrewComponentVFXShow
 listen	0x00789C42	0x00789B00	0x00408900	iMsgCSACrewComponentVFXHide		
 listen	0x0078A539	0x0078A4C0	0x004089B0	[obj+0x34]		
 listen	0x0078AB6D	0x0078AA80	0x00408900	iMsgRunningPreTick		
+listen	0x0078AB93	0x0078AA80	0x004086B0	iMsgPostSpawnInitialize	-	-
 listen	0x0078ABCA	0x0078ABB0	0x00408900	iMsgApplyPlayerInViewPressure		
 listen	0x0078ABE6	0x0078ABB0	0x00408900	Stimulus_HearPressure_MsgData*		
 listen	0x0078CDE4	0x0078CD50	0x004089B0	[obj+0x50]		
 listen	0x0078D5FC	0x0078D200	0x00408900	iMsgPostSpawnInitialize		
 listen	0x0078E2D8	0x0078E290	0x00408900	iMsgRunningTick		
+listen	0x0078E636	0x0078E5E0	0x004086B0	iMsgPostSpawnInitialize	-	-
 listen	0x0078FC58	0x0078FC20	0x00408680	iMsgRunningTick		
 listen	0x0078FC64	0x0078FC20	0x00408680	iMsgGameTimeMidnight		
 listen	0x007903AB	0x007902B0	0x00408900	iMsgPostSpawnInitialize		
@@ -1246,6 +1253,7 @@ listen	0x007E83C0	0x007E8320	0x004089B0	[obj+0x58]
 listen	0x007EC0F9	0x007EC070	0x004089B0	[obj+0x50]		
 listen	0x007ED9A0	0x007ED950	0x00408900	iMsgOnDeleteEntity		
 listen	0x007EDABB	0x007ED950	0x00408900	iMsgGameTimeUpdated		
+listen	0x007EE2FD	0x007EE2E0	0x004086B0	iMsgRunningTick	-	-
 listen	0x007F06D9	0x007F0630	0x004089B0	[obj+0x60]		
 listen	0x007F84FB	0x007F8300	0x004089B0	[obj+0x1CF8]		
 listen	0x008030AB	0x00802710	0x00408900	iMsgBroadcastTemporaryLookatPoint		
@@ -1314,6 +1322,8 @@ listen	0x0083C8C9	0x0083C5C0	0x00408900	iMsgRunningPreTick
 listen	0x0083CDB1	0x0083CBB0	0x00408680	iMsgPauseAllTrafficManagers		
 listen	0x0083CDBD	0x0083CBB0	0x00408680	iMsgUnPauseAllTrafficManagers		
 listen	0x0083CDC9	0x0083CBB0	0x00408680	iMsgTrafficMgrDespawnEntities		
+listen	0x008435A4	0x00843570	0x004086B0	iMsgRunningTick	-	-
+listen	0x008435B5	0x00843570	0x004086B0	var:0x012069B4	-	-
 listen	0x008435CD	0x00843570	0x00408900	iMsgPreRender		
 listen	0x00846631	0x00846610	0x00408900	iMsgFadeComplete		
 listen	0x008467BA	0x00846790	0x00408900	iMsgFadeComplete		
@@ -1366,7 +1376,9 @@ listen	0x0087A3D7	0x00879D90	0x00408680	iMsgSetVehicleSirenOn
 listen	0x0087A3E3	0x00879D90	0x00408680	iMsgSetVehicleSirenOff		
 listen	0x0087E100	0x0087DAD0	0x00408680	iMsgInternalWarnAIPeriodicBroadcast		
 listen	0x00887F22	0x00887E40	0x00408900	iMsgPostSpawnInitialize		
+listen	0x00888F4E	0x00888D20	0x004086B0	iMsgGameDatabaseLoaded	-	-
 listen	0x0088D3B1	0x0088D2F0	0x00408900	iMsgSystemTick		
+listen	0x0088D3C5	0x0088D2F0	0x004086B0	iMsgGameDatabaseLoaded	-	-
 listen	0x0088E0B3	0x0088E040	0x004089B0	[obj+0x50]		
 listen	0x0088E41E	0x0088E230	0x004089B0	[obj+0x50]		
 listen	0x0088EA7D	0x0088EA60	0x00408680	iMsgPauseMapOnHide		
@@ -1429,6 +1441,7 @@ listen	0x008AE276	0x008AE240	0x00408680	iMsgVoipBroadcastStop
 listen	0x008AE282	0x008AE240	0x00408680	iMsgHostMigrationStart		
 listen	0x008B1831	0x008B17B0	0x004089B0	[obj+0x50]		
 listen	0x008B1E7C	0x008B1E10	0x00408900	iMsgStreamLoadComplete		
+listen	0x008B1E90	0x008B1E10	0x004086B0	iMsgStreamBeginUnload	-	-
 listen	0x008B26D8	0x008B26D0	0x00408680	iMsgPostScoreboardUpdate		
 listen	0x008B2759	0x008B26F0	0x004089B0	[obj+0x54]		
 listen	0x008B2778	0x008B26F0	0x004089B0	[obj+0x5C]		
@@ -1467,6 +1480,10 @@ listen	0x008C7C56	0x008C7C30	0x00408680	iMsgPauseStrategyGame
 listen	0x008C7C62	0x008C7C30	0x00408680	iMsgGameTimeHourChanged		
 listen	0x008C7C6E	0x008C7C30	0x00408680	iMsgGameTimeMidnight		
 listen	0x008C90FD	0x008C9080	0x004089B0	[obj+0x54]		
+listen	0x008CB06F	0x008CB030	0x004086B0	iMsgRunningPostTick	-	-
+listen	0x008CB134	0x008CB0E0	0x004086B0	iMsgRunningPostTick	-	-
+listen	0x008CB996	0x008CB910	0x004086B0	iMsgRunningPostTick	-	-
+listen	0x008CBC76	0x008CBBF0	0x004086B0	iMsgRunningPostTick	-	-
 listen	0x008CC6BF	0x008CC540	0x00408900	iMsgRunningPreTick		
 listen	0x008CE21E	0x008CE190	0x004089B0	[obj+0x50]		
 listen	0x008CFBCB	0x008CFB70	0x00408900	iMsgManagedEntityCreated		
@@ -1581,6 +1598,7 @@ listen	0x008FC001	0x008FBFE0	0x00408900	iMsgStreamSetLoadComplete
 listen	0x008FC3C0	0x008FC310	0x004089B0	[obj+0x68]		
 listen	0x008FCFD8	0x008FCE70	0x00408680	var:0x012069B4		
 listen	0x008FD9AA	0x008FD7C0	0x004089B0	[obj+0xB0]		
+listen	0x008FDCC5	0x008FDB90	0x004086B0	iMsgPostSpawnInitialize	-	-
 listen	0x008FDD9A	0x008FDD80	0x00408900	iMsgRunningTick		
 listen	0x008FE1BA	0x008FE1A0	0x00408900	iMsgRunningTick		
 listen	0x008FE417	0x008FE3F0	0x00408900	iMsgRunningTick		
@@ -1755,9 +1773,11 @@ listen	0x009ABCEE	0x009ABB30	0x00408900	iMsgChaseStarted
 listen	0x009ABD0A	0x009ABB30	0x00408900	iMsgSetChaseComplete		
 listen	0x009AEDBE	0x009AECF0	0x004089B0	[obj+0x6C]		
 listen	0x009AF218	0x009AF100	0x00408900	iMsgDamage		
+listen	0x009AFC86	0x009AFC30	0x004086B0	iMsgPostSpawnInitialize	-	-
 listen	0x009B0757	0x009B0720	0x00408900	iMsgRunningTick		
 listen	0x009B09E7	0x009B0880	0x00408900	iMsgRunningTick		
 listen	0x009B0B03	0x009B0A50	0x00408900	iMsgRunningTick		
+listen	0x009B1106	0x009B1070	0x004086B0	iMsgPostSpawnInitialize	-	-
 listen	0x009B182F	0x009B17A0	0x00408900	iMsgHireCrew		
 listen	0x009B185C	0x009B17A0	0x00408900	iMsgDismissCrew		
 listen	0x009B1F47	0x009B1E40	0x00408680	iMsgRunningTick		
@@ -1765,6 +1785,7 @@ listen	0x009B28C4	0x009B2720	0x00408900	iMsgPostSpawnInitialize
 listen	0x009B3833	0x009B3780	0x00408900	iMsgPostSpawnInitialize		
 listen	0x009B3848	0x009B3780	0x00408680	iMsgRunningPreTick		
 listen	0x009B3D89	0x009B3D00	0x00408900	iMsgPostSpawnInitialize		
+listen	0x009B4A2F	0x009B4970	0x004086B0	iMsgPostSpawnInitialize	-	-
 listen	0x009B7523	0x009B74E0	0x00408900	iMsgDoRender		
 listen	0x009B7542	0x009B74E0	0x00408900	iMsgPreRender		
 listen	0x009B8D43	0x009B8CA0	0x004089B0	[obj+0x68]		
@@ -1788,6 +1809,8 @@ listen	0x009CB0BE	0x009CB050	0x00408680	iMsgLoadingScreenStop
 listen	0x009CB2B5	0x009CB290	0x00408900	iMsgPreShowRaster		
 listen	0x009CB2F5	0x009CB2C0	0x00408900	iMsgPreShowRaster		
 listen	0x009CB3A8	0x009CB330	0x00408900	iMsgPreShowRaster		
+listen	0x009CEBC6	0x009CEB90	0x004086B0	iMsgDoRender	-	-
+listen	0x009CEBD7	0x009CEB90	0x004086B0	iMsgDoRenderFullScreen	-	-
 listen	0x009D2434	0x009D23E0	0x00408900	iMsgDoRender		
 listen	0x009D2452	0x009D23E0	0x00408900	iMsgPreRender		
 listen	0x009D35DF	0x009D3550	0x00408900	iMsgDoRender		
@@ -1922,7 +1945,7 @@ send	0x006AEC95	0x006AEBE0	0x00408A00	iMsgHearDamage	obj:0x00D5DDF0	0
 send	0x006AF77B	0x006AF760	0x00408A00	iMsgBuildingDespawnNpcs	none	0
 send	0x006B220B	0x006B21E0	0x00408A00	iMsgBuildingStaffChanged	obj:0x00D5DBB0	0
 send	0x006B2637	0x006B2600	0x00408A00	iMsgBuildingLockDoors	obj:0x00D5DBB0	0
-send	0x006B2653	0x006B2600	0x00408A00	?	?	?
+send	0x006B2653	0x006B2600	0x00408A00	iMsgBuildingUnlockDoors	obj:0x00D5DBB0	0
 send	0x006B39A9	0x006B3930	0x00408A00	iMsgBuildingStoreDeleted	reg	0
 send	0x006B3BE6	0x006B3B60	0x00408A00	iMsgBuildingStaffChanged	obj:0x00D5DBB0	0
 send	0x006B3E4E	0x006B3DC0	0x00408A00	iMsgBuildingStaffChanged	obj:0x00D5DBB0	0
@@ -1969,7 +1992,7 @@ send	0x0070E1E7	0x0070E140	0x00408A00	[obj+0x3A0]	none	0
 send	0x0070F1D8	0x0070EFB0	0x0045C400	[obj+0x3D0]	reg	0
 send	0x0070F411	0x0070F250	0x0045C400	[obj+0x39C]	?	0
 send	0x00714E6E	0x00714DB0	0x00408A00	AICombatEventData*	obj:?	0
-send	0x007218C1	0x00721890	0x00408A00	?	?	?
+send	0x007218C1	0x00721760	0x00408A00	iMsgHandleStimulus	obj:0x00D5DBBC	0
 send	0x007251F8	0x007251A0	0x00408A00	[obj+0xD4]	none	0
 send	0x007251F8	0x007251A0	0x00408A00	[obj+0xDC]	none	0
 send	0x0072573A	0x007256D0	0x00408A00	[obj+0xDC]	none	0
@@ -2399,7 +2422,7 @@ send	0x0095B423	0x0095B3C0	0x00408A00	[obj]	none	0
 send	0x0095B484	0x0095B3C0	0x00408A00	[obj]	none	0
 send	0x0095B8B0	0x0095B7F0	0x00408A00	iMsgSubMenuBack	none	0
 send	0x0095B8D2	0x0095B7F0	0x00408A00	iMsgSubMenuInvalid	?	?
-send	0x00960C32	0x00960C10	0x00408A00	?	?	0
+send	0x00960C32	0x00960B20	0x00408A00	iMsgSubMenuMoveLeftRight	none	0
 send	0x0096111B	0x00960FC0	0x00408A00	iMsgMenuSelect	none	0
 send	0x00961148	0x00960FC0	0x00408A00	iMsgSubMenuBack	none	0
 send	0x009615B2	0x00961570	0x00408A00	iMsgSubMenuMoveLeftRight	none	0
@@ -2509,8 +2532,8 @@ send	0x009891FA	0x00989190	0x00408A00	iMsgSubMenuMoveUpDown	none	0
 send	0x0098926C	0x00989190	0x00408A00	iMsgSubMenuMoveUpDown	none	0
 send	0x009895EE	0x009895A0	0x00408A00	iMsgSubMenuConfirm	none	0
 send	0x00989B3B	0x00989B00	0x00408A00	iMsgSubMenuConfirm	none	0
-send	0x00989E92	0x00989DF0	0x00408A00	?	?	0
-send	0x00989ED2	0x00989DF0	0x00408A00	?	?	?
+send	0x00989E92	0x00989DF0	0x00408A00	iMsgSubMenuInvalid	none	0
+send	0x00989ED2	0x00989DF0	0x00408A00	iMsgSubMenuMoveUpDown	none	0
 send	0x0098DD3F	0x0098DBA0	0x00408A00	iMsgSubMenuMoveUpDown	none	0
 send	0x0098FC26	0x0098FC00	0x00408A00	iMsgIsDonControlLocked	none	0
 send	0x00990145	0x009900F0	0x00408A00	iMsgMenuMoveUpDown	none	0
@@ -2543,7 +2566,8 @@ direct	0x004405D5	0x00440590	0x00408BF0	[obj]	mem	?
 direct	0x004464A5	0x00446470	0x00408BF0	iMsgPostSpawnInitialize	none	?
 direct	0x00482A86	0x00482A70	0x00408BF0	?	?	?
 direct	0x00482B7F	0x00482AA0	0x00408BF0	?	?	?
-direct	0x004C1FF8	0x004C1E40	0x00408BB0	iMsgTrigger	obj:?	0
+direct	0x004C1FF8	0x004C1E40	0x00408BB0	iMsgReverseTrigger	obj:0x00E31E2C	0
+direct	0x004C1FF8	0x004C1E40	0x00408BB0	iMsgTrigger	obj:0x00E31E2C	0
 direct	0x006B4F6A	0x006B4E30	0x00408BB0	iMsgBuildingChangedState	obj:0x00D5E234	0
 direct	0x006BEE03	0x006BED40	0x00408BF0	iMsgHandleStimulus	obj:0x00D5DBBC	0
 direct	0x006F8BC6	0x006F89E0	0x00408BF0	iMsgHandleStimulus	obj:?	0
@@ -2552,7 +2576,7 @@ direct	0x0070C28B	0x0070C130	0x00408BB0	iMsgDamage	obj:?	0
 direct	0x0070D81C	0x0070D410	0x00408B80	iMsgInternalThrowableAIPeriodicBroadcast	none	0
 direct	0x00717049	0x00716EB0	0x00408BF0	iMsgHandleStimulus	obj:?	?
 direct	0x00717EA9	0x00717D70	0x00408BF0	iMsgHandleStimulus	obj:0x00D5DBBC	0
-direct	0x007218B2	0x00721890	0x00408BF0	iMsgHandleStimulus	obj:?	?
+direct	0x007218B2	0x00721760	0x00408BF0	iMsgHandleStimulus	obj:0x00D5DBBC	0
 direct	0x007290F1	0x007290C0	0x00408BF0	iMsgHandleStimulus	reg	0
 direct	0x0072A856	0x0072A590	0x00408BF0	iMsgStimulusReceived	?	0
 direct	0x0072A92A	0x0072A590	0x00408BF0	iMsgHandleStimulus	mem	0
@@ -2687,10 +2711,10 @@ delayed	0x0047B02E	0x0047AF60	0x00440590	?	none	?
 delayed	0x004BECA6	0x004BEC70	0x00440590	iMsgPlasmaReconnect	none	?
 delayed	0x004BECE6	0x004BECB0	0x00440590	iMsgPlasmaReconnect	none	?
 delayed	0x004BED0F	0x004BECF0	0x00440590	iMsgPlasmaReconnect	none	?
-delayed	0x004C1FB8	0x004C1E40	0x00440590	iMsgReverseTrigger	?	?
 delayed	0x004C1FB8	0x004C1E40	0x00440590	iMsgReverseTrigger	none	?
-delayed	0x004C2048	0x004C1E40	0x00440590	iMsgTrigger	?	?
+delayed	0x004C1FB8	0x004C1E40	0x00440590	iMsgReverseTrigger	obj:0x00E31E2C	?
 delayed	0x004C2048	0x004C1E40	0x00440590	iMsgTrigger	none	?
+delayed	0x004C2048	0x004C1E40	0x00440590	iMsgTrigger	obj:0x00E31E2C	?
 delayed	0x004CF9B4	0x004CF950	0x00440590	?	?	?
 delayed	0x006A4430	0x006A4310	0x00440590	AmbientAudioPerformanceRequest	?	?
 delayed	0x006B72A3	0x006B7240	0x00440590	iMsgBuildingWindowExplode	none	?

@@ -2,18 +2,17 @@
 //!
 //! An `rcb` is a relocatable memory image (see [`crate::resource::image`]),
 //! versions 24 and 25. It holds one or more skeletons (characters have four:
-//! `this_lod1`..`this_lod3` plus an unnamed one) and named bone sets.
+//! `this_lod1`..`this_lod3` plus `puppet`) and bone sets.
 //!
 //! ```text
 //! 0x00  u32  relocation table offset
 //! 0x04  u32  version, 24 or 25
-//! 0x08  u32  hash (unknown input); first word of a 128-bit name id, the
-//!            other three are zero
+//! 0x08  u32  rig name hash (e.g. SDBM of `puppet_fem`), followed by three zeros
 //! 0x18  u32  skeleton count S
 //! 0x1C  ptr  S × skeleton {u32 name hash, ptr name, u32 bone count N,
 //!                          ptr hierarchy, ptr inverse bind matrices, ptr lookup}
 //! 0x20  u32  bone set count B
-//! 0x24  ptr  B × {u32 name hash, ptr {ptr bit words, u32 bit count}}
+//! 0x24  ptr  B × {u32 SDBM of the bit words, ptr {ptr bit words, u32 bit count}}
 //!            (skeleton filters; the bit count is the bone count of skeleton 0)
 //! 0x28..0x37 runtime pointers and a counter, zero in the files
 //! 0x38  f32  base scale: 1.88 for humans (whose bind pose is 1.0 high), 1.0 otherwise
@@ -104,11 +103,19 @@ pub struct Skeleton {
     pub bones: Vec<Bone>,
 }
 
-/// A named subset of the bones of the first skeleton.
+/// A subset of the bones of the first skeleton, identified by its bit mask.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct BoneSet {
     pub hash: u32,
     pub bones: Vec<usize>,
+}
+
+/// Identifier shared by an `rcb` bone set and its animation clips.
+/// Hash all the little-endian mask words, including the last word's unused
+/// zero bits. The skeleton's bone count itself is not part of the key.
+pub fn bone_set_hash(words: &[u32]) -> u32 {
+    let bytes: Vec<_> = words.iter().flat_map(|w| w.to_le_bytes()).collect();
+    crate::hash::sdbm(&bytes)
 }
 
 /// A parsed `rcb` resource.
@@ -725,6 +732,15 @@ pub(crate) fn sample_rig_of(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bone_mask_hashes_whole_words() {
+        assert_eq!(bone_set_hash(&[1]), 0x2E86_D0BF);
+        assert_eq!(
+            bone_set_hash(&[u32::MAX, u32::MAX, u32::MAX, 63]),
+            0x78E0_3D81
+        );
+    }
 
     pub(crate) fn sample() -> Vec<u8> {
         super::sample_rig()

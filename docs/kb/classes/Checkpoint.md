@@ -3,10 +3,10 @@ type: class
 status: partial
 confidence: exe
 editions: ["1.0.789.0"]
-stages: [72, 73]
-sources: ["data/gf2/sim_classes.txt", "data/gf2/simgroup_schema.txt", "data/gf2/logic_schema.toml", "data/gf2/attr_types.toml"]
+stages: [72, 73, 79]
+sources: ["data/gf2/sim_classes.txt", "data/gf2/simgroup_schema.txt", "data/gf2/logic_schema.toml", "data/gf2/attr_types.toml", "data/gf2/class_behavior.toml"]
 tags: [simgroup, class, logic]
-updated: 2026-11-16
+updated: 2026-12-29
 ---
 # Класс `Checkpoint`
 
@@ -15,7 +15,28 @@ updated: 2026-11-16
 - Хэш класса: `0xdc24db08` — SDBM имени `Checkpoint` в нижнем регистре.
 - Класс объектов; категория в графе логики: `logic`.
 - Пакеты нового объекта, базовый класс первым (в скобках — число атрибутов): [CAttributeHandler](CAttributeHandler.md) (1), [Base](Base.md) (1), [CSystemCommands](CSystemCommands.md) (5), [Checkpoint](Checkpoint.md) (15).
-- Поведение класса (обработчики сообщений, обновление) здесь не описано: см. ручной раздел и карту [логики](../maps/logic.md).
+- Поведение прочитано в коде `godfather2.exe`: раздел «Поведение» ниже.
+
+## Поведение
+
+Единица сюжета. Менеджер *0x011299C4 хранит один текущий объект, в сохранении остаётся его номер или номер замены. Подробности в docs/analysis/story.md §3.
+
+- Код класса прочитан частично: что осталось — в списке ниже (`data/gf2/class_behavior.toml`; адреса — издание 1.0.789.0).
+- Код: конструктор `0x008FBD20`, читатель атрибутов `0x008FBA00`, обработчик сообщений `0x008FC1A0`.
+- Обновление: В конструкторе и читателе подписки на тики не найдены.
+- Когда срабатывает: По запросу загрузки, после загрузки потоков и при перезапуске.
+
+Реакции обработчика сообщений:
+
+| Сообщение | Что делает | Шлёт | Код |
+|---|---|---|---|
+| `iMsgPostSpawnInitialize` | Регистрирует чекпоинт в списке менеджера (0x008FD320). | — | `0x008FC1A0` |
+| атрибут 7 `load` | Если разрешена загрузка, 0x008FC9E0 делает этот объект текущим, при наличии реле 11 вызывает перенос и запрашивает набор потоков. Без набора 0x008FBFE0 ставит в очередь iMsgStreamSetLoadComplete. | — | `0x008FC1A0` |
+| `iMsgStreamSetLoadComplete` | После уведомлений менеджера рассылает выход 8 и затем 9 либо 10. В данных обеих рассылок ссылка на этот чекпоинт. | атрибут 8 `on_loaded`, атрибут 9 `on_started`, атрибут 10 `on_restarted` | `0x008FC090` |
+
+Что не выяснено:
+
+- Какой сценарий игры вызывает режим 2 функции 0x008FD380 (телепорт атрибута 13), не найден.
 
 ## Атрибуты
 
@@ -27,16 +48,32 @@ updated: 2026-11-16
 | 1 | int | параметр | `number` | — | роль: exe, имя: data | 166 |
 | 2 | string | параметр | `chapter` | — | роль: exe, имя: data | 76 |
 | 3 | int | параметр | `chapter_number` | — | роль: exe, имя: data | 166 |
-| 5 | guid | ссылка на объект (GUID) | — | [`Ref<StreamSet>`](StreamSet.md) | роль: data, смысл: data | 165 |
-| 6 | int | — | — | — | — | 1 |
-| 7 | string | вход (сообщение, которое объект слушает) | `load` | `MsgIn` | роль: exe, имя: data | 165 |
-| 8 | string | выход (сообщение, которое объект шлёт) | `on_loaded` | `MsgOut` | роль: exe, имя: data | 165 |
-| 9 | string | выход (сообщение, которое объект шлёт) | `on_started` | `MsgOut` | роль: exe, имя: data | 163 |
-| 10 | string | выход (сообщение, которое объект шлёт) | `on_restarted` | `MsgOut` | роль: exe, имя: data | 164 |
-| 11 | guid | ссылка на объект (GUID) | — | [`Ref<PlayerTeleportRelay>`](PlayerTeleportRelay.md) | роль: data, смысл: data | 20 |
-| 12 | guid | ссылка на объект (GUID) | — | [`Ref<PlayerTeleportRelay>`](PlayerTeleportRelay.md) | роль: data, смысл: data | 46 |
-| 13 | guid | ссылка на объект (GUID) | — | [`Ref<PlayerTeleportRelay>`](PlayerTeleportRelay.md) | роль: data, смысл: data | 135 |
+| 5 | guid | ссылка на объект (GUID) | `stream_set` | [`Ref<StreamSet>`](StreamSet.md) | роль: data, имя: exe, смысл: data | 165 |
+| 6 | int | параметр | `failure_checkpoint` | — | имя: exe | 1 |
+| 7 | string | вход (сообщение, которое объект слушает) | `load` | `MsgIn` | роль: exe, имя: exe | 165 |
+| 8 | string | выход (сообщение, которое объект шлёт) | `on_loaded` | `MsgOut` | роль: exe, имя: exe | 165 |
+| 9 | string | выход (сообщение, которое объект шлёт) | `on_started` | `MsgOut` | роль: exe, имя: exe | 163 |
+| 10 | string | выход (сообщение, которое объект шлёт) | `on_restarted` | `MsgOut` | роль: exe, имя: exe | 164 |
+| 11 | guid | ссылка на объект (GUID) | `entry_teleport` | [`Ref<PlayerTeleportRelay>`](PlayerTeleportRelay.md) | роль: data, имя: exe, смысл: data | 20 |
+| 12 | guid | ссылка на объект (GUID) | `restart_teleport` | [`Ref<PlayerTeleportRelay>`](PlayerTeleportRelay.md) | роль: data, имя: exe, смысл: data | 46 |
+| 13 | guid | ссылка на объект (GUID) | `mode_2_teleport` | [`Ref<PlayerTeleportRelay>`](PlayerTeleportRelay.md) | роль: data, имя: exe, смысл: data | 135 |
 | 14 | int | параметр | `save_as_number` | — | роль: exe, имя: exe | 8 |
+
+## Атрибуты по коду
+
+Как значение использует код читателя класса (`data/gf2/class_behavior.toml`): вид — `int`, `float`, `bool` (важно только «ноль или нет»), `flags` (проверяются отдельные биты), `enum`, `hash`, `string`, `guid`, `vec3`, `matrix`, `msg_in` (сообщение, которое объект слушает), `msg_out` (сообщение, которое он шлёт); поле — куда читатель кладёт значение в объекте. Атрибут, которого в пакете объекта нет, читатель получает как 0 или пустую строку. Уверенность `guess` — имя условное.
+
+| № | Имя | Вид по коду | Поле | Что делает | Код | Уверенность |
+|---:|---|---|---|---|---|---|
+| 5 | `stream_set` | guid | `+0xCC` | Набор потоков задания. | `0x008FBA00` | exe |
+| 6 | `failure_checkpoint` | int | `+0xC0` | Номер для второй кнопки окна провала (0x008FD4A0). | `0x008FBA00` | exe |
+| 7 | `load` | msg_in | `+0x10C` | Сделать чекпоинт текущим. | `0x008FBA00` | exe |
+| 8 | `on_loaded` | msg_out | `+0x114` | Потоки загружены. | `0x008FBA00` | exe |
+| 9 | `on_started` | msg_out | `+0x11C` | Обычный старт. | `0x008FBA00` | exe |
+| 10 | `on_restarted` | msg_out | `+0x124` | Перезапуск. | `0x008FBA00` | exe |
+| 11 | `entry_teleport` | guid | `+0xDC` | Реле переноса игрока при переходе сюда через 0x008FC9E0 до запроса потоков. | `0x008FBA00` | exe |
+| 12 | `restart_teleport` | guid | `+0xEC` | Реле при перезапуске или загрузке в режиме 1. Если реле найдено, позиция в блок чекпоинта не записывается (0x008FD0F0). | `0x008FBA00` | exe |
+| 13 | `mode_2_teleport` | guid | `+0xFC` | Реле только для режима 2 функции 0x008FD380. В найденном вызове загрузки используются 0 и 1. | `0x008FBA00` | exe |
 
 ## Подробнее
 

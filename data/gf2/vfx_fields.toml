@@ -1,7 +1,7 @@
 # Blocks of an effect (`vfx`), see docs/formats/vfx.md. A field is
 # "offset type name": offsets are hexadecimal, from the start of the block's
 # own data (of a particle block: of its first structure). `-` is a field
-# whose meaning is not known; a document calls it by its offset (`w_1c`)
+# without a descriptive key; a document calls it by its offset (`w_1c`)
 # and leaves it out when it has the value after `=` (0 without one).
 # Types: name (16 bytes, packed), f f2 f3 f4 (numbers), i h c b (whole
 # numbers of 4, 2, 1 signed and 1 unsigned byte), b4 (four bytes), x (bits),
@@ -245,7 +245,7 @@ fields = [
 
 [[block]]
 tag = "flc"
-# a flare with a cone
+# Corona: 018 time limit, 020/024/028 colour, 02c constant intensity.
 version = 3
 size = 96
 fields = [
@@ -269,7 +269,7 @@ fields = [
 
 [[block]]
 tag = "flr"
-# a flare
+# Flare: 018 time limit, 024/028 colours. Keep existing document keys.
 version = 3
 size = 60
 fields = [
@@ -643,7 +643,7 @@ fields = [
 
 [[block]]
 tag = "snd"
-# a sound
+# sound_1..4 are the words of one EMX GUID. 004 is the time limit.
 version = 2
 size = 28
 fields = [

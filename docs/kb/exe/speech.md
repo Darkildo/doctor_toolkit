@@ -6,7 +6,7 @@ editions: ["1.0.789.0"]
 stages: [83]
 sources: ["docs/formats/dialogues.md §3.1", "docs/formats/dialogues.md §3.2", "docs/formats/dialogues.md §4", "docs/formats/dialogues.md §6", "docs/formats/audio.md §13", "docs/formats/audio.md §14"]
 tags: [exe, speech, audio, mixer]
-updated: 2026-11-16
+updated: 2026-12-29
 ---
 # Речь и микшер: банки smb, события get, auc, mix
 
@@ -23,6 +23,10 @@ updated: 2026-11-16
 | `0x004C9690`, `0x004C8CE0` | регистрация дака по хэшам имени и микса | audio.md §13 |
 | `0x004565E0`, `0x004CB440`, `0x005DDE90` | `mix`: версия 15, перевод смещений каналов | audio.md §14 |
 | `0x00456530` | регистрация микса по хэшу имени | audio.md §14 |
+| `0x00468540`, `0x00468290` | Lua ApplyMix и SetMixValues | audio.md §14 |
+| `0x005DDC30`, `0x005DDD90` | чтение каналов микса при включении и снятии | audio.md §14 |
+| `0x005DD3F0`, `0x005DD510` | основной микс и пять слотов наложений, снятие наложения | audio.md §14 |
+| `0x005DD0D0`, `0x005DD340`, `0x005DD660` | выбор цели, шаг перехода, множители категории | audio.md §14 |
 | `0x00455F50`, `0x004CBDC0` | поиск записи `smb` по id во всех банках: двоичный, по 16 байтам | dialogues.md §4 |
 | `0x00456010`, `0x004CBEC0` | поиск записи `smb` по хэшу имени (`+0x6C`) | dialogues.md §4 |
 | `0x004A84D0` | параметры записи `smb` → запрос воспроизведения | dialogues.md §4 |
@@ -45,7 +49,7 @@ updated: 2026-11-16
 
 ## Что неизвестно
 
-Читатели уровней канала `mix` и структура запроса воспроизведения не разобраны — см. [вопрос о полях](../questions/speech-bank-and-event-fields.md) и [о миксе](../questions/resource-format-mix.md).
+Остаются вопросы о части уровней канала `mix` и структуре запроса воспроизведения — см. [вопрос о полях](../questions/speech-bank-and-event-fields.md) и [о миксе](../questions/resource-format-mix.md).
 
 ## Подробнее
 

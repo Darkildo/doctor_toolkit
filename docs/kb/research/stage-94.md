@@ -4,13 +4,13 @@ status: partial
 confidence: bench
 editions: ["1.0.789.0"]
 stages: [94]
-sources: ["docs/screens.md", "docs/analysis/game-bench.md §85"]
+sources: ["docs/screens.md", "docs/analysis/game-bench.md §85", "docs/formats/resource-types.md §11", "docs/formats/resource-types.md §13"]
 tags: [research, ui]
-updated: 2026-12-25
+updated: 2026-12-29
 ---
 # Этап 94: Интерфейс
 
-- Состояние: экраны, меню и HUD сделаны 2026-12-25; кернинг `ffn` и раскладки `cec` не начаты.
+- Состояние: экраны, меню и HUD сделаны 2026-12-25; 2026-12-29 разобраны карты действий `cec`, кернинг и две метрики `ffn`.
 - Целевое издание: только PC 1.0.789.0.
 
 ## Что выяснено
@@ -25,9 +25,8 @@ updated: 2026-12-25
 - [Свой пункт в меню паузы](../questions/apt-menu-entry.md) — решён
 - [Модель большой карты «Взгляда дона»](../questions/dons-view-map-model.md)
 - [Шрифты `ffn`: раскладка кернинга и метрики](../questions/ffn-kerning-and-metrics.md)
-- [Формат ресурса `cec` не разобран](../questions/resource-format-cec.md)
+- [Карты действий `cec`](../questions/resource-format-cec.md) — решён
 
-## Подробнее
+## Правила этапа
 
-- [Карта исследований](../maps/research.md)
-- [Как обновлять базу](../README.md)
+Этап обязан обновить базу знаний: вопросы получают новый статус, появляются новые заметки, у каждого утверждения есть источник. См. [как обновлять базу](../README.md) и [карту исследований](../maps/research.md).

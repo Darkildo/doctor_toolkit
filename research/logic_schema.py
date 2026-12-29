@@ -195,7 +195,7 @@ MANUAL = {
     'UIHudObjective': {0: ('show', 'in', E, D), 1: ('hide', 'in', E, D), 2: ('style', 'param', E, G),
                        3: ('text', 'param', E, G)},
     'UIHudTutorial': {0: ('show', 'in', E, D), 1: ('hide', 'in', E, D), 2: ('text', 'param', E, G)},
-    'UIFanfare': {0: ('show', 'in', E, D), 1: ('text', 'param', E, G)},
+    'UIFanfare': {0: ('show', 'in', E, E), 1: ('text', 'param', E, E)},
     'PhoneMessage': {0: ('call', 'in', E, D), 1: ('cancel', 'in', E, G), 2: ('conversation', 'param', E, D),
                      9: ('on_complete', 'out', E, D)},
     'SpawnPoint': {0: ('spawn_set', 'link', D, G), 4: ('enable', 'in', E, G), 5: ('disable', 'in', E, G),
@@ -231,8 +231,15 @@ MANUAL = {
     'PlaySound': {1: ('play', 'in', E, D), 2: ('stop', 'in', E, D)},
     'PlayAudioStream': {0: ('play', 'in', E, D), 1: ('stop', 'in', E, D), 3: ('stream', 'asset', D, G)},
     'SetAudioMix': {0: ('apply', 'in', E, D), 1: ('remove', 'in', E, G)},
+    # FollowCameraInfo 0x006D03F0 stores the angle at 0x00E51104.
+    # 0x006D20F5 and 0x006D270F convert degrees to radians at camera +0x50.
+    'FollowCameraInfo': {0: ('fov_degrees', 'param', E, E)},
     'FadeScreenFx': {0: ('fade', 'in', E, D), 2: ('seconds', 'param', E, G), 3: ('colour', 'param', E, D)},
-    'SetTimeOfDay': {0: ('apply', 'in', E, D), 3: ('hour', 'param', E, D)},
+    # 0x825920 -> 0x825B90, fields in the order of 0x826510.
+    'SetTimeOfDay': {0: ('apply', 'in', E, E), 1: ('year', 'param', E, E),
+                     2: ('day_of_year', 'param', E, E), 3: ('hour', 'param', E, E),
+                     4: ('minute', 'param', E, E), 5: ('second', 'param', E, E),
+                     6: ('flags', 'param', E, E), 7: ('time_scale', 'param', E, E)},
     'ExecuteScoreEvent': {0: ('execute', 'in', E, D), 1: ('event', 'param', E, G)},
     'ExecuteVFX': {0: ('play', 'in', E, D), 1: ('stop', 'in', E, D), 7: ('vfx', 'asset', D, D)},
     'PlayerTeleportRelay': {1: ('teleport', 'in', E, D), 2: ('on_arrived', 'out', E, D)},

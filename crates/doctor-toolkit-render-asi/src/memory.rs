@@ -13,6 +13,8 @@
 use std::ffi::c_void;
 use std::sync::Mutex;
 
+use doctor_toolkit_live::profile::region_bytes;
+
 use crate::win;
 
 const TWO_GB: usize = 0x8000_0000;
@@ -128,15 +130,19 @@ fn usage() -> [usize; 4] {
         if got == 0 || info.region_size == 0 {
             break;
         }
-        let high = info.base_address >= TWO_GB;
-        match info.state {
-            win::MEM_COMMIT => out[usize::from(high)] += info.region_size,
-            win::MEM_FREE => out[2 + usize::from(high)] += info.region_size,
-            _ => {}
-        }
-        let end = info.base_address.saturating_add(info.region_size);
-        if end <= at {
+        let Some((end, low, high)) = region_bytes(at, info.base_address, info.region_size) else {
             break;
+        };
+        match info.state {
+            win::MEM_COMMIT => {
+                out[0] += low;
+                out[1] += high;
+            }
+            win::MEM_FREE => {
+                out[2] += low;
+                out[3] += high;
+            }
+            _ => {}
         }
         at = end;
     }

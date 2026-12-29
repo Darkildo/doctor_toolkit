@@ -166,7 +166,7 @@ updated: 2026-12-29
 - [NPCRequester](../classes/NPCRequester.md) 0 (data, подходит 399 из 399 значений)
 - [TestBuildingOwnership](../classes/TestBuildingOwnership.md) 0 (data, подходит 213 из 213 значений)
 - [TestBuildingState](../classes/TestBuildingState.md) 0 (data, подходит 57 из 57 значений)
-- [ZoneRenderLOD](../classes/ZoneRenderLOD.md) 1 (data, подходит 533 из 533 значений)
+- [ZoneRenderLOD](../classes/ZoneRenderLOD.md) 1 (data, подходит 514 из 533 значений)
 
 ## Подробнее
 

@@ -4,9 +4,9 @@ status: known
 confidence: exe
 editions: ["1.0.789.0"]
 stages: [72, 58, 35]
-sources: ["docs/analysis/renderer.md §1", "docs/analysis/renderer.md §3", "docs/analysis/live-link.md §2", "docs/analysis/live-link.md §12.2", "docs/analysis/live-link.md §12.3", "crates/doctor-toolkit-live/src/addr.rs", "docs/analysis/live-link.md §18.2"]
+sources: ["docs/analysis/renderer.md §1", "docs/analysis/renderer.md §3", "docs/analysis/live-link.md §2", "docs/analysis/live-link.md §12.2", "docs/analysis/live-link.md §12.3", "crates/doctor-toolkit-live/src/addr.rs", "docs/analysis/live-link.md §18.2", "docs/analysis/renderer.md §12", "research/render_commands.py"]
 tags: [exe, render, threads, commands]
-updated: 2026-12-25
+updated: 2026-12-29
 ---
 # Поток рендера и буферы команд кадра
 
@@ -33,11 +33,15 @@ updated: 2026-12-25
 | `0x00AB51E0` | семафор: отпустить | renderer.md §3 |
 | `0x00AB4DB0` | замок: `TryEnterCriticalSection`, при таймауте — `Sleep(1)` в цикле | renderer.md §3 |
 | `0x0040E1F0` | отрисовка кадра уровня: первым делом шлёт `iMsgBeforeRender`, затем выбирает вид и пишет команды кадра | live-link.md §12.2; crates/doctor-toolkit-live/src/addr.rs |
-| `0x0040E222` | место `call 0x00408A00` с `iMsgBeforeRender` в отрисовке кадра | crates/doctor-toolkit-live/src/addr.rs |
+| `0x0040E230` | место `call 0x00408A00` с `iMsgBeforeRender` в отрисовке кадра | crates/doctor-toolkit-live/src/addr.rs |
+| `0x0040E335`, `0x0040E45C`, `0x0040E4EF`, `0x0040E532` | рассылки `iMsgPreRender`, `iMsgDoRender`, `iMsgDoRenderFullScreen`, `iMsgPreShowRaster` | renderer.md §12.1 |
+| `0x0110B068` | данные: команда отрисовки вида с аргументом 0 или 1 | renderer.md §12.1 |
+| `0x0040DE70` | исполнитель команды вида, подготовка проходов сцены только при аргументе 0 | renderer.md §12.1 |
+| `0x0040D7E0`, `0x004349B0` | обход проходов вида и исполнение отдельного номера | renderer.md §12.1 |
 
 ## Что неизвестно
 
-Порядок команд внутри сообщений кадра (`iMsgPreRender`, `iMsgDoRender`…) не разобран.
+Соответствие номеров проходов сменам цели D3D9 и универсальная граница интерфейса — [вопрос](../questions/render-pass-command-order.md).
 
 ## Подробнее
 

@@ -6,7 +6,7 @@ editions: ["1.0.789.0"]
 stages: [72]
 sources: ["data/gf2/type_tags.txt", "data/gf2/resource_types.ru.toml", "docs/formats/score.md", "docs/formats/resource-types.md §8", "docs/formats/mission-logic.md", "docs/logic-graph.md §8"]
 tags: [resource-type]
-updated: 2026-12-24
+updated: 2026-12-29
 ---
 # Тип ресурса `score`
 
@@ -14,7 +14,7 @@ updated: 2026-12-24
 
 - Идентификатор типа в потоке: `0xb86c3cb2` — SDBM тега `score`.
 - Что это: документ счёта: величины (цены навыков, лицензий, взяток), события и действия (награды, достижения); действие вида 1 шлёт сообщение на шину (два одинаковых ресурса).
-- Разбор в тулките: все таблицы; запись — значения величин (`resource::score`, `tunables`); часть видов действий не названа.
+- Разбор в тулките: чтение и запись величин и десяти одиночных выплат (`resource::score`, `tunables`). В игре проверена цена навыка.
 
 ## Подробнее
 

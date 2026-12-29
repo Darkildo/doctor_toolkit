@@ -6,7 +6,7 @@ editions: ["1.0.789.0"]
 stages: [72, 38, 16, 48, 77, 79]
 sources: ["docs/logic-graph.md §9", "docs/analysis/story.md §2", "research/class_handlers.py", "docs/logic-graph.md §2", "docs/formats/mission-logic.md §4.1", "docs/analysis/live-link.md §13.7", "godfather2.exe 0x0047A1C0, 0x0047A320", "godfather2.exe: начала функций и слоты таблиц методов (сверка адресов)", "docs/analysis/class-behavior.md §2", "data/gf2/class_behavior.toml"]
 tags: [exe, logic, simgroup, handlers]
-updated: 2026-11-16
+updated: 2026-12-29
 ---
 # Обработчики логических классов SimGroup
 
@@ -42,6 +42,21 @@ updated: 2026-11-16
 | `0x00727F30`, `0x00728070` | снять объект с учёта и поставить обратно (из `0x007279B0`) | logic-graph.md §2 |
 | `0x009A6B00` | читатель атрибутов `NodeController` | logic-graph.md §2 |
 | `0x00812980` | читатель атрибутов `EnableDisableStreams` | logic-graph.md §2 |
+| `0x0046F160`, `0x0046EFC0` | чтение `Entity` и реакция на видимость потока | class-behavior.md §8 |
+| `0x004709E0`, `0x00470A10` | чтение и переключение интерьерного освещения | class-behavior.md §8 |
+| `0x0043C390` | регистрация сущности в именованной группе через `*0x01223414` | class-behavior.md §8 |
+| `0x006A4A60`, `0x006A4230` | чтение `AmbientAudioConfiguration` и обработка запроса фонового звука | class-behavior.md §8 |
+| `0x006A4310`, `0x006A44B0` | расчёт задержки и обновление фоновых звуков | class-behavior.md §8 |
+| `0x006AADB0`, `0x006AB460` | чтение `PrioritizeEvents` и включение или отключение набора событий | class-behavior.md §8 |
+| `0x006AAC90`, `0x006AAB00` | регистрация и приём заявок в менеджере `*0x011299AC` | class-behavior.md §8 |
+| `0x006AAA20`, `0x006AA660` | выбор наибольшего приоритета и смена события | class-behavior.md §8 |
+| `0x00446B60` | регистрация отдельных обработчиков классов SimManager, до 64 пар | class-behavior.md §8 |
+| `0x00832540`, `0x00827EC0` | привязка кодов событий времени суток к обработчикам и фабрикам | class-behavior.md §8 |
+| `0x00829590`, `0x00829740` | фабрики классов `0x84F8C155` и `0x82222D2E` | class-behavior.md §8 |
+| `0x00834FF0`, `0x008286F0` | конструкторы двух слушателей времени суток, указатели в `0x0112DB84` и `0x0112DB98` | class-behavior.md §8 |
+| `0x0067F4C0`, `0x00709F30` | приём пакета `0xDB90DA76` и заполнение таблицы предметов `*0x01129910` | class-behavior.md §8 |
+| `0x00709FC0`, `0x007FF260` | поиск GUID предмета по ключу и использование результата | class-behavior.md §8 |
+| `0x00482600` | регистрация компонента через `*0x01223490` | class-behavior.md §8 |
 
 ## Что неизвестно
 

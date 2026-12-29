@@ -237,8 +237,16 @@ def main(root, keys_path):
                 'delay of out pin %d (docs/logic-graph.md §2)' % i)
     for (cls, i), (kind, conf, source) in MANUAL.items():
         h = sdbm_lower(cls)
-        n = len(values.get((h, i), ()))
-        put(h, i, kind, conf, n, n, source)
+        vs = values.get((h, i), ())
+        fit = len(vs)
+        if kind.startswith('enum:'):
+            # A known use as an enum does not imply that every scene
+            # uses a listed value. ZoneRenderLOD also names filler streams.
+            enum = enums[kind.split(':', 1)[1]]
+            if enum['kind'] == 'int':
+                allowed = {entry['value'] for entry in enum['values']}
+                fit = sum(v in allowed for v in vs)
+        put(h, i, kind, conf, fit, len(vs), source)
 
     # What the code of the classes shows (data/gf2/class_behavior.toml): a
     # value the reader only tests for zero is a `bool`, a float marked as a

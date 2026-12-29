@@ -1,24 +1,20 @@
 ---
 type: question
-status: unknown
-confidence: data
+status: known
+confidence: exe
 editions: ["1.0.789.0"]
 stages: [72, 95]
-sources: ["docs/formats/resource-types.md §8"]
+sources: ["docs/formats/resource-types.md §14", "research/ui_effects.py"]
 tags: [question, resource-type, format]
-updated: 2026-11-16
+updated: 2026-12-29
 ---
-# Формат ресурса `shk` не разобран
+# Вибрация геймпада `shk`
 
-Тип `shk`: тряска камеры (несколько чисел), 53 ресурса. Разбора в тулките нет.
+Загрузчик `0x00455980`, после 12 байт заголовка — события по четыре байта (мс, канал, сила). 53 ресурса, 252 события, 31 разная последовательность. В 13 файлах события не отсортированы по времени, важен исходный порядок.
 
-## Следующий шаг
-
-Выгрузить ресурсы (`doctor-toolkit dump <игра> --type shk`), описать раскладку и найти загрузчик в exe.
-
-Запланировано: [Этап 95: Эффекты](../research/stage-95.md).
+`0x00444E70` читает их по игровым часам. `0x00444790` берёт максимум на каждом канале, `0x00411320` переводит силы 0…255 в 0…65535 и через `0x00B92D90` передаёт в XInput. Описание тряски камеры исправлено по этому пути. Физическая вибрация не измерялась.
 
 ## Связанное
 
 - [Тип ресурса `shk`](../resources/shk.md)
-- [docs/formats/resource-types.md](../../formats/resource-types.md) §8
+- [docs/formats/resource-types.md](../../formats/resource-types.md) §14

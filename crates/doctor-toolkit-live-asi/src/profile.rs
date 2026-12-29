@@ -31,7 +31,7 @@ use doctor_toolkit_live::addr::{
 use doctor_toolkit_live::profile::{
     Clock, CpuTime, IMAGE_CODE, IO_THREADS, LARGE_READ, MAX_SAMPLE_MS, MemoryMap, Profile, RING,
     SLOW_READ_US, SLOW_RING, SiteIo, SlowRead, TEXTURES, TOP_EIPS, TextureUse, ThreadIo,
-    ThreadSamples, in_image,
+    ThreadSamples, in_image, region_bytes,
 };
 use doctor_toolkit_live::{ErrorCode, Response};
 
@@ -698,17 +698,15 @@ fn memory() -> MemoryMap {
             break;
         }
         let base = info.base_address;
-        let Some(end) = base.checked_add(info.region_size) else {
+        let Some((end, low, high)) = region_bytes(at, base, info.region_size) else {
             break;
         };
-        let size = (end.min(0xFFFF_0000) - base.max(at)) as u64;
+        let size = (low + high) as u64;
         m.regions += 1;
         match info.state {
             win::MEM_COMMIT => {
                 m.committed += size;
-                if base >= 0x8000_0000 {
-                    m.committed_high += size;
-                }
+                m.committed_high += high as u64;
             }
             win::MEM_RESERVE => m.reserved += size,
             win::MEM_FREE => {
@@ -719,9 +717,6 @@ fn memory() -> MemoryMap {
                 }
             }
             _ => {}
-        }
-        if end <= at {
-            break;
         }
         at = end;
     }

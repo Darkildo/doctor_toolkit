@@ -315,7 +315,7 @@ pub const STREAM_ID: u32 = 0x1C;
 /// The free camera of the module sets the view in its bus hook then.
 pub const BEFORE_RENDER_HASH: u32 = 0x0120_6960;
 /// The drawing of a level frame: `call 0x00408A00` with `iMsgBeforeRender`
-/// (`0x0040E222`), then the view `*(*0x0122339C + 0x14)` (or slot 0 of TLS
+/// (`0x0040E230`), then the view `*(*0x0122339C + 0x14)` (or slot 0 of TLS
 /// `+0x24`).
 pub const FRAME_DRAW: u32 = 0x0040_E1F0;
 /// Sets the world matrix of a view: `EAX` the view, `ESI` the matrix (16
