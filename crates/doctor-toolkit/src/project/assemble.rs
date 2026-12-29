@@ -180,10 +180,7 @@ impl Project {
                     changed = true;
                 }
             }
-            for stream in ws
-                .new_streams()
-                .filter(|s| s.tocs.iter().any(|t| path.eq_ignore_ascii_case(t)))
-            {
+            for stream in deploy::parents_first(ws.new_streams(), path) {
                 deploy::add_stream_entry(
                     &mut table,
                     stream,

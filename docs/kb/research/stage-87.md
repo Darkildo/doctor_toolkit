@@ -1,24 +1,25 @@
 ---
 type: research
-status: planned
-confidence: guess
+status: known
+confidence: bench
 editions: ["1.0.789.0"]
 stages: [87]
-sources: ["план исследований: решение владельца от 2026-11-16"]
-tags: [research, planned]
-updated: 2026-11-16
+sources: ["docs/analysis/police.md", "docs/analysis/game-bench.md §100"]
+tags: [research, police]
+updated: 2026-12-29
 ---
 # Этап 87: Полиция и закон
 
-- Состояние: запланировано.
+- Состояние: сделано 2026-12-29.
 - Целевое издание: только PC 1.0.789.0.
 
-## Открытые вопросы этапа
+## Что выяснено
 
-- [Полиция и машины из скрипта Lua не проверены](../questions/lua-police-and-cars.md)
-- [Параметры полиции: `CrimeDefinitions`, `RoadblockManager`, `ChaseConfig`, `ChaseManager`, `WitnessCrime`](../questions/police-parameters.md)
+- Преступления, зоны, вызов, погоня, заслоны, арест и взятка прочитаны в коде от начала до конца: [police.md](../../analysis/police.md).
+- Атрибуты восьми классов полиции названы (`data/gf2/class_behavior.toml`).
+- Шесть параметров изменены и проверены в игре, 12 добавлены в список параметров и в таблицы баланса: [опыт](../experiments/police-chase-on-bench.md).
 
-## Подробнее
+## Вопросы этапа
 
-- [Карта исследований](../maps/research.md)
-- [Как обновлять базу](../README.md)
+- [Параметры полиции](../questions/police-parameters.md) — отвечен, остались частности
+- [Полиция и машины из Lua](../questions/lua-police-and-cars.md) — решён

@@ -6,7 +6,7 @@ editions: ["1.0.789.0"]
 stages: [72]
 sources: ["docs/kb/experiments"]
 tags: [index]
-updated: 2026-12-25
+updated: 2026-12-29
 ---
 # Опыты на стенде
 
@@ -14,7 +14,7 @@ updated: 2026-12-25
 
 Опыты в запущенной игре на стенде: что проверяли и что получилось.
 
-Заметок: 83 (`known` — 55, `partial` — 28).
+Заметок: 86 (`known` — 58, `partial` — 28).
 
 | Заметка | Статус | Уверенность | Этапы |
 |---|---|---|---|
@@ -42,6 +42,7 @@ updated: 2026-12-25
 | [Объединение вызовов отрисовки: опыт на стенде (этап 101)](draw-call-merging.md) | partial | bench | 101 |
 | [DXVK и 32-битный Vulkan: частота кадров на стенде](dxvk-frame-rate.md) | known | bench | 72, 33 |
 | [Доход, цены и новое заведение на стенде (этап 85)](economy-income-and-price.md) | known | bench | 85 |
+| [Ходы семей на стенде (этап 86)](family-moves.md) | known | bench | 86 |
 | [Профиль кадра: где игра тратит время (этап 58)](frame-profile.md) | known | bench | 72, 58 |
 | [Такт кадра и события устройства у нативного мода (этап 115)](frame-tick-and-device-events.md) | known | bench | 115 |
 | [Падения игры, найденные на стенде](game-crashes.md) | partial | bench | 72, 6, 14, 28, 32, 34, 49, 58, 59, 63, 99 |
@@ -82,11 +83,13 @@ updated: 2026-12-25
 | [«Играть» с записью и откатом на стенде](play-apply-revert-on-bench.md) | known | bench | 72, 21, 24 |
 | [Игрок не ходит после -stream: причина и исправление](player-not-walking-after-stream.md) | known | bench | 72, 33, 45 |
 | [Координаты игрока: чтение памяти игры стендом](player-position-memory-read.md) | known | bench | 72, 24 |
+| [Погоня, вызов полиции, заслон и взятка на стенде (этап 87)](police-chase-on-bench.md) | known | bench | 87 |
 | [Быстрый вход без сохранения: -stream и -playerspawn](quick-entry-stream-flag.md) | known | bench | 72, 32 |
 | [Сравнение кадров игры и редактора по времени суток](renderer-frame-comparison.md) | partial | bench | 72, 66, 68, 69, 70 |
 | [Подмена ресурсов в памяти: проверка на стенде (этап 100)](resources-in-memory.md) | known | bench | 100 |
 | [Сохранение после пролога: быстрый вход и точное место игрока](save-after-prologue.md) | known | bench | 72, 24, 76 |
 | [Своя переменная мода в сохранении и загрузка без мода](save-mod-variable.md) | known | bench | 76 |
+| [Сохранения: состояние объектов, точка появления и автосохранение](save-state-and-spawn.md) | known | bench | 76, 79, 80 |
 | [Сохранения при старте -stream: место игрока и бит потока](saves-with-stream-start.md) | known | bench | 72, 63, 76 |
 | [Вторая волна проверок (этап 45): сводка](second-wave-checks.md) | partial | bench | 72, 45 |
 | [Правки SimGroup и metamodel видны в кадре](simgroup-edits-visible.md) | known | bench | 72, 6, 11, 24 |

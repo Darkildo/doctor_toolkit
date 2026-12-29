@@ -343,7 +343,6 @@ update = "нет: подписок на тики и списков обновл�
 fires = "По iMsgPostSpawnInitialize, один раз: подписка — в конструкторе 0x00477DB0 (0x004084D0(0x0120E93C, 0x7FFF)); после отправки объект отписывается и выключает слушатель."
 open = [
   "Зачем после срабатывания объект подписывается на iMsgDeleteEntity (0x012067C4) и кто его шлёт, не прочитано: обработчик на него не реагирует.",
-  "Когда метка 0x137726B7 удаляется из хранилища (сброс по маске категории 0x0043CFC0), не прочитано.",
 ]
 
 [[class.TriggerAuto.on]]
@@ -1711,9 +1710,7 @@ handler = "0x006BE770"
 summary = "По сообщению атрибута 2 сравнивает состояние здания (атрибут 0) с атрибутом 1 и шлёт атрибут 3 при равенстве, иначе атрибут 4."
 update = "нет: подписок на тики и списков обновления в конструкторе, читателе и обработчике нет"
 fires = "Только по сообщению атрибута 2: одно сообщение сразу (0x00408A00) со словом данных входящего сообщения; если здание не найдено — ничего."
-open = [
-  "Значения состояния (в игре сравнивают с 3 и 4) не названы: 0x006B4860 возвращает здание+0x16C либо 1 (при битах 0x120001 флагов здание+0x34, при пустом владельце здание+0x40, либо когда 0x008C74D0(владелец) ничего не вернула или у результата стоит бит 0x20 в +0x84); что означают числа, не читано.",
-]
+open = []
 
 [[class.TestBuildingState.on]]
 msg = "attr:TestBuildingState:2"
@@ -1738,7 +1735,7 @@ i = 1
 name = "state"
 kind = "enum"
 field = "+0x54"
-does = "Число, с которым сравнивается состояние здания (0x006B4860). В игре 3 и 4 (по 28 объектов, пары на одно здание, сообщение ..._on_fire). В схеме атрибута нет."
+does = "Число, с которым сравнивается состояние здания (0x006B4860). 0 — Open, 1 — Closed, 2 — Repairing, 3 — Smoldering, 4 — Burning (имена 0x006AF7D0). 0x006B4860 отвечает 1 и когда заведение ничьё, скрыто или закрыто флагом. В игре 3 и 4 (по 28 объектов, пары на одно здание, сообщение ..._on_fire). В схеме атрибута нет."
 addr = "0x006BE770"
 conf = "exe"
 
@@ -2109,7 +2106,6 @@ open = [
   "Бит 2 (значение 2) атрибута 8: встречается в данных (значения 2, 3, 7, 10, 11), в коде класса (все обращения к +0x1C4 в 0x004C0DE0..0x004C2600) не проверяется; использование не найдено.",
   "Как часто физика вызывает слот 50 для стоящей внутри объёма сущности (каждый шаг или только при движении), не прочитано: от этого зависит, что именно значит режим атрибута 9 = 1 для неподвижной сущности.",
   "0x004088C0 (слот 2 слушателя 0x00461F30 + подписка на iMsgDeleteEntity) понят как заявка на удаление объекта, до конца не прочитан.",
-  "Кто читает пакет состояния 0x137726B7 при восстановлении, не прочитано.",
   "В фильтре 0x00903AF0 не прочитаны: объект 0x006BC8B0 у NPC с признаком 0x100 (слот +0x1C), ссылка +0x1E40 (0x007FF880; по смыслу — машина, в которой сидит), бит со значением 4 набора +0x8E0 (0x00690150), слот +0xC0 (по смыслу — здоровье > 0).",
 ]
 
@@ -8966,4 +8962,5580 @@ name = "parts_set"
 kind = "string"
 does = "Имя набора частей в `partsdb` потока машины: из каких частей она собрана."
 addr = "0x00879D90"
+conf = "exe"
+
+[class.CrimeDefinitions]
+status = "full"
+ctor = "0x00784980"
+reader = "0x00784FC0"
+handler = "0x00784DD0"
+summary = "Правила полиции одного города: пороги вызова, взятка, значки зон и 22 вида преступлений по восемь чисел. Сам объект ничего не решает: числа читает CrimeManager (*0x0112AA1C). Объект на город, у трёх городов игры отличаются город, семья, машина и преступление 5 (включено только в Майами). Для каждого вида код держит ещё два флага в таблице 0x00E52478: бит 0 (1) — нужен свидетель, бит 1 (2) — свидетель должен видеть место."
+update = "нет: сроки преступлений и зон считает CrimeManager в 0x00787B20"
+fires = "Не срабатывает: это таблица."
+open = [
+  "Кто сообщает о преступлениях 7, 12, 14 и 18, не найдено: в коде нет вызова 0x00787700 с этими числами и в файлах нет таких WitnessCrime.",
+  "Что значит бит 0 слова +0x1F54 у NPC (отличает преступление 6 от 5), не прочитано.",
+]
+
+[[class.CrimeDefinitions.on]]
+msg = "iMsgStoreEntity"
+does = "0x00784D10: запись 0x8A259734 хранилища состояния (8 байт, бит сохранения 0x0043D5C0(1)): сколько секунд ещё действует взятка (+0x7C минус время игры, не меньше 0) и полный срок (+0x80). Запись есть и без взятки — тогда в ней нули."
+sends = []
+addr = "0x00784D10"
+conf = "exe"
+
+[[class.CrimeDefinitions.on]]
+msg = "iMsgRestoreEntity"
+does = "0x00784D80: если запись 0x8A259734 есть — +0x7C = остаток плюс время игры, +0x80 = полный срок."
+sends = []
+addr = "0x00784D80"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 0
+name = "city"
+kind = "hash"
+field = "+0x84"
+does = "Город, для которого действует объект. По сообщению о смене города CrimeManager ищет объект с этим хэшем (0x00786690); без него преступления в городе не учитываются вовсе."
+addr = "0x00786690"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 1
+name = "law_family"
+kind = "hash"
+field = "+0x88"
+does = "Семья закона города (Family.1). Её атрибут 7 даёт ChaseConfigList — уровни погони; по ней же подбираются офицеры (0x0078EC90)."
+addr = "0x00782C90"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 2
+name = "foot_heat_min"
+kind = "float"
+field = "+0x50"
+does = "Жар зоны, с которого по её вызову появляются полицейские на улице. Меньшее из атрибутов 2 и 3 — порог, с которого зона считается активной (0x00786660)."
+addr = "0x00785F20"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 3
+name = "car_heat_min"
+kind = "float"
+field = "+0x54"
+does = "То же для полицейских машин."
+addr = "0x00785F20"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 4
+name = "foot_heat_max"
+kind = "float"
+field = "+0x58"
+does = "Жар, при котором пеших полицейских столько, сколько в атрибуте 7. Между порогами число растёт по прямой: доля предела, округлённая вниз, плюс один. Большее из атрибутов 4 и 5 — 100 % для значков зоны."
+addr = "0x00785F20"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 5
+name = "car_heat_max"
+kind = "float"
+field = "+0x5C"
+does = "То же для машин и атрибута 8."
+addr = "0x00785F20"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 6
+name = "marker_heat_min"
+kind = "float"
+field = "+0x78"
+does = "Значок зоны показывается, пока жар больше этого числа (0x00788720). В файлах игры не записан — ноль."
+addr = "0x00785780"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 7
+name = "max_officers"
+kind = "int"
+field = "+0x8C"
+does = "Наибольшее число пеших полицейских по вызову зоны."
+addr = "0x00786230"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 8
+name = "max_cars"
+kind = "int"
+field = "+0x90"
+does = "Наибольшее число полицейских машин по вызову зоны."
+addr = "0x00786230"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 9
+name = "max_witnesses"
+kind = "int"
+field = "+0x94"
+does = "Сколько свидетелей у зоны могут одновременно быть заняты преступлением."
+addr = "0x00785B70"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 10
+name = "response_delay"
+kind = "float"
+field = "+0x60"
+unit = "seconds"
+does = "Секунды между преступлением, после которого жар зоны достиг порога, и приездом полиции: раньше зона не становится активной."
+addr = "0x007883E0"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 11
+name = "bribe_duration"
+kind = "float"
+field = "+0x64"
+unit = "seconds"
+does = "Сколько секунд после взятки преступления семьи игрока не учитываются. Срок в +0x7C всегда берётся отсюда."
+addr = "0x00784720"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 12
+name = "bribe_total_message"
+kind = "float"
+field = "+0x68"
+unit = "seconds"
+does = "Полная длина взятки в +0x80, когда её дают сообщением iMsgBribeCops (флаг 1); нужна только полосе на экране (0x00784790). Срок всё равно берётся из атрибута 11, поэтому 800 в файлах на деле не действует."
+addr = "0x00784720"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 13
+name = "unsafe_heat"
+kind = "float"
+field = "+0x6C"
+does = "Жар зоны, с которого место считается опасным (0x00787260, спрашивает 0x00718C60)."
+addr = "0x00787260"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 14
+name = "zone_leave_margin"
+kind = "float"
+field = "+0x70"
+does = "Метры, на которые зона шире своего радиуса при проверке, в ней ли игрок."
+addr = "0x00785C70"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 15
+name = "police_car"
+kind = "guid"
+field = "+0x98"
+does = "Полицейская машина города (AICarBehavior), которую вызывает зона."
+addr = "0x00786230"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 16
+name = "own_venue_distance"
+kind = "float"
+field = "+0x74"
+does = "Метры до ближайшего заведения семьи игрока, ближе которых полиция по вызову не появляется; хранится квадрат, −1 выключает. В игре везде −1."
+addr = "0x00786E90"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 17
+name = "zone_vfx_unseen_low"
+kind = "guid"
+does = "Эффект значка зоны, пока полиция не знает, что игрок виновен, нижняя ступень."
+addr = "0x00784E10"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 18
+name = "zone_percent_unseen_low"
+kind = "float"
+does = "До какого процента жара (от большего из атрибутов 4 и 5) показывается нижняя ступень, пока полиция не знает, что игрок виновен."
+addr = "0x00784E10"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 19
+name = "zone_vfx_unseen_mid"
+kind = "guid"
+does = "Эффект значка зоны, пока полиция не знает, что игрок виновен, средняя ступень."
+addr = "0x00784E10"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 20
+name = "zone_percent_unseen_mid"
+kind = "float"
+does = "До какого процента жара показывается средняя ступень, пока полиция не знает, что игрок виновен."
+addr = "0x00784E10"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 21
+name = "zone_vfx_unseen_high"
+kind = "guid"
+does = "Эффект значка зоны, пока полиция не знает, что игрок виновен, верхняя ступень."
+addr = "0x00784E10"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 22
+name = "zone_vfx_seen_low"
+kind = "guid"
+does = "Эффект значка зоны, пока полиция видела игрока, нижняя ступень."
+addr = "0x00784E10"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 23
+name = "zone_percent_seen_low"
+kind = "float"
+does = "До какого процента жара (от большего из атрибутов 4 и 5) показывается нижняя ступень, пока полиция видела игрока."
+addr = "0x00784E10"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 24
+name = "zone_vfx_seen_mid"
+kind = "guid"
+does = "Эффект значка зоны, пока полиция видела игрока, средняя ступень."
+addr = "0x00784E10"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 25
+name = "zone_percent_seen_mid"
+kind = "float"
+does = "До какого процента жара показывается средняя ступень, пока полиция видела игрока."
+addr = "0x00784E10"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 26
+name = "zone_vfx_seen_high"
+kind = "guid"
+does = "Эффект значка зоны, пока полиция видела игрока, верхняя ступень."
+addr = "0x00784E10"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 27
+name = "map_vfx_unseen"
+kind = "guid"
+field = "+0x120"
+does = "Второй эффект зоны, пока полиция не знает игрока; в файлах игры не записан."
+addr = "0x00784EC0"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 28
+name = "map_vfx_seen"
+kind = "guid"
+field = "+0x130"
+does = "Второй эффект зоны, когда полиция видела игрока; в файлах игры не записан."
+addr = "0x00784EC0"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 29
+name = "see_flee_witnesses"
+kind = "float"
+field = "+0x144"
+does = "Преступление 0 (драка: стимул SEE_FLEE): сколько свидетелей может быть у одного преступления."
+addr = "0x00785B70"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 30
+name = "see_flee_radius"
+kind = "float"
+field = "+0x148"
+does = "Преступление 0 (драка: стимул SEE_FLEE): радиус зоны в метрах, если это преступление в ней первое."
+addr = "0x00788920"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 31
+name = "see_flee_radius_add"
+kind = "float"
+field = "+0x14C"
+does = "Преступление 0 (драка: стимул SEE_FLEE): на сколько метров зону расширяет следующее преступление."
+addr = "0x00788920"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 32
+name = "see_flee_heat"
+kind = "float"
+field = "+0x150"
+does = "Преступление 0 (драка: стимул SEE_FLEE): сколько жара преступление даёт зоне."
+addr = "0x00788920"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 33
+name = "see_flee_lifetime"
+kind = "float"
+field = "+0x154"
+unit = "seconds"
+does = "Преступление 0 (драка: стимул SEE_FLEE): сколько секунд преступление помнят; по истечении его жар и радиус снимаются разом. 0 и меньше — преступление выключено."
+addr = "0x00788F30"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 34
+name = "see_flee_repeat_time"
+kind = "float"
+field = "+0x158"
+unit = "seconds"
+does = "Преступление 0 (драка: стимул SEE_FLEE): секунды, в которые такое же преступление того же виновного рядом не считается новым; −1 — всегда."
+addr = "0x00788430"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 35
+name = "see_flee_repeat_distance"
+kind = "float"
+field = "+0x15C"
+does = "Преступление 0 (драка: стимул SEE_FLEE): метры, ближе которых такое же преступление не считается новым (хранится квадрат); −1 — любые."
+addr = "0x00788430"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 36
+name = "see_flee_witness_distance"
+kind = "float"
+field = "+0x160"
+does = "Преступление 0 (драка: стимул SEE_FLEE): наибольшее расстояние до свидетеля в метрах (хранится квадрат); −1 — любое."
+addr = "0x00786DA0"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 37
+name = "gunshot_witnesses"
+kind = "float"
+field = "+0x168"
+does = "Преступление 1 (выстрел: стимул HEAR_GUNSHOT): сколько свидетелей может быть у одного преступления."
+addr = "0x00785B70"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 38
+name = "gunshot_radius"
+kind = "float"
+field = "+0x16C"
+does = "Преступление 1 (выстрел: стимул HEAR_GUNSHOT): радиус зоны в метрах, если это преступление в ней первое."
+addr = "0x00788920"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 39
+name = "gunshot_radius_add"
+kind = "float"
+field = "+0x170"
+does = "Преступление 1 (выстрел: стимул HEAR_GUNSHOT): на сколько метров зону расширяет следующее преступление."
+addr = "0x00788920"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 40
+name = "gunshot_heat"
+kind = "float"
+field = "+0x174"
+does = "Преступление 1 (выстрел: стимул HEAR_GUNSHOT): сколько жара преступление даёт зоне."
+addr = "0x00788920"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 41
+name = "gunshot_lifetime"
+kind = "float"
+field = "+0x178"
+unit = "seconds"
+does = "Преступление 1 (выстрел: стимул HEAR_GUNSHOT): сколько секунд преступление помнят; по истечении его жар и радиус снимаются разом. 0 и меньше — преступление выключено."
+addr = "0x00788F30"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 42
+name = "gunshot_repeat_time"
+kind = "float"
+field = "+0x17C"
+unit = "seconds"
+does = "Преступление 1 (выстрел: стимул HEAR_GUNSHOT): секунды, в которые такое же преступление того же виновного рядом не считается новым; −1 — всегда."
+addr = "0x00788430"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 43
+name = "gunshot_repeat_distance"
+kind = "float"
+field = "+0x180"
+does = "Преступление 1 (выстрел: стимул HEAR_GUNSHOT): метры, ближе которых такое же преступление не считается новым (хранится квадрат); −1 — любые."
+addr = "0x00788430"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 44
+name = "gunshot_witness_distance"
+kind = "float"
+field = "+0x184"
+does = "Преступление 1 (выстрел: стимул HEAR_GUNSHOT): наибольшее расстояние до свидетеля в метрах (хранится квадрат); −1 — любое."
+addr = "0x00786DA0"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 45
+name = "explosion_witnesses"
+kind = "float"
+field = "+0x18C"
+does = "Преступление 2 (взрыв: стимул HEAR_EXPLOSION): сколько свидетелей может быть у одного преступления."
+addr = "0x00785B70"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 46
+name = "explosion_radius"
+kind = "float"
+field = "+0x190"
+does = "Преступление 2 (взрыв: стимул HEAR_EXPLOSION): радиус зоны в метрах, если это преступление в ней первое."
+addr = "0x00788920"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 47
+name = "explosion_radius_add"
+kind = "float"
+field = "+0x194"
+does = "Преступление 2 (взрыв: стимул HEAR_EXPLOSION): на сколько метров зону расширяет следующее преступление."
+addr = "0x00788920"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 48
+name = "explosion_heat"
+kind = "float"
+field = "+0x198"
+does = "Преступление 2 (взрыв: стимул HEAR_EXPLOSION): сколько жара преступление даёт зоне."
+addr = "0x00788920"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 49
+name = "explosion_lifetime"
+kind = "float"
+field = "+0x19C"
+unit = "seconds"
+does = "Преступление 2 (взрыв: стимул HEAR_EXPLOSION): сколько секунд преступление помнят; по истечении его жар и радиус снимаются разом. 0 и меньше — преступление выключено."
+addr = "0x00788F30"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 50
+name = "explosion_repeat_time"
+kind = "float"
+field = "+0x1A0"
+unit = "seconds"
+does = "Преступление 2 (взрыв: стимул HEAR_EXPLOSION): секунды, в которые такое же преступление того же виновного рядом не считается новым; −1 — всегда."
+addr = "0x00788430"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 51
+name = "explosion_repeat_distance"
+kind = "float"
+field = "+0x1A4"
+does = "Преступление 2 (взрыв: стимул HEAR_EXPLOSION): метры, ближе которых такое же преступление не считается новым (хранится квадрат); −1 — любые."
+addr = "0x00788430"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 52
+name = "explosion_witness_distance"
+kind = "float"
+field = "+0x1A8"
+does = "Преступление 2 (взрыв: стимул HEAR_EXPLOSION): наибольшее расстояние до свидетеля в метрах (хранится квадрат); −1 — любое."
+addr = "0x00786DA0"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 53
+name = "robbery_witnesses"
+kind = "float"
+field = "+0x1B0"
+does = "Преступление 3 (ограбление сейфа и тревога: сообщают только объекты WitnessCrime (9 из 12)): сколько свидетелей может быть у одного преступления."
+addr = "0x00785B70"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 54
+name = "robbery_radius"
+kind = "float"
+field = "+0x1B4"
+does = "Преступление 3 (ограбление сейфа и тревога: сообщают только объекты WitnessCrime (9 из 12)): радиус зоны в метрах, если это преступление в ней первое."
+addr = "0x00788920"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 55
+name = "robbery_radius_add"
+kind = "float"
+field = "+0x1B8"
+does = "Преступление 3 (ограбление сейфа и тревога: сообщают только объекты WitnessCrime (9 из 12)): на сколько метров зону расширяет следующее преступление."
+addr = "0x00788920"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 56
+name = "robbery_heat"
+kind = "float"
+field = "+0x1BC"
+does = "Преступление 3 (ограбление сейфа и тревога: сообщают только объекты WitnessCrime (9 из 12)): сколько жара преступление даёт зоне."
+addr = "0x00788920"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 57
+name = "robbery_lifetime"
+kind = "float"
+field = "+0x1C0"
+unit = "seconds"
+does = "Преступление 3 (ограбление сейфа и тревога: сообщают только объекты WitnessCrime (9 из 12)): сколько секунд преступление помнят; по истечении его жар и радиус снимаются разом. 0 и меньше — преступление выключено."
+addr = "0x00788F30"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 58
+name = "robbery_repeat_time"
+kind = "float"
+field = "+0x1C4"
+unit = "seconds"
+does = "Преступление 3 (ограбление сейфа и тревога: сообщают только объекты WitnessCrime (9 из 12)): секунды, в которые такое же преступление того же виновного рядом не считается новым; −1 — всегда."
+addr = "0x00788430"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 59
+name = "robbery_repeat_distance"
+kind = "float"
+field = "+0x1C8"
+does = "Преступление 3 (ограбление сейфа и тревога: сообщают только объекты WitnessCrime (9 из 12)): метры, ближе которых такое же преступление не считается новым (хранится квадрат); −1 — любые."
+addr = "0x00788430"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 60
+name = "robbery_witness_distance"
+kind = "float"
+field = "+0x1CC"
+does = "Преступление 3 (ограбление сейфа и тревога: сообщают только объекты WitnessCrime (9 из 12)): наибольшее расстояние до свидетеля в метрах (хранится квадрат); −1 — любое."
+addr = "0x00786DA0"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 61
+name = "weapon_witnesses"
+kind = "float"
+field = "+0x1D4"
+does = "Преступление 4 (оружие на виду: стимулы SEE_WEAPON и SEE_WEAPON_EXPLOSIVE): сколько свидетелей может быть у одного преступления."
+addr = "0x00785B70"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 62
+name = "weapon_radius"
+kind = "float"
+field = "+0x1D8"
+does = "Преступление 4 (оружие на виду: стимулы SEE_WEAPON и SEE_WEAPON_EXPLOSIVE): радиус зоны в метрах, если это преступление в ней первое."
+addr = "0x00788920"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 63
+name = "weapon_radius_add"
+kind = "float"
+field = "+0x1DC"
+does = "Преступление 4 (оружие на виду: стимулы SEE_WEAPON и SEE_WEAPON_EXPLOSIVE): на сколько метров зону расширяет следующее преступление."
+addr = "0x00788920"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 64
+name = "weapon_heat"
+kind = "float"
+field = "+0x1E0"
+does = "Преступление 4 (оружие на виду: стимулы SEE_WEAPON и SEE_WEAPON_EXPLOSIVE): сколько жара преступление даёт зоне."
+addr = "0x00788920"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 65
+name = "weapon_lifetime"
+kind = "float"
+field = "+0x1E4"
+unit = "seconds"
+does = "Преступление 4 (оружие на виду: стимулы SEE_WEAPON и SEE_WEAPON_EXPLOSIVE): сколько секунд преступление помнят; по истечении его жар и радиус снимаются разом. 0 и меньше — преступление выключено."
+addr = "0x00788F30"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 66
+name = "weapon_repeat_time"
+kind = "float"
+field = "+0x1E8"
+unit = "seconds"
+does = "Преступление 4 (оружие на виду: стимулы SEE_WEAPON и SEE_WEAPON_EXPLOSIVE): секунды, в которые такое же преступление того же виновного рядом не считается новым; −1 — всегда."
+addr = "0x00788430"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 67
+name = "weapon_repeat_distance"
+kind = "float"
+field = "+0x1EC"
+does = "Преступление 4 (оружие на виду: стимулы SEE_WEAPON и SEE_WEAPON_EXPLOSIVE): метры, ближе которых такое же преступление не считается новым (хранится квадрат); −1 — любые."
+addr = "0x00788430"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 68
+name = "weapon_witness_distance"
+kind = "float"
+field = "+0x1F0"
+does = "Преступление 4 (оружие на виду: стимулы SEE_WEAPON и SEE_WEAPON_EXPLOSIVE): наибольшее расстояние до свидетеля в метрах (хранится квадрат); −1 — любое."
+addr = "0x00786DA0"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 69
+name = "fight_witnesses"
+kind = "float"
+field = "+0x1F8"
+does = "Преступление 5 (удачная драка на глазах: стимул SEE_FIGHTING_SUCCESS): сколько свидетелей может быть у одного преступления."
+addr = "0x00785B70"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 70
+name = "fight_radius"
+kind = "float"
+field = "+0x1FC"
+does = "Преступление 5 (удачная драка на глазах: стимул SEE_FIGHTING_SUCCESS): радиус зоны в метрах, если это преступление в ней первое."
+addr = "0x00788920"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 71
+name = "fight_radius_add"
+kind = "float"
+field = "+0x200"
+does = "Преступление 5 (удачная драка на глазах: стимул SEE_FIGHTING_SUCCESS): на сколько метров зону расширяет следующее преступление."
+addr = "0x00788920"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 72
+name = "fight_heat"
+kind = "float"
+field = "+0x204"
+does = "Преступление 5 (удачная драка на глазах: стимул SEE_FIGHTING_SUCCESS): сколько жара преступление даёт зоне."
+addr = "0x00788920"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 73
+name = "fight_lifetime"
+kind = "float"
+field = "+0x208"
+unit = "seconds"
+does = "Преступление 5 (удачная драка на глазах: стимул SEE_FIGHTING_SUCCESS): сколько секунд преступление помнят; по истечении его жар и радиус снимаются разом. 0 и меньше — преступление выключено."
+addr = "0x00788F30"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 74
+name = "fight_repeat_time"
+kind = "float"
+field = "+0x20C"
+unit = "seconds"
+does = "Преступление 5 (удачная драка на глазах: стимул SEE_FIGHTING_SUCCESS): секунды, в которые такое же преступление того же виновного рядом не считается новым; −1 — всегда."
+addr = "0x00788430"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 75
+name = "fight_repeat_distance"
+kind = "float"
+field = "+0x210"
+does = "Преступление 5 (удачная драка на глазах: стимул SEE_FIGHTING_SUCCESS): метры, ближе которых такое же преступление не считается новым (хранится квадрат); −1 — любые."
+addr = "0x00788430"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 76
+name = "fight_witness_distance"
+kind = "float"
+field = "+0x214"
+does = "Преступление 5 (удачная драка на глазах: стимул SEE_FIGHTING_SUCCESS): наибольшее расстояние до свидетеля в метрах (хранится квадрат); −1 — любое."
+addr = "0x00786DA0"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 77
+name = "fight_flagged_witnesses"
+kind = "float"
+field = "+0x21C"
+does = "Преступление 6 (то же, если у NPC стоит бит 0 слова +0x1F54): сколько свидетелей может быть у одного преступления."
+addr = "0x00785B70"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 78
+name = "fight_flagged_radius"
+kind = "float"
+field = "+0x220"
+does = "Преступление 6 (то же, если у NPC стоит бит 0 слова +0x1F54): радиус зоны в метрах, если это преступление в ней первое."
+addr = "0x00788920"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 79
+name = "fight_flagged_radius_add"
+kind = "float"
+field = "+0x224"
+does = "Преступление 6 (то же, если у NPC стоит бит 0 слова +0x1F54): на сколько метров зону расширяет следующее преступление."
+addr = "0x00788920"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 80
+name = "fight_flagged_heat"
+kind = "float"
+field = "+0x228"
+does = "Преступление 6 (то же, если у NPC стоит бит 0 слова +0x1F54): сколько жара преступление даёт зоне."
+addr = "0x00788920"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 81
+name = "fight_flagged_lifetime"
+kind = "float"
+field = "+0x22C"
+unit = "seconds"
+does = "Преступление 6 (то же, если у NPC стоит бит 0 слова +0x1F54): сколько секунд преступление помнят; по истечении его жар и радиус снимаются разом. 0 и меньше — преступление выключено."
+addr = "0x00788F30"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 82
+name = "fight_flagged_repeat_time"
+kind = "float"
+field = "+0x230"
+unit = "seconds"
+does = "Преступление 6 (то же, если у NPC стоит бит 0 слова +0x1F54): секунды, в которые такое же преступление того же виновного рядом не считается новым; −1 — всегда."
+addr = "0x00788430"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 83
+name = "fight_flagged_repeat_distance"
+kind = "float"
+field = "+0x234"
+does = "Преступление 6 (то же, если у NPC стоит бит 0 слова +0x1F54): метры, ближе которых такое же преступление не считается новым (хранится квадрат); −1 — любые."
+addr = "0x00788430"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 84
+name = "fight_flagged_witness_distance"
+kind = "float"
+field = "+0x238"
+does = "Преступление 6 (то же, если у NPC стоит бит 0 слова +0x1F54): наибольшее расстояние до свидетеля в метрах (хранится квадрат); −1 — любое."
+addr = "0x00786DA0"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 85
+name = "crime_7_witnesses"
+kind = "float"
+field = "+0x240"
+does = "Преступление 7 (кто сообщает о нём, не найдено): сколько свидетелей может быть у одного преступления."
+addr = "0x00785B70"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 86
+name = "crime_7_radius"
+kind = "float"
+field = "+0x244"
+does = "Преступление 7 (кто сообщает о нём, не найдено): радиус зоны в метрах, если это преступление в ней первое."
+addr = "0x00788920"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 87
+name = "crime_7_radius_add"
+kind = "float"
+field = "+0x248"
+does = "Преступление 7 (кто сообщает о нём, не найдено): на сколько метров зону расширяет следующее преступление."
+addr = "0x00788920"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 88
+name = "crime_7_heat"
+kind = "float"
+field = "+0x24C"
+does = "Преступление 7 (кто сообщает о нём, не найдено): сколько жара преступление даёт зоне."
+addr = "0x00788920"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 89
+name = "crime_7_lifetime"
+kind = "float"
+field = "+0x250"
+unit = "seconds"
+does = "Преступление 7 (кто сообщает о нём, не найдено): сколько секунд преступление помнят; по истечении его жар и радиус снимаются разом. 0 и меньше — преступление выключено."
+addr = "0x00788F30"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 90
+name = "crime_7_repeat_time"
+kind = "float"
+field = "+0x254"
+unit = "seconds"
+does = "Преступление 7 (кто сообщает о нём, не найдено): секунды, в которые такое же преступление того же виновного рядом не считается новым; −1 — всегда."
+addr = "0x00788430"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 91
+name = "crime_7_repeat_distance"
+kind = "float"
+field = "+0x258"
+does = "Преступление 7 (кто сообщает о нём, не найдено): метры, ближе которых такое же преступление не считается новым (хранится квадрат); −1 — любые."
+addr = "0x00788430"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 92
+name = "crime_7_witness_distance"
+kind = "float"
+field = "+0x25C"
+does = "Преступление 7 (кто сообщает о нём, не найдено): наибольшее расстояние до свидетеля в метрах (хранится квадрат); −1 — любое."
+addr = "0x00786DA0"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 93
+name = "death_witnesses"
+kind = "float"
+field = "+0x264"
+does = "Преступление 8 (убийство на глазах: стимул SEE_DEATH, прочие жертвы): сколько свидетелей может быть у одного преступления."
+addr = "0x00785B70"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 94
+name = "death_radius"
+kind = "float"
+field = "+0x268"
+does = "Преступление 8 (убийство на глазах: стимул SEE_DEATH, прочие жертвы): радиус зоны в метрах, если это преступление в ней первое."
+addr = "0x00788920"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 95
+name = "death_radius_add"
+kind = "float"
+field = "+0x26C"
+does = "Преступление 8 (убийство на глазах: стимул SEE_DEATH, прочие жертвы): на сколько метров зону расширяет следующее преступление."
+addr = "0x00788920"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 96
+name = "death_heat"
+kind = "float"
+field = "+0x270"
+does = "Преступление 8 (убийство на глазах: стимул SEE_DEATH, прочие жертвы): сколько жара преступление даёт зоне."
+addr = "0x00788920"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 97
+name = "death_lifetime"
+kind = "float"
+field = "+0x274"
+unit = "seconds"
+does = "Преступление 8 (убийство на глазах: стимул SEE_DEATH, прочие жертвы): сколько секунд преступление помнят; по истечении его жар и радиус снимаются разом. 0 и меньше — преступление выключено."
+addr = "0x00788F30"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 98
+name = "death_repeat_time"
+kind = "float"
+field = "+0x278"
+unit = "seconds"
+does = "Преступление 8 (убийство на глазах: стимул SEE_DEATH, прочие жертвы): секунды, в которые такое же преступление того же виновного рядом не считается новым; −1 — всегда."
+addr = "0x00788430"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 99
+name = "death_repeat_distance"
+kind = "float"
+field = "+0x27C"
+does = "Преступление 8 (убийство на глазах: стимул SEE_DEATH, прочие жертвы): метры, ближе которых такое же преступление не считается новым (хранится квадрат); −1 — любые."
+addr = "0x00788430"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 100
+name = "death_witness_distance"
+kind = "float"
+field = "+0x280"
+does = "Преступление 8 (убийство на глазах: стимул SEE_DEATH, прочие жертвы): наибольшее расстояние до свидетеля в метрах (хранится квадрат); −1 — любое."
+addr = "0x00786DA0"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 101
+name = "death_gangster_witnesses"
+kind = "float"
+field = "+0x288"
+does = "Преступление 9 (убийство: SEE_DEATH, род стороны жертвы 3 (бандит)): сколько свидетелей может быть у одного преступления."
+addr = "0x00785B70"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 102
+name = "death_gangster_radius"
+kind = "float"
+field = "+0x28C"
+does = "Преступление 9 (убийство: SEE_DEATH, род стороны жертвы 3 (бандит)): радиус зоны в метрах, если это преступление в ней первое."
+addr = "0x00788920"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 103
+name = "death_gangster_radius_add"
+kind = "float"
+field = "+0x290"
+does = "Преступление 9 (убийство: SEE_DEATH, род стороны жертвы 3 (бандит)): на сколько метров зону расширяет следующее преступление."
+addr = "0x00788920"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 104
+name = "death_gangster_heat"
+kind = "float"
+field = "+0x294"
+does = "Преступление 9 (убийство: SEE_DEATH, род стороны жертвы 3 (бандит)): сколько жара преступление даёт зоне."
+addr = "0x00788920"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 105
+name = "death_gangster_lifetime"
+kind = "float"
+field = "+0x298"
+unit = "seconds"
+does = "Преступление 9 (убийство: SEE_DEATH, род стороны жертвы 3 (бандит)): сколько секунд преступление помнят; по истечении его жар и радиус снимаются разом. 0 и меньше — преступление выключено."
+addr = "0x00788F30"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 106
+name = "death_gangster_repeat_time"
+kind = "float"
+field = "+0x29C"
+unit = "seconds"
+does = "Преступление 9 (убийство: SEE_DEATH, род стороны жертвы 3 (бандит)): секунды, в которые такое же преступление того же виновного рядом не считается новым; −1 — всегда."
+addr = "0x00788430"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 107
+name = "death_gangster_repeat_distance"
+kind = "float"
+field = "+0x2A0"
+does = "Преступление 9 (убийство: SEE_DEATH, род стороны жертвы 3 (бандит)): метры, ближе которых такое же преступление не считается новым (хранится квадрат); −1 — любые."
+addr = "0x00788430"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 108
+name = "death_gangster_witness_distance"
+kind = "float"
+field = "+0x2A4"
+does = "Преступление 9 (убийство: SEE_DEATH, род стороны жертвы 3 (бандит)): наибольшее расстояние до свидетеля в метрах (хранится квадрат); −1 — любое."
+addr = "0x00786DA0"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 109
+name = "death_law_witnesses"
+kind = "float"
+field = "+0x2AC"
+does = "Преступление 10 (убийство: SEE_DEATH, род стороны жертвы 2 (закон)): сколько свидетелей может быть у одного преступления."
+addr = "0x00785B70"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 110
+name = "death_law_radius"
+kind = "float"
+field = "+0x2B0"
+does = "Преступление 10 (убийство: SEE_DEATH, род стороны жертвы 2 (закон)): радиус зоны в метрах, если это преступление в ней первое."
+addr = "0x00788920"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 111
+name = "death_law_radius_add"
+kind = "float"
+field = "+0x2B4"
+does = "Преступление 10 (убийство: SEE_DEATH, род стороны жертвы 2 (закон)): на сколько метров зону расширяет следующее преступление."
+addr = "0x00788920"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 112
+name = "death_law_heat"
+kind = "float"
+field = "+0x2B8"
+does = "Преступление 10 (убийство: SEE_DEATH, род стороны жертвы 2 (закон)): сколько жара преступление даёт зоне."
+addr = "0x00788920"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 113
+name = "death_law_lifetime"
+kind = "float"
+field = "+0x2BC"
+unit = "seconds"
+does = "Преступление 10 (убийство: SEE_DEATH, род стороны жертвы 2 (закон)): сколько секунд преступление помнят; по истечении его жар и радиус снимаются разом. 0 и меньше — преступление выключено."
+addr = "0x00788F30"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 114
+name = "death_law_repeat_time"
+kind = "float"
+field = "+0x2C0"
+unit = "seconds"
+does = "Преступление 10 (убийство: SEE_DEATH, род стороны жертвы 2 (закон)): секунды, в которые такое же преступление того же виновного рядом не считается новым; −1 — всегда."
+addr = "0x00788430"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 115
+name = "death_law_repeat_distance"
+kind = "float"
+field = "+0x2C4"
+does = "Преступление 10 (убийство: SEE_DEATH, род стороны жертвы 2 (закон)): метры, ближе которых такое же преступление не считается новым (хранится квадрат); −1 — любые."
+addr = "0x00788430"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 116
+name = "death_law_witness_distance"
+kind = "float"
+field = "+0x2C8"
+does = "Преступление 10 (убийство: SEE_DEATH, род стороны жертвы 2 (закон)): наибольшее расстояние до свидетеля в метрах (хранится квадрат); −1 — любое."
+addr = "0x00786DA0"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 117
+name = "death_flagged_witnesses"
+kind = "float"
+field = "+0x2D0"
+does = "Преступление 11 (убийство: SEE_DEATH, у жертвы стоит флаг бит 0): сколько свидетелей может быть у одного преступления."
+addr = "0x00785B70"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 118
+name = "death_flagged_radius"
+kind = "float"
+field = "+0x2D4"
+does = "Преступление 11 (убийство: SEE_DEATH, у жертвы стоит флаг бит 0): радиус зоны в метрах, если это преступление в ней первое."
+addr = "0x00788920"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 119
+name = "death_flagged_radius_add"
+kind = "float"
+field = "+0x2D8"
+does = "Преступление 11 (убийство: SEE_DEATH, у жертвы стоит флаг бит 0): на сколько метров зону расширяет следующее преступление."
+addr = "0x00788920"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 120
+name = "death_flagged_heat"
+kind = "float"
+field = "+0x2DC"
+does = "Преступление 11 (убийство: SEE_DEATH, у жертвы стоит флаг бит 0): сколько жара преступление даёт зоне."
+addr = "0x00788920"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 121
+name = "death_flagged_lifetime"
+kind = "float"
+field = "+0x2E0"
+unit = "seconds"
+does = "Преступление 11 (убийство: SEE_DEATH, у жертвы стоит флаг бит 0): сколько секунд преступление помнят; по истечении его жар и радиус снимаются разом. 0 и меньше — преступление выключено."
+addr = "0x00788F30"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 122
+name = "death_flagged_repeat_time"
+kind = "float"
+field = "+0x2E4"
+unit = "seconds"
+does = "Преступление 11 (убийство: SEE_DEATH, у жертвы стоит флаг бит 0): секунды, в которые такое же преступление того же виновного рядом не считается новым; −1 — всегда."
+addr = "0x00788430"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 123
+name = "death_flagged_repeat_distance"
+kind = "float"
+field = "+0x2E8"
+does = "Преступление 11 (убийство: SEE_DEATH, у жертвы стоит флаг бит 0): метры, ближе которых такое же преступление не считается новым (хранится квадрат); −1 — любые."
+addr = "0x00788430"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 124
+name = "death_flagged_witness_distance"
+kind = "float"
+field = "+0x2EC"
+does = "Преступление 11 (убийство: SEE_DEATH, у жертвы стоит флаг бит 0): наибольшее расстояние до свидетеля в метрах (хранится квадрат); −1 — любое."
+addr = "0x00786DA0"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 125
+name = "crime_12_witnesses"
+kind = "float"
+field = "+0x2F4"
+does = "Преступление 12 (кто сообщает о нём, не найдено): сколько свидетелей может быть у одного преступления."
+addr = "0x00785B70"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 126
+name = "crime_12_radius"
+kind = "float"
+field = "+0x2F8"
+does = "Преступление 12 (кто сообщает о нём, не найдено): радиус зоны в метрах, если это преступление в ней первое."
+addr = "0x00788920"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 127
+name = "crime_12_radius_add"
+kind = "float"
+field = "+0x2FC"
+does = "Преступление 12 (кто сообщает о нём, не найдено): на сколько метров зону расширяет следующее преступление."
+addr = "0x00788920"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 128
+name = "crime_12_heat"
+kind = "float"
+field = "+0x300"
+does = "Преступление 12 (кто сообщает о нём, не найдено): сколько жара преступление даёт зоне."
+addr = "0x00788920"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 129
+name = "crime_12_lifetime"
+kind = "float"
+field = "+0x304"
+unit = "seconds"
+does = "Преступление 12 (кто сообщает о нём, не найдено): сколько секунд преступление помнят; по истечении его жар и радиус снимаются разом. 0 и меньше — преступление выключено."
+addr = "0x00788F30"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 130
+name = "crime_12_repeat_time"
+kind = "float"
+field = "+0x308"
+unit = "seconds"
+does = "Преступление 12 (кто сообщает о нём, не найдено): секунды, в которые такое же преступление того же виновного рядом не считается новым; −1 — всегда."
+addr = "0x00788430"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 131
+name = "crime_12_repeat_distance"
+kind = "float"
+field = "+0x30C"
+does = "Преступление 12 (кто сообщает о нём, не найдено): метры, ближе которых такое же преступление не считается новым (хранится квадрат); −1 — любые."
+addr = "0x00788430"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 132
+name = "crime_12_witness_distance"
+kind = "float"
+field = "+0x310"
+does = "Преступление 12 (кто сообщает о нём, не найдено): наибольшее расстояние до свидетеля в метрах (хранится квадрат); −1 — любое."
+addr = "0x00786DA0"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 133
+name = "mission_witnesses"
+kind = "float"
+field = "+0x318"
+does = "Преступление 13 (задание: сообщают два объекта WitnessCrime): сколько свидетелей может быть у одного преступления."
+addr = "0x00785B70"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 134
+name = "mission_radius"
+kind = "float"
+field = "+0x31C"
+does = "Преступление 13 (задание: сообщают два объекта WitnessCrime): радиус зоны в метрах, если это преступление в ней первое."
+addr = "0x00788920"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 135
+name = "mission_radius_add"
+kind = "float"
+field = "+0x320"
+does = "Преступление 13 (задание: сообщают два объекта WitnessCrime): на сколько метров зону расширяет следующее преступление."
+addr = "0x00788920"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 136
+name = "mission_heat"
+kind = "float"
+field = "+0x324"
+does = "Преступление 13 (задание: сообщают два объекта WitnessCrime): сколько жара преступление даёт зоне."
+addr = "0x00788920"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 137
+name = "mission_lifetime"
+kind = "float"
+field = "+0x328"
+unit = "seconds"
+does = "Преступление 13 (задание: сообщают два объекта WitnessCrime): сколько секунд преступление помнят; по истечении его жар и радиус снимаются разом. 0 и меньше — преступление выключено."
+addr = "0x00788F30"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 138
+name = "mission_repeat_time"
+kind = "float"
+field = "+0x32C"
+unit = "seconds"
+does = "Преступление 13 (задание: сообщают два объекта WitnessCrime): секунды, в которые такое же преступление того же виновного рядом не считается новым; −1 — всегда."
+addr = "0x00788430"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 139
+name = "mission_repeat_distance"
+kind = "float"
+field = "+0x330"
+does = "Преступление 13 (задание: сообщают два объекта WitnessCrime): метры, ближе которых такое же преступление не считается новым (хранится квадрат); −1 — любые."
+addr = "0x00788430"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 140
+name = "mission_witness_distance"
+kind = "float"
+field = "+0x334"
+does = "Преступление 13 (задание: сообщают два объекта WitnessCrime): наибольшее расстояние до свидетеля в метрах (хранится квадрат); −1 — любое."
+addr = "0x00786DA0"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 141
+name = "crime_14_witnesses"
+kind = "float"
+field = "+0x33C"
+does = "Преступление 14 (кто сообщает о нём, не найдено): сколько свидетелей может быть у одного преступления."
+addr = "0x00785B70"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 142
+name = "crime_14_radius"
+kind = "float"
+field = "+0x340"
+does = "Преступление 14 (кто сообщает о нём, не найдено): радиус зоны в метрах, если это преступление в ней первое."
+addr = "0x00788920"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 143
+name = "crime_14_radius_add"
+kind = "float"
+field = "+0x344"
+does = "Преступление 14 (кто сообщает о нём, не найдено): на сколько метров зону расширяет следующее преступление."
+addr = "0x00788920"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 144
+name = "crime_14_heat"
+kind = "float"
+field = "+0x348"
+does = "Преступление 14 (кто сообщает о нём, не найдено): сколько жара преступление даёт зоне."
+addr = "0x00788920"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 145
+name = "crime_14_lifetime"
+kind = "float"
+field = "+0x34C"
+unit = "seconds"
+does = "Преступление 14 (кто сообщает о нём, не найдено): сколько секунд преступление помнят; по истечении его жар и радиус снимаются разом. 0 и меньше — преступление выключено."
+addr = "0x00788F30"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 146
+name = "crime_14_repeat_time"
+kind = "float"
+field = "+0x350"
+unit = "seconds"
+does = "Преступление 14 (кто сообщает о нём, не найдено): секунды, в которые такое же преступление того же виновного рядом не считается новым; −1 — всегда."
+addr = "0x00788430"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 147
+name = "crime_14_repeat_distance"
+kind = "float"
+field = "+0x354"
+does = "Преступление 14 (кто сообщает о нём, не найдено): метры, ближе которых такое же преступление не считается новым (хранится квадрат); −1 — любые."
+addr = "0x00788430"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 148
+name = "crime_14_witness_distance"
+kind = "float"
+field = "+0x358"
+does = "Преступление 14 (кто сообщает о нём, не найдено): наибольшее расстояние до свидетеля в метрах (хранится квадрат); −1 — любое."
+addr = "0x00786DA0"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 149
+name = "death_damage3_witnesses"
+kind = "float"
+field = "+0x360"
+does = "Преступление 15 (убийство с видом урона 3 (вероятно, машиной)): сколько свидетелей может быть у одного преступления."
+addr = "0x00785B70"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 150
+name = "death_damage3_radius"
+kind = "float"
+field = "+0x364"
+does = "Преступление 15 (убийство с видом урона 3 (вероятно, машиной)): радиус зоны в метрах, если это преступление в ней первое."
+addr = "0x00788920"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 151
+name = "death_damage3_radius_add"
+kind = "float"
+field = "+0x368"
+does = "Преступление 15 (убийство с видом урона 3 (вероятно, машиной)): на сколько метров зону расширяет следующее преступление."
+addr = "0x00788920"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 152
+name = "death_damage3_heat"
+kind = "float"
+field = "+0x36C"
+does = "Преступление 15 (убийство с видом урона 3 (вероятно, машиной)): сколько жара преступление даёт зоне."
+addr = "0x00788920"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 153
+name = "death_damage3_lifetime"
+kind = "float"
+field = "+0x370"
+unit = "seconds"
+does = "Преступление 15 (убийство с видом урона 3 (вероятно, машиной)): сколько секунд преступление помнят; по истечении его жар и радиус снимаются разом. 0 и меньше — преступление выключено."
+addr = "0x00788F30"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 154
+name = "death_damage3_repeat_time"
+kind = "float"
+field = "+0x374"
+unit = "seconds"
+does = "Преступление 15 (убийство с видом урона 3 (вероятно, машиной)): секунды, в которые такое же преступление того же виновного рядом не считается новым; −1 — всегда."
+addr = "0x00788430"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 155
+name = "death_damage3_repeat_distance"
+kind = "float"
+field = "+0x378"
+does = "Преступление 15 (убийство с видом урона 3 (вероятно, машиной)): метры, ближе которых такое же преступление не считается новым (хранится квадрат); −1 — любые."
+addr = "0x00788430"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 156
+name = "death_damage3_witness_distance"
+kind = "float"
+field = "+0x37C"
+does = "Преступление 15 (убийство с видом урона 3 (вероятно, машиной)): наибольшее расстояние до свидетеля в метрах (хранится квадрат); −1 — любое."
+addr = "0x00786DA0"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 157
+name = "death_damage3_flagged_witnesses"
+kind = "float"
+field = "+0x384"
+does = "Преступление 16 (то же, если у жертвы стоит флаг): сколько свидетелей может быть у одного преступления."
+addr = "0x00785B70"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 158
+name = "death_damage3_flagged_radius"
+kind = "float"
+field = "+0x388"
+does = "Преступление 16 (то же, если у жертвы стоит флаг): радиус зоны в метрах, если это преступление в ней первое."
+addr = "0x00788920"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 159
+name = "death_damage3_flagged_radius_add"
+kind = "float"
+field = "+0x38C"
+does = "Преступление 16 (то же, если у жертвы стоит флаг): на сколько метров зону расширяет следующее преступление."
+addr = "0x00788920"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 160
+name = "death_damage3_flagged_heat"
+kind = "float"
+field = "+0x390"
+does = "Преступление 16 (то же, если у жертвы стоит флаг): сколько жара преступление даёт зоне."
+addr = "0x00788920"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 161
+name = "death_damage3_flagged_lifetime"
+kind = "float"
+field = "+0x394"
+unit = "seconds"
+does = "Преступление 16 (то же, если у жертвы стоит флаг): сколько секунд преступление помнят; по истечении его жар и радиус снимаются разом. 0 и меньше — преступление выключено."
+addr = "0x00788F30"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 162
+name = "death_damage3_flagged_repeat_time"
+kind = "float"
+field = "+0x398"
+unit = "seconds"
+does = "Преступление 16 (то же, если у жертвы стоит флаг): секунды, в которые такое же преступление того же виновного рядом не считается новым; −1 — всегда."
+addr = "0x00788430"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 163
+name = "death_damage3_flagged_repeat_distance"
+kind = "float"
+field = "+0x39C"
+does = "Преступление 16 (то же, если у жертвы стоит флаг): метры, ближе которых такое же преступление не считается новым (хранится квадрат); −1 — любые."
+addr = "0x00788430"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 164
+name = "death_damage3_flagged_witness_distance"
+kind = "float"
+field = "+0x3A0"
+does = "Преступление 16 (то же, если у жертвы стоит флаг): наибольшее расстояние до свидетеля в метрах (хранится квадрат); −1 — любое."
+addr = "0x00786DA0"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 165
+name = "hijack_witnesses"
+kind = "float"
+field = "+0x3A8"
+does = "Преступление 17 (угон машины: стимул HEAR_HIJACK): сколько свидетелей может быть у одного преступления."
+addr = "0x00785B70"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 166
+name = "hijack_radius"
+kind = "float"
+field = "+0x3AC"
+does = "Преступление 17 (угон машины: стимул HEAR_HIJACK): радиус зоны в метрах, если это преступление в ней первое."
+addr = "0x00788920"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 167
+name = "hijack_radius_add"
+kind = "float"
+field = "+0x3B0"
+does = "Преступление 17 (угон машины: стимул HEAR_HIJACK): на сколько метров зону расширяет следующее преступление."
+addr = "0x00788920"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 168
+name = "hijack_heat"
+kind = "float"
+field = "+0x3B4"
+does = "Преступление 17 (угон машины: стимул HEAR_HIJACK): сколько жара преступление даёт зоне."
+addr = "0x00788920"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 169
+name = "hijack_lifetime"
+kind = "float"
+field = "+0x3B8"
+unit = "seconds"
+does = "Преступление 17 (угон машины: стимул HEAR_HIJACK): сколько секунд преступление помнят; по истечении его жар и радиус снимаются разом. 0 и меньше — преступление выключено."
+addr = "0x00788F30"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 170
+name = "hijack_repeat_time"
+kind = "float"
+field = "+0x3BC"
+unit = "seconds"
+does = "Преступление 17 (угон машины: стимул HEAR_HIJACK): секунды, в которые такое же преступление того же виновного рядом не считается новым; −1 — всегда."
+addr = "0x00788430"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 171
+name = "hijack_repeat_distance"
+kind = "float"
+field = "+0x3C0"
+does = "Преступление 17 (угон машины: стимул HEAR_HIJACK): метры, ближе которых такое же преступление не считается новым (хранится квадрат); −1 — любые."
+addr = "0x00788430"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 172
+name = "hijack_witness_distance"
+kind = "float"
+field = "+0x3C4"
+does = "Преступление 17 (угон машины: стимул HEAR_HIJACK): наибольшее расстояние до свидетеля в метрах (хранится квадрат); −1 — любое."
+addr = "0x00786DA0"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 173
+name = "crime_18_witnesses"
+kind = "float"
+field = "+0x3CC"
+does = "Преступление 18 (кто сообщает о нём, не найдено): сколько свидетелей может быть у одного преступления."
+addr = "0x00785B70"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 174
+name = "crime_18_radius"
+kind = "float"
+field = "+0x3D0"
+does = "Преступление 18 (кто сообщает о нём, не найдено): радиус зоны в метрах, если это преступление в ней первое."
+addr = "0x00788920"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 175
+name = "crime_18_radius_add"
+kind = "float"
+field = "+0x3D4"
+does = "Преступление 18 (кто сообщает о нём, не найдено): на сколько метров зону расширяет следующее преступление."
+addr = "0x00788920"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 176
+name = "crime_18_heat"
+kind = "float"
+field = "+0x3D8"
+does = "Преступление 18 (кто сообщает о нём, не найдено): сколько жара преступление даёт зоне."
+addr = "0x00788920"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 177
+name = "crime_18_lifetime"
+kind = "float"
+field = "+0x3DC"
+unit = "seconds"
+does = "Преступление 18 (кто сообщает о нём, не найдено): сколько секунд преступление помнят; по истечении его жар и радиус снимаются разом. 0 и меньше — преступление выключено."
+addr = "0x00788F30"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 178
+name = "crime_18_repeat_time"
+kind = "float"
+field = "+0x3E0"
+unit = "seconds"
+does = "Преступление 18 (кто сообщает о нём, не найдено): секунды, в которые такое же преступление того же виновного рядом не считается новым; −1 — всегда."
+addr = "0x00788430"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 179
+name = "crime_18_repeat_distance"
+kind = "float"
+field = "+0x3E4"
+does = "Преступление 18 (кто сообщает о нём, не найдено): метры, ближе которых такое же преступление не считается новым (хранится квадрат); −1 — любые."
+addr = "0x00788430"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 180
+name = "crime_18_witness_distance"
+kind = "float"
+field = "+0x3E8"
+does = "Преступление 18 (кто сообщает о нём, не найдено): наибольшее расстояние до свидетеля в метрах (хранится квадрат); −1 — любое."
+addr = "0x00786DA0"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 181
+name = "crime_19_witnesses"
+kind = "float"
+field = "+0x3F0"
+does = "Преступление 19 (один объект WitnessCrime и код 0x0086D024 (машина погони)): сколько свидетелей может быть у одного преступления."
+addr = "0x00785B70"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 182
+name = "crime_19_radius"
+kind = "float"
+field = "+0x3F4"
+does = "Преступление 19 (один объект WitnessCrime и код 0x0086D024 (машина погони)): радиус зоны в метрах, если это преступление в ней первое."
+addr = "0x00788920"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 183
+name = "crime_19_radius_add"
+kind = "float"
+field = "+0x3F8"
+does = "Преступление 19 (один объект WitnessCrime и код 0x0086D024 (машина погони)): на сколько метров зону расширяет следующее преступление."
+addr = "0x00788920"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 184
+name = "crime_19_heat"
+kind = "float"
+field = "+0x3FC"
+does = "Преступление 19 (один объект WitnessCrime и код 0x0086D024 (машина погони)): сколько жара преступление даёт зоне."
+addr = "0x00788920"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 185
+name = "crime_19_lifetime"
+kind = "float"
+field = "+0x400"
+unit = "seconds"
+does = "Преступление 19 (один объект WitnessCrime и код 0x0086D024 (машина погони)): сколько секунд преступление помнят; по истечении его жар и радиус снимаются разом. 0 и меньше — преступление выключено."
+addr = "0x00788F30"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 186
+name = "crime_19_repeat_time"
+kind = "float"
+field = "+0x404"
+unit = "seconds"
+does = "Преступление 19 (один объект WitnessCrime и код 0x0086D024 (машина погони)): секунды, в которые такое же преступление того же виновного рядом не считается новым; −1 — всегда."
+addr = "0x00788430"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 187
+name = "crime_19_repeat_distance"
+kind = "float"
+field = "+0x408"
+does = "Преступление 19 (один объект WitnessCrime и код 0x0086D024 (машина погони)): метры, ближе которых такое же преступление не считается новым (хранится квадрат); −1 — любые."
+addr = "0x00788430"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 188
+name = "crime_19_witness_distance"
+kind = "float"
+field = "+0x40C"
+does = "Преступление 19 (один объект WitnessCrime и код 0x0086D024 (машина погони)): наибольшее расстояние до свидетеля в метрах (хранится квадрат); −1 — любое."
+addr = "0x00786DA0"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 189
+name = "police_car_hit_witnesses"
+kind = "float"
+field = "+0x414"
+does = "Преступление 20 (удар по полицейской машине: код 0x0085A65F): сколько свидетелей может быть у одного преступления."
+addr = "0x00785B70"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 190
+name = "police_car_hit_radius"
+kind = "float"
+field = "+0x418"
+does = "Преступление 20 (удар по полицейской машине: код 0x0085A65F): радиус зоны в метрах, если это преступление в ней первое."
+addr = "0x00788920"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 191
+name = "police_car_hit_radius_add"
+kind = "float"
+field = "+0x41C"
+does = "Преступление 20 (удар по полицейской машине: код 0x0085A65F): на сколько метров зону расширяет следующее преступление."
+addr = "0x00788920"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 192
+name = "police_car_hit_heat"
+kind = "float"
+field = "+0x420"
+does = "Преступление 20 (удар по полицейской машине: код 0x0085A65F): сколько жара преступление даёт зоне."
+addr = "0x00788920"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 193
+name = "police_car_hit_lifetime"
+kind = "float"
+field = "+0x424"
+unit = "seconds"
+does = "Преступление 20 (удар по полицейской машине: код 0x0085A65F): сколько секунд преступление помнят; по истечении его жар и радиус снимаются разом. 0 и меньше — преступление выключено."
+addr = "0x00788F30"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 194
+name = "police_car_hit_repeat_time"
+kind = "float"
+field = "+0x428"
+unit = "seconds"
+does = "Преступление 20 (удар по полицейской машине: код 0x0085A65F): секунды, в которые такое же преступление того же виновного рядом не считается новым; −1 — всегда."
+addr = "0x00788430"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 195
+name = "police_car_hit_repeat_distance"
+kind = "float"
+field = "+0x42C"
+does = "Преступление 20 (удар по полицейской машине: код 0x0085A65F): метры, ближе которых такое же преступление не считается новым (хранится квадрат); −1 — любые."
+addr = "0x00788430"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 196
+name = "police_car_hit_witness_distance"
+kind = "float"
+field = "+0x430"
+does = "Преступление 20 (удар по полицейской машине: код 0x0085A65F): наибольшее расстояние до свидетеля в метрах (хранится квадрат); −1 — любое."
+addr = "0x00786DA0"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 197
+name = "police_attacked_witnesses"
+kind = "float"
+field = "+0x438"
+does = "Преступление 21 (нападение на полицейского: стимулы PAIN, GRABBED, HEAR_PAIN, DODGED и другие у свидетеля-полицейского): сколько свидетелей может быть у одного преступления."
+addr = "0x00785B70"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 198
+name = "police_attacked_radius"
+kind = "float"
+field = "+0x43C"
+does = "Преступление 21 (нападение на полицейского: стимулы PAIN, GRABBED, HEAR_PAIN, DODGED и другие у свидетеля-полицейского): радиус зоны в метрах, если это преступление в ней первое."
+addr = "0x00788920"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 199
+name = "police_attacked_radius_add"
+kind = "float"
+field = "+0x440"
+does = "Преступление 21 (нападение на полицейского: стимулы PAIN, GRABBED, HEAR_PAIN, DODGED и другие у свидетеля-полицейского): на сколько метров зону расширяет следующее преступление."
+addr = "0x00788920"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 200
+name = "police_attacked_heat"
+kind = "float"
+field = "+0x444"
+does = "Преступление 21 (нападение на полицейского: стимулы PAIN, GRABBED, HEAR_PAIN, DODGED и другие у свидетеля-полицейского): сколько жара преступление даёт зоне."
+addr = "0x00788920"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 201
+name = "police_attacked_lifetime"
+kind = "float"
+field = "+0x448"
+unit = "seconds"
+does = "Преступление 21 (нападение на полицейского: стимулы PAIN, GRABBED, HEAR_PAIN, DODGED и другие у свидетеля-полицейского): сколько секунд преступление помнят; по истечении его жар и радиус снимаются разом. 0 и меньше — преступление выключено."
+addr = "0x00788F30"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 202
+name = "police_attacked_repeat_time"
+kind = "float"
+field = "+0x44C"
+unit = "seconds"
+does = "Преступление 21 (нападение на полицейского: стимулы PAIN, GRABBED, HEAR_PAIN, DODGED и другие у свидетеля-полицейского): секунды, в которые такое же преступление того же виновного рядом не считается новым; −1 — всегда."
+addr = "0x00788430"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 203
+name = "police_attacked_repeat_distance"
+kind = "float"
+field = "+0x450"
+does = "Преступление 21 (нападение на полицейского: стимулы PAIN, GRABBED, HEAR_PAIN, DODGED и другие у свидетеля-полицейского): метры, ближе которых такое же преступление не считается новым (хранится квадрат); −1 — любые."
+addr = "0x00788430"
+conf = "exe"
+
+[[class.CrimeDefinitions.attr]]
+packet = "CrimeDefinitions"
+i = 204
+name = "police_attacked_witness_distance"
+kind = "float"
+field = "+0x454"
+does = "Преступление 21 (нападение на полицейского: стимулы PAIN, GRABBED, HEAR_PAIN, DODGED и другие у свидетеля-полицейского): наибольшее расстояние до свидетеля в метрах (хранится квадрат); −1 — любое."
+addr = "0x00786DA0"
+conf = "exe"
+
+[class.CrimeManager]
+status = "partial"
+ctor = "0x007869D0"
+handler = "0x00787B20"
+summary = "Учёт преступлений (*0x0112AA1C), один на игру, атрибутов нет. Преступление (0x00787700) попадает в зону на карте; жар зоны — сумма жара её преступлений, каждое забывается целиком по своему сроку. Через CrimeDefinitions.10 секунд после порога зона становится активной: к ней едут машины и выходят полицейские. Полицейский, увидевший виновного в зоне, начинает погоню с жаром зоны (0x00782C90 → 0x008FB600). Не больше 64 зон и 100 преступлений."
+update = "0x00787B20: забывает старые преступления, сливает зоны, выбирает зону игрока (+0x2C74), включает активные"
+fires = "Не срабатывает сам; о погоне сообщает ChaseManager."
+open = [
+  "Чем полиция выбирает сержантов и SWAT для пеших полицейских (0x00792900), не прочитано.",
+]
+
+[[class.CrimeManager.on]]
+msg = "iMsgBribeCops"
+does = "Взятка: 0x00787AD0 ставит срок CrimeDefinitions.11, 0x007872C0 кончает погоню и забывает преступления семьи Корлеоне."
+addr = "0x00787AD0"
+conf = "exe"
+
+[[class.CrimeManager.on]]
+msg = "iMsgDisableCrimeManager"
+does = "Учёт выключен, бит 4 (16) слова +0x2C6C: новые преступления не принимаются."
+addr = "0x00787B20"
+conf = "exe"
+
+[[class.CrimeManager.on]]
+msg = "iMsgEnableCrimeManager"
+does = "Учёт снова включён."
+addr = "0x00787B20"
+conf = "exe"
+
+[[class.CrimeManager.on]]
+msg = "iMsgPlayerHasEnteredSafehouse"
+does = "Преступления игрока забыты; пока он в убежище, новые не учитываются."
+addr = "0x00787B20"
+conf = "exe"
+
+[class.ChaseConfig]
+status = "full"
+ctor = "0x008F74B0"
+reader = "0x008F7630"
+handler = "0x008F79C0"
+summary = "Уровень погони одной стороны: длина, число машин, интервал жара, список машин, оружие. ChaseManager применяет его (0x008FA2B0), когда погоня начинается или жар перешёл в другой интервал. Объект с атрибутом 4 запускает или кончает погоню по сообщению — так делают задания."
+update = "нет: таблица, которую читает ChaseManager"
+fires = "По сообщению атрибута 4: запускает погоню этого уровня или кончает её."
+open = [
+  "Второй аргумент конца погони 0x008FAD60 (он равен 1 при атрибуте 1 = 2) влияет на рассылку, чем именно — не прочитано.",
+]
+
+[[class.ChaseConfig.on]]
+msg = "attr:ChaseConfig:4"
+does = "Атрибут 1 = 0: погоня с этим объектом (0x008FB4F0), уровень по жару больше не меняется. Иначе погоня кончается (0x008FAD60)."
+sends = ["attr:ChaseConfig:5"]
+addr = "0x008F79C0"
+conf = "exe"
+
+[[class.ChaseConfig.attr]]
+packet = "ChaseConfig"
+i = 0
+name = "family"
+kind = "hash"
+field = "+0x50"
+does = "Чья погоня. Вид стороны (Family) решает: закон — погоня полиции, семья — погоня бандитов."
+addr = "0x008FA5D0"
+conf = "exe"
+
+[[class.ChaseConfig.attr]]
+packet = "ChaseConfig"
+i = 1
+name = "action"
+kind = "enum"
+field = "+0x54"
+does = "Что делать по сообщению: 0 — начать эту погоню, 1 — кончить, 2 — кончить с флагом."
+addr = "0x008F79C0"
+conf = "exe"
+
+[[class.ChaseConfig.attr]]
+packet = "ChaseConfig"
+i = 2
+name = "duration"
+kind = "float"
+field = "+0x58"
+unit = "seconds"
+does = "Длина погони в секундах. Ставится только при её начале; следующий уровень времени не добавляет."
+addr = "0x008FA2B0"
+conf = "exe"
+
+[[class.ChaseConfig.attr]]
+packet = "ChaseConfig"
+i = 3
+name = "cars"
+kind = "int"
+field = "+0x5C"
+does = "Сколько машин гонится одновременно."
+addr = "0x008FA2B0"
+conf = "exe"
+
+[[class.ChaseConfig.attr]]
+packet = "ChaseConfig"
+i = 4
+name = "trigger"
+kind = "msg_in"
+field = "+0x60"
+does = "Сообщение, по которому срабатывает атрибут 1."
+addr = "0x008F79C0"
+conf = "exe"
+
+[[class.ChaseConfig.attr]]
+packet = "ChaseConfig"
+i = 5
+name = "applied"
+kind = "msg_out"
+field = "+0x68"
+does = "Посылается, когда уровень применён. У четвёртого уровня — msg_chase_raise_bridges: разводятся мосты."
+addr = "0x008FA2B0"
+conf = "exe"
+
+[[class.ChaseConfig.attr]]
+packet = "ChaseConfig"
+i = 6
+name = "spawn_interval"
+kind = "float"
+field = "+0x70"
+unit = "seconds"
+does = "Секунды между появлениями машин погони (меньше 0,1 — выключено)."
+addr = "0x0083B4F0"
+conf = "exe"
+
+[[class.ChaseConfig.attr]]
+packet = "ChaseConfig"
+i = 7
+name = "traffic_reduction"
+kind = "int"
+field = "+0x74"
+does = "На сколько машин меньше обычного трафика, пока идёт погоня: вычитается из предела дорожного трафика."
+addr = "0x0083C160"
+conf = "exe"
+
+[[class.ChaseConfig.attr]]
+packet = "ChaseConfig"
+i = 8
+name = "flags"
+kind = "flags"
+field = "+0x78"
+does = "Бит 0 (1): без полицейских заслонов на дороге. Бит 1 (2): машины не занимают места обгона. Бит 2 (4): машины не появляются впереди игрока. В файлах 7, 5, 1 и 0 по уровням — заслоны только на четвёртом."
+addr = "0x008FB220"
+conf = "exe"
+
+[[class.ChaseConfig.attr]]
+packet = "ChaseConfig"
+i = 9
+name = "vehicle_list"
+kind = "guid"
+field = "+0x7C"
+does = "Список машин погони (VehicleList)."
+addr = "0x008FA2B0"
+conf = "exe"
+
+[[class.ChaseConfig.attr]]
+packet = "ChaseConfig"
+i = 10
+name = "heat_from"
+kind = "float"
+field = "+0x8C"
+does = "Наименьший жар этого уровня."
+addr = "0x008F78B0"
+conf = "exe"
+
+[[class.ChaseConfig.attr]]
+packet = "ChaseConfig"
+i = 11
+name = "heat_to"
+kind = "float"
+field = "+0x90"
+does = "Наибольший жар этого уровня."
+addr = "0x008F78B0"
+conf = "exe"
+
+[[class.ChaseConfig.attr]]
+packet = "ChaseConfig"
+i = 12
+name = "gun"
+kind = "guid"
+field = "+0x98"
+does = "Оружие людей в машинах погони (Gun)."
+addr = "0x008F8220"
+conf = "exe"
+
+[[class.ChaseConfig.attr]]
+packet = "ChaseConfig"
+i = 13
+name = "lost_car_time"
+kind = "float"
+field = "+0x94"
+unit = "seconds"
+does = "Секунды, которые снимаются с погони за каждую отставшую и заменённую машину."
+addr = "0x008F8260"
+conf = "exe"
+
+[[class.ChaseConfig.attr]]
+packet = "ChaseConfig"
+i = 14
+name = "zone_time_scale"
+kind = "float"
+field = "+0xA8"
+does = "Скорость часов погони, пока игрок в зоне преступления: 0,25 — секунда за четыре."
+addr = "0x008FA720"
+conf = "exe"
+
+[[class.ChaseConfig.attr]]
+packet = "ChaseConfig"
+i = 15
+name = "cooldown"
+kind = "float"
+field = "+0xAC"
+unit = "seconds"
+does = "Секунды после погони, раньше которых новая не начнётся."
+addr = "0x008FB600"
+conf = "exe"
+
+[[class.ChaseConfig.attr]]
+packet = "ChaseConfig"
+i = 16
+name = "wanted_level"
+kind = "int"
+field = "+0xB0"
+does = "Номер уровня розыска для экрана (SetPoliceChaseState)."
+addr = "0x009428E0"
+conf = "exe"
+
+[class.ChaseConfigList]
+status = "full"
+reader = "0x008F7410"
+summary = "Уровни погони семьи: до восьми ссылок на ChaseConfig. На список указывает Family.7; уровень выбирается первым, чей интервал жара подходит (0x008FA220)."
+update = "нет"
+fires = "Не срабатывает."
+
+[[class.ChaseConfigList.attr]]
+packet = "ChaseConfigList"
+i = 0
+name = "config_0"
+kind = "guid"
+does = "Уровень погони (ChaseConfig). Игра берёт первый по порядку, у которого жар лежит между атрибутами 10 и 11."
+addr = "0x008FA220"
+conf = "exe"
+
+[[class.ChaseConfigList.attr]]
+packet = "ChaseConfigList"
+i = 1
+name = "config_1"
+kind = "guid"
+does = "Уровень погони (ChaseConfig). Игра берёт первый по порядку, у которого жар лежит между атрибутами 10 и 11."
+addr = "0x008FA220"
+conf = "exe"
+
+[[class.ChaseConfigList.attr]]
+packet = "ChaseConfigList"
+i = 2
+name = "config_2"
+kind = "guid"
+does = "Уровень погони (ChaseConfig). Игра берёт первый по порядку, у которого жар лежит между атрибутами 10 и 11."
+addr = "0x008FA220"
+conf = "exe"
+
+[[class.ChaseConfigList.attr]]
+packet = "ChaseConfigList"
+i = 3
+name = "config_3"
+kind = "guid"
+does = "Уровень погони (ChaseConfig). Игра берёт первый по порядку, у которого жар лежит между атрибутами 10 и 11."
+addr = "0x008FA220"
+conf = "exe"
+
+[[class.ChaseConfigList.attr]]
+packet = "ChaseConfigList"
+i = 4
+name = "config_4"
+kind = "guid"
+does = "Уровень погони (ChaseConfig). Игра берёт первый по порядку, у которого жар лежит между атрибутами 10 и 11."
+addr = "0x008FA220"
+conf = "exe"
+
+[[class.ChaseConfigList.attr]]
+packet = "ChaseConfigList"
+i = 5
+name = "config_5"
+kind = "guid"
+does = "Уровень погони (ChaseConfig). Игра берёт первый по порядку, у которого жар лежит между атрибутами 10 и 11."
+addr = "0x008FA220"
+conf = "exe"
+
+[[class.ChaseConfigList.attr]]
+packet = "ChaseConfigList"
+i = 6
+name = "config_6"
+kind = "guid"
+does = "Уровень погони (ChaseConfig). Игра берёт первый по порядку, у которого жар лежит между атрибутами 10 и 11."
+addr = "0x008FA220"
+conf = "exe"
+
+[[class.ChaseConfigList.attr]]
+packet = "ChaseConfigList"
+i = 7
+name = "config_7"
+kind = "guid"
+does = "Уровень погони (ChaseConfig). Игра берёт первый по порядку, у которого жар лежит между атрибутами 10 и 11."
+addr = "0x008FA220"
+conf = "exe"
+
+[class.ChaseManager]
+status = "partial"
+ctor = "0x008FA7D0"
+reader = "0x008F86D0"
+handler = "0x008FB7A0"
+summary = "Погоня за игроком (*0x0112AF68), одна на игру; построен на менеджере трафика. Начинается, когда полицейский или бандит увидел игрока в зоне преступления (0x008FB600), либо по ChaseConfig. Уровень — ChaseConfig, в интервал которого попал жар погони (+0x430). Каждое новое преступление игрока добавляет секунды и жар (0x008FB2C0); сам жар до конца погони не падает. Погоня кончается, когда вышло время, игрок арестован, дал взятку или вошёл в убежище."
+update = "0x008FB910: часы погони (в зоне преступления — со скоростью ChaseConfig.14), выбор уровня, появление машин, заслоны; в полицейской машине часы стоят"
+fires = "iMsgChaseStarted в начале, iMsgChaseEnded, атрибут 3 и iMsgSetChaseComplete в конце."
+open = [
+  "Пакеты трафика (b7d515f0 и 977d39dc) у этого класса — от менеджера дорожного трафика, здесь не названы.",
+  "Как первый аргумент 0x008FAC30 меняет рассылку при конце погони, не прочитано.",
+]
+
+[[class.ChaseManager.on]]
+msg = "attr:ChaseManager:1"
+does = "Погони разрешены."
+addr = "0x008FB7A0"
+conf = "exe"
+
+[[class.ChaseManager.on]]
+msg = "attr:ChaseManager:2"
+does = "Погоня кончается, новые запрещены."
+sends = ["iMsgChaseEnded", "attr:ChaseManager:3"]
+addr = "0x008FB7A0"
+conf = "exe"
+
+[[class.ChaseManager.attr]]
+packet = "ChaseManager"
+i = 0
+name = "long_chase_time"
+kind = "float"
+field = "+0x42C"
+unit = "seconds"
+does = "Погоня, которой осталось столько секунд или больше, считается долгой: раз за погоню посылается iMsgLongChaseStarted."
+addr = "0x008FB910"
+conf = "exe"
+
+[[class.ChaseManager.attr]]
+packet = "ChaseManager"
+i = 1
+name = "enable"
+kind = "msg_in"
+field = "+0x1F0"
+does = "Сообщение, которое снова разрешает погони."
+addr = "0x008FB7A0"
+conf = "exe"
+
+[[class.ChaseManager.attr]]
+packet = "ChaseManager"
+i = 2
+name = "disable"
+kind = "msg_in"
+field = "+0x1F8"
+does = "Сообщение, которое кончает погоню и запрещает новые."
+addr = "0x008FB7A0"
+conf = "exe"
+
+[[class.ChaseManager.attr]]
+packet = "ChaseManager"
+i = 3
+name = "complete"
+kind = "msg_out"
+field = "+0x200"
+does = "Посылается, когда погоня кончилась."
+addr = "0x008FAC30"
+conf = "exe"
+
+[[class.ChaseManager.attr]]
+packet = "ChaseManager"
+i = 4
+name = "attack_distance"
+kind = "float"
+field = "+0x36C"
+does = "Метры до игрока, с которых машина погони идёт в атаку (хранится квадрат); дорога может задать своё."
+addr = "0x008FAF10"
+conf = "exe"
+
+[[class.ChaseManager.attr]]
+packet = "ChaseManager"
+i = 5
+name = "attack_distance_headon"
+kind = "float"
+field = "+0x374"
+does = "То же, если машины едут навстречу."
+addr = "0x008F83D0"
+conf = "guess"
+
+[[class.ChaseManager.attr]]
+packet = "ChaseManager"
+i = 6
+name = "slot_0_along"
+kind = "float"
+field = "+0x2E0"
+does = "Место 0 в строю вокруг машины игрока: метры вдоль хода (минус — позади)."
+addr = "0x008F9E00"
+conf = "exe"
+
+[[class.ChaseManager.attr]]
+packet = "ChaseManager"
+i = 7
+name = "slot_0_side"
+kind = "float"
+field = "+0x2DC"
+does = "Место 0 в строю: метры вбок."
+addr = "0x008F9E00"
+conf = "exe"
+
+[[class.ChaseManager.attr]]
+packet = "ChaseManager"
+i = 8
+name = "slot_1_along"
+kind = "float"
+field = "+0x2F0"
+does = "Место 1 в строю вокруг машины игрока: метры вдоль хода (минус — позади)."
+addr = "0x008F9E00"
+conf = "exe"
+
+[[class.ChaseManager.attr]]
+packet = "ChaseManager"
+i = 9
+name = "slot_1_side"
+kind = "float"
+field = "+0x2EC"
+does = "Место 1 в строю: метры вбок."
+addr = "0x008F9E00"
+conf = "exe"
+
+[[class.ChaseManager.attr]]
+packet = "ChaseManager"
+i = 10
+name = "slot_4_along"
+kind = "float"
+field = "+0x320"
+does = "Место 4 в строю вокруг машины игрока: метры вдоль хода (минус — позади)."
+addr = "0x008F9E00"
+conf = "exe"
+
+[[class.ChaseManager.attr]]
+packet = "ChaseManager"
+i = 11
+name = "slot_4_side"
+kind = "float"
+field = "+0x31C"
+does = "Место 4 в строю: метры вбок."
+addr = "0x008F9E00"
+conf = "exe"
+
+[[class.ChaseManager.attr]]
+packet = "ChaseManager"
+i = 12
+name = "slot_5_along"
+kind = "float"
+field = "+0x330"
+does = "Место 5 в строю вокруг машины игрока: метры вдоль хода (минус — позади)."
+addr = "0x008F9E00"
+conf = "exe"
+
+[[class.ChaseManager.attr]]
+packet = "ChaseManager"
+i = 13
+name = "slot_5_side"
+kind = "float"
+field = "+0x32C"
+does = "Место 5 в строю: метры вбок."
+addr = "0x008F9E00"
+conf = "exe"
+
+[[class.ChaseManager.attr]]
+packet = "ChaseManager"
+i = 14
+name = "slot_8_along"
+kind = "float"
+field = "+0x360"
+does = "Место 8 в строю вокруг машины игрока: метры вдоль хода (минус — позади)."
+addr = "0x008F9E00"
+conf = "exe"
+
+[[class.ChaseManager.attr]]
+packet = "ChaseManager"
+i = 15
+name = "slot_8_side"
+kind = "float"
+field = "+0x35C"
+does = "Место 8 в строю: метры вбок."
+addr = "0x008F9E00"
+conf = "exe"
+
+[[class.ChaseManager.attr]]
+packet = "ChaseManager"
+i = 16
+name = "slot_3_along"
+kind = "float"
+field = "+0x310"
+does = "Место 3 в строю вокруг машины игрока: метры вдоль хода (минус — позади)."
+addr = "0x008F9E00"
+conf = "exe"
+
+[[class.ChaseManager.attr]]
+packet = "ChaseManager"
+i = 17
+name = "slot_3_side"
+kind = "float"
+field = "+0x30C"
+does = "Место 3 в строю: метры вбок."
+addr = "0x008F9E00"
+conf = "exe"
+
+[[class.ChaseManager.attr]]
+packet = "ChaseManager"
+i = 18
+name = "slot_7_along"
+kind = "float"
+field = "+0x350"
+does = "Место 7 в строю вокруг машины игрока: метры вдоль хода (минус — позади)."
+addr = "0x008F9E00"
+conf = "exe"
+
+[[class.ChaseManager.attr]]
+packet = "ChaseManager"
+i = 19
+name = "slot_7_side"
+kind = "float"
+field = "+0x34C"
+does = "Место 7 в строю: метры вбок."
+addr = "0x008F9E00"
+conf = "exe"
+
+[[class.ChaseManager.attr]]
+packet = "ChaseManager"
+i = 20
+name = "slot_2_along"
+kind = "float"
+field = "+0x300"
+does = "Место 2 в строю вокруг машины игрока: метры вдоль хода (минус — позади)."
+addr = "0x008F9E00"
+conf = "exe"
+
+[[class.ChaseManager.attr]]
+packet = "ChaseManager"
+i = 21
+name = "slot_2_side"
+kind = "float"
+field = "+0x2FC"
+does = "Место 2 в строю: метры вбок."
+addr = "0x008F9E00"
+conf = "exe"
+
+[[class.ChaseManager.attr]]
+packet = "ChaseManager"
+i = 22
+name = "slot_6_along"
+kind = "float"
+field = "+0x340"
+does = "Место 6 в строю вокруг машины игрока: метры вдоль хода (минус — позади)."
+addr = "0x008F9E00"
+conf = "exe"
+
+[[class.ChaseManager.attr]]
+packet = "ChaseManager"
+i = 23
+name = "slot_6_side"
+kind = "float"
+field = "+0x33C"
+does = "Место 6 в строю: метры вбок."
+addr = "0x008F9E00"
+conf = "exe"
+
+[[class.ChaseManager.attr]]
+packet = "ChaseManager"
+i = 24
+name = "roadblock_near"
+kind = "float"
+field = "+0x378"
+does = "Ближе этого числа метров к заслону новые машины погони придерживаются (хранится квадрат)."
+addr = "0x008FB6D0"
+conf = "exe"
+
+[[class.ChaseManager.attr]]
+packet = "ChaseManager"
+i = 25
+name = "roadblock_spawn_delay"
+kind = "float"
+field = "+0x37C"
+unit = "seconds"
+does = "Наименьшая задержка появления машин возле заслона, секунды."
+addr = "0x008FB6D0"
+conf = "exe"
+
+[[class.ChaseManager.attr]]
+packet = "ChaseManager"
+i = 26
+name = "overtake_chance"
+kind = "float"
+field = "+0x380"
+does = "Доля случаев (0…1), когда машина получает место обгона."
+addr = "0x008F9E00"
+conf = "exe"
+
+[[class.ChaseManager.attr]]
+packet = "ChaseManager"
+i = 27
+name = "block_lead"
+kind = "float"
+field = "+0x384"
+does = "Перекрытие дороги: на сколько метров машина должна обогнать игрока, чтобы начать манёвр."
+addr = "0x0086E680"
+conf = "exe"
+
+[[class.ChaseManager.attr]]
+packet = "ChaseManager"
+i = 28
+name = "block_time"
+kind = "float"
+field = "+0x388"
+unit = "seconds"
+does = "Перекрытие: сколько секунд длится манёвр."
+addr = "0x0086FE50"
+conf = "exe"
+
+[[class.ChaseManager.attr]]
+packet = "ChaseManager"
+i = 29
+name = "block_gap"
+kind = "float"
+field = "+0x38C"
+does = "Перекрытие: на каком расстоянии впереди игрока вставать поперёк, метры."
+addr = "0x0086FEF0"
+conf = "exe"
+
+[[class.ChaseManager.attr]]
+packet = "ChaseManager"
+i = 30
+name = "block_gap_speed"
+kind = "float"
+field = "+0x390"
+does = "Перекрытие: прибавка к этому расстоянию от скорости игрока."
+addr = "0x0086FEF0"
+conf = "exe"
+
+[[class.ChaseManager.attr]]
+packet = "ChaseManager"
+i = 31
+name = "block_side"
+kind = "float"
+field = "+0x394"
+does = "Перекрытие: пока боковое расстояние до игрока меньше этого (м), машина едет прямо."
+addr = "0x0086FEF0"
+conf = "exe"
+
+[[class.ChaseManager.attr]]
+packet = "ChaseManager"
+i = 32
+name = "block_fast_speed"
+kind = "float"
+field = "+0x398"
+does = "Перекрытие: скорость (мили в час), выше которой руль смягчается."
+addr = "0x0086FEF0"
+conf = "exe"
+
+[[class.ChaseManager.attr]]
+packet = "ChaseManager"
+i = 33
+name = "block_fast_part"
+kind = "float"
+field = "+0x39C"
+does = "Перекрытие: руль смягчается, пока пройдена не вся эта доля расстояния."
+addr = "0x0086FEF0"
+conf = "exe"
+
+[[class.ChaseManager.attr]]
+packet = "ChaseManager"
+i = 34
+name = "block_fast_steer"
+kind = "float"
+field = "+0x3A0"
+does = "Перекрытие: множитель руля на такой скорости."
+addr = "0x0086FEF0"
+conf = "exe"
+
+[[class.ChaseManager.attr]]
+packet = "ChaseManager"
+i = 35
+name = "block_speed_over"
+kind = "float"
+field = "+0x3A4"
+does = "Перекрытие: насколько быстрее игрока (мили в час) можно ехать под газом."
+addr = "0x0086FEF0"
+conf = "exe"
+
+[[class.ChaseManager.attr]]
+packet = "ChaseManager"
+i = 36
+name = "block_handbrake_speed"
+kind = "float"
+field = "+0x3A8"
+does = "Перекрытие: выше этой скорости (мили в час) при развороте берётся ручной тормоз."
+addr = "0x0086FEF0"
+conf = "exe"
+
+[[class.ChaseManager.attr]]
+packet = "ChaseManager"
+i = 37
+name = "block_handbrake_side"
+kind = "float"
+field = "+0x3AC"
+does = "Перекрытие: при меньшем боковом расстоянии (м) ручной тормоз берётся и на малой скорости."
+addr = "0x0086FEF0"
+conf = "exe"
+
+[[class.ChaseManager.attr]]
+packet = "ChaseManager"
+i = 38
+name = "block_turn_angle"
+kind = "float"
+field = "+0x3B0"
+does = "Перекрытие: пока угол между машинами меньше этого (градусы), машина поворачивает поперёк дороги."
+addr = "0x0086FEF0"
+conf = "exe"
+
+[[class.ChaseManager.attr]]
+packet = "ChaseManager"
+i = 39
+name = "ram_lead"
+kind = "float"
+field = "+0x40C"
+does = "Таран сбоку: на сколько метров машина должна опережать игрока, чтобы начать; в файлах не записан."
+addr = "0x0086E680"
+conf = "exe"
+
+[[class.ChaseManager.attr]]
+packet = "ChaseManager"
+i = 40
+name = "ram_time"
+kind = "float"
+field = "+0x410"
+unit = "seconds"
+does = "Таран: секунды удара рулём к игроку."
+addr = "0x0086FE50"
+conf = "exe"
+
+[[class.ChaseManager.attr]]
+packet = "ChaseManager"
+i = 41
+name = "ram_time_random"
+kind = "float"
+field = "+0x414"
+unit = "seconds"
+does = "Таран: случайная прибавка к атрибуту 40."
+addr = "0x0086FE50"
+conf = "exe"
+
+[[class.ChaseManager.attr]]
+packet = "ChaseManager"
+i = 42
+name = "ram_away_time"
+kind = "float"
+field = "+0x418"
+unit = "seconds"
+does = "Таран: секунды отхода перед следующим ударом."
+addr = "0x0086FEF0"
+conf = "exe"
+
+[[class.ChaseManager.attr]]
+packet = "ChaseManager"
+i = 43
+name = "ram_away_time_random"
+kind = "float"
+field = "+0x41C"
+unit = "seconds"
+does = "Таран: случайная прибавка к атрибуту 42."
+addr = "0x0086FEF0"
+conf = "exe"
+
+[[class.ChaseManager.attr]]
+packet = "ChaseManager"
+i = 44
+name = "ram_away_steer"
+kind = "float"
+field = "+0x420"
+does = "Таран: сила руля при отходе (доля от удара)."
+addr = "0x0086FEF0"
+conf = "exe"
+
+[[class.ChaseManager.attr]]
+packet = "ChaseManager"
+i = 45
+name = "ram_pause"
+kind = "float"
+field = "+0x424"
+unit = "seconds"
+does = "Таран: секунды до следующей попытки."
+addr = "0x0086FEF0"
+conf = "exe"
+
+[[class.ChaseManager.attr]]
+packet = "ChaseManager"
+i = 46
+name = "spawn_ahead_chance"
+kind = "float"
+field = "+0x3B4"
+does = "Доля появлений новой машины впереди игрока, а не позади."
+addr = "0x008F95E0"
+conf = "exe"
+
+[[class.ChaseManager.attr]]
+packet = "ChaseManager"
+i = 47
+name = "respawn_ahead_chance"
+kind = "float"
+field = "+0x3B8"
+does = "То же для машины, которой заменили отставшую."
+addr = "0x008F95E0"
+conf = "exe"
+
+[[class.ChaseManager.attr]]
+packet = "ChaseManager"
+i = 48
+name = "spawn_side_road_angle"
+kind = "float"
+field = "+0x3BC"
+does = "Угол к ходу игрока (градусы), при котором перекрёсток годится для появления сбоку."
+addr = "0x008F95E0"
+conf = "exe"
+
+[[class.ChaseManager.attr]]
+packet = "ChaseManager"
+i = 49
+name = "spawn_ahead_min"
+kind = "float"
+field = "+0x3C0"
+does = "Наименьшее расстояние до появления впереди, метры."
+addr = "0x008F95E0"
+conf = "exe"
+
+[[class.ChaseManager.attr]]
+packet = "ChaseManager"
+i = 50
+name = "spawn_ahead_speed"
+kind = "float"
+field = "+0x3C4"
+does = "Прибавка к нему от скорости игрока."
+addr = "0x008F95E0"
+conf = "exe"
+
+[[class.ChaseManager.attr]]
+packet = "ChaseManager"
+i = 51
+name = "spawn_ahead_random"
+kind = "float"
+field = "+0x3C8"
+does = "Случайная прибавка к нему, метры."
+addr = "0x008F95E0"
+conf = "exe"
+
+[[class.ChaseManager.attr]]
+packet = "ChaseManager"
+i = 52
+name = "spawn_ahead_factor"
+kind = "float"
+field = "+0x3CC"
+does = "Множитель расстояния впереди."
+addr = "0x008F95E0"
+conf = "guess"
+
+[[class.ChaseManager.attr]]
+packet = "ChaseManager"
+i = 53
+name = "spawn_visible_distance"
+kind = "float"
+field = "+0x3D0"
+does = "Ближе этого числа метров машина не появляется на виду у игрока."
+addr = "0x008F95E0"
+conf = "guess"
+
+[[class.ChaseManager.attr]]
+packet = "ChaseManager"
+i = 54
+name = "spawn_max_distance"
+kind = "float"
+field = "+0x3D4"
+does = "Наибольшее расстояние появления, метры."
+addr = "0x008F95E0"
+conf = "exe"
+
+[[class.ChaseManager.attr]]
+packet = "ChaseManager"
+i = 55
+name = "spawn_margin"
+kind = "float"
+field = "+0x3D8"
+does = "Запас к расстоянию появления, метры; в файлах не записан."
+addr = "0x008F95E0"
+conf = "guess"
+
+[[class.ChaseManager.attr]]
+packet = "ChaseManager"
+i = 56
+name = "behind_distance"
+kind = "float"
+field = "+0x3DC"
+does = "Метры позади игрока, с которых машина считается отставшей."
+addr = "0x0086E360"
+conf = "exe"
+
+[[class.ChaseManager.attr]]
+packet = "ChaseManager"
+i = 57
+name = "behind_time"
+kind = "float"
+field = "+0x3E0"
+unit = "seconds"
+does = "Секунды отставания, после которых машину можно заменить."
+addr = "0x0086E360"
+conf = "exe"
+
+[[class.ChaseManager.attr]]
+packet = "ChaseManager"
+i = 58
+name = "headon_distance"
+kind = "float"
+field = "+0x3E4"
+does = "Встречная машина: метры до игрока, с которых начинается перекрытие."
+addr = "0x0086E680"
+conf = "exe"
+
+[[class.ChaseManager.attr]]
+packet = "ChaseManager"
+i = 59
+name = "headon_time"
+kind = "float"
+field = "+0x3E8"
+unit = "seconds"
+does = "Встречная: сколько секунд длится манёвр."
+addr = "0x0086FE50"
+conf = "exe"
+
+[[class.ChaseManager.attr]]
+packet = "ChaseManager"
+i = 60
+name = "headon_speed"
+kind = "float"
+field = "+0x3EC"
+does = "Встречная: скорость (мили в час), до которой она разгоняется."
+addr = "0x0086FEF0"
+conf = "exe"
+
+[[class.ChaseManager.attr]]
+packet = "ChaseManager"
+i = 61
+name = "headon_steer"
+kind = "float"
+field = "+0x3F0"
+does = "Встречная: множитель руля."
+addr = "0x0086FEF0"
+conf = "exe"
+
+[[class.ChaseManager.attr]]
+packet = "ChaseManager"
+i = 62
+name = "headon_side"
+kind = "float"
+field = "+0x3F4"
+does = "Встречная: боковое расстояние (м), при котором пора разворачиваться."
+addr = "0x0086FEF0"
+conf = "exe"
+
+[[class.ChaseManager.attr]]
+packet = "ChaseManager"
+i = 63
+name = "headon_side_speed"
+kind = "float"
+field = "+0x3F8"
+does = "Встречная: прибавка к атрибуту 62 от своей скорости."
+addr = "0x0086FEF0"
+conf = "exe"
+
+[[class.ChaseManager.attr]]
+packet = "ChaseManager"
+i = 64
+name = "headon_gap"
+kind = "float"
+field = "+0x3FC"
+does = "Встречная: расстояние (м), при котором пора разворачиваться."
+addr = "0x0086FEF0"
+conf = "exe"
+
+[[class.ChaseManager.attr]]
+packet = "ChaseManager"
+i = 65
+name = "headon_gap_speed"
+kind = "float"
+field = "+0x400"
+does = "Встречная: прибавка к атрибуту 64 от общей скорости сближения."
+addr = "0x0086FEF0"
+conf = "exe"
+
+[[class.ChaseManager.attr]]
+packet = "ChaseManager"
+i = 66
+name = "headon_turn_speed"
+kind = "float"
+field = "+0x404"
+does = "Встречная: разворот только выше этой скорости (мили в час)."
+addr = "0x0086FEF0"
+conf = "exe"
+
+[[class.ChaseManager.attr]]
+packet = "ChaseManager"
+i = 67
+name = "headon_near"
+kind = "float"
+field = "+0x408"
+does = "Встречная: ближе этого числа метров разворот начинается в любом случае."
+addr = "0x0086FEF0"
+conf = "exe"
+
+[[class.ChaseManager.attr]]
+packet = "ChaseManager"
+i = 68
+name = "crime_0"
+kind = "int"
+does = "Запись 0 таблицы «преступление во время погони»: номер преступления (как в CrimeDefinitions); −1 — запись пустая."
+addr = "0x008FB2C0"
+conf = "exe"
+
+[[class.ChaseManager.attr]]
+packet = "ChaseManager"
+i = 69
+name = "crime_0_time"
+kind = "float"
+unit = "seconds"
+does = "Запись 0: на сколько секунд это преступление продлевает погоню."
+addr = "0x008FB2C0"
+conf = "exe"
+
+[[class.ChaseManager.attr]]
+packet = "ChaseManager"
+i = 70
+name = "crime_0_heat"
+kind = "float"
+does = "Запись 0: сколько жара оно добавляет погоне."
+addr = "0x008FB2C0"
+conf = "exe"
+
+[[class.ChaseManager.attr]]
+packet = "ChaseManager"
+i = 71
+name = "crime_1"
+kind = "int"
+does = "Запись 1 таблицы «преступление во время погони»: номер преступления (как в CrimeDefinitions); −1 — запись пустая."
+addr = "0x008FB2C0"
+conf = "exe"
+
+[[class.ChaseManager.attr]]
+packet = "ChaseManager"
+i = 72
+name = "crime_1_time"
+kind = "float"
+unit = "seconds"
+does = "Запись 1: на сколько секунд это преступление продлевает погоню."
+addr = "0x008FB2C0"
+conf = "exe"
+
+[[class.ChaseManager.attr]]
+packet = "ChaseManager"
+i = 73
+name = "crime_1_heat"
+kind = "float"
+does = "Запись 1: сколько жара оно добавляет погоне."
+addr = "0x008FB2C0"
+conf = "exe"
+
+[[class.ChaseManager.attr]]
+packet = "ChaseManager"
+i = 74
+name = "crime_2"
+kind = "int"
+does = "Запись 2 таблицы «преступление во время погони»: номер преступления (как в CrimeDefinitions); −1 — запись пустая."
+addr = "0x008FB2C0"
+conf = "exe"
+
+[[class.ChaseManager.attr]]
+packet = "ChaseManager"
+i = 75
+name = "crime_2_time"
+kind = "float"
+unit = "seconds"
+does = "Запись 2: на сколько секунд это преступление продлевает погоню."
+addr = "0x008FB2C0"
+conf = "exe"
+
+[[class.ChaseManager.attr]]
+packet = "ChaseManager"
+i = 76
+name = "crime_2_heat"
+kind = "float"
+does = "Запись 2: сколько жара оно добавляет погоне."
+addr = "0x008FB2C0"
+conf = "exe"
+
+[[class.ChaseManager.attr]]
+packet = "ChaseManager"
+i = 77
+name = "crime_3"
+kind = "int"
+does = "Запись 3 таблицы «преступление во время погони»: номер преступления (как в CrimeDefinitions); −1 — запись пустая."
+addr = "0x008FB2C0"
+conf = "exe"
+
+[[class.ChaseManager.attr]]
+packet = "ChaseManager"
+i = 78
+name = "crime_3_time"
+kind = "float"
+unit = "seconds"
+does = "Запись 3: на сколько секунд это преступление продлевает погоню."
+addr = "0x008FB2C0"
+conf = "exe"
+
+[[class.ChaseManager.attr]]
+packet = "ChaseManager"
+i = 79
+name = "crime_3_heat"
+kind = "float"
+does = "Запись 3: сколько жара оно добавляет погоне."
+addr = "0x008FB2C0"
+conf = "exe"
+
+[[class.ChaseManager.attr]]
+packet = "ChaseManager"
+i = 80
+name = "crime_4"
+kind = "int"
+does = "Запись 4 таблицы «преступление во время погони»: номер преступления (как в CrimeDefinitions); −1 — запись пустая."
+addr = "0x008FB2C0"
+conf = "exe"
+
+[[class.ChaseManager.attr]]
+packet = "ChaseManager"
+i = 81
+name = "crime_4_time"
+kind = "float"
+unit = "seconds"
+does = "Запись 4: на сколько секунд это преступление продлевает погоню."
+addr = "0x008FB2C0"
+conf = "exe"
+
+[[class.ChaseManager.attr]]
+packet = "ChaseManager"
+i = 82
+name = "crime_4_heat"
+kind = "float"
+does = "Запись 4: сколько жара оно добавляет погоне."
+addr = "0x008FB2C0"
+conf = "exe"
+
+[[class.ChaseManager.attr]]
+packet = "ChaseManager"
+i = 83
+name = "crime_5"
+kind = "int"
+does = "Запись 5 таблицы «преступление во время погони»: номер преступления (как в CrimeDefinitions); −1 — запись пустая."
+addr = "0x008FB2C0"
+conf = "exe"
+
+[[class.ChaseManager.attr]]
+packet = "ChaseManager"
+i = 84
+name = "crime_5_time"
+kind = "float"
+unit = "seconds"
+does = "Запись 5: на сколько секунд это преступление продлевает погоню."
+addr = "0x008FB2C0"
+conf = "exe"
+
+[[class.ChaseManager.attr]]
+packet = "ChaseManager"
+i = 85
+name = "crime_5_heat"
+kind = "float"
+does = "Запись 5: сколько жара оно добавляет погоне."
+addr = "0x008FB2C0"
+conf = "exe"
+
+[[class.ChaseManager.attr]]
+packet = "ChaseManager"
+i = 86
+name = "crime_6"
+kind = "int"
+does = "Запись 6 таблицы «преступление во время погони»: номер преступления (как в CrimeDefinitions); −1 — запись пустая."
+addr = "0x008FB2C0"
+conf = "exe"
+
+[[class.ChaseManager.attr]]
+packet = "ChaseManager"
+i = 87
+name = "crime_6_time"
+kind = "float"
+unit = "seconds"
+does = "Запись 6: на сколько секунд это преступление продлевает погоню."
+addr = "0x008FB2C0"
+conf = "exe"
+
+[[class.ChaseManager.attr]]
+packet = "ChaseManager"
+i = 88
+name = "crime_6_heat"
+kind = "float"
+does = "Запись 6: сколько жара оно добавляет погоне."
+addr = "0x008FB2C0"
+conf = "exe"
+
+[[class.ChaseManager.attr]]
+packet = "ChaseManager"
+i = 89
+name = "crime_7"
+kind = "int"
+does = "Запись 7 таблицы «преступление во время погони»: номер преступления (как в CrimeDefinitions); −1 — запись пустая."
+addr = "0x008FB2C0"
+conf = "exe"
+
+[[class.ChaseManager.attr]]
+packet = "ChaseManager"
+i = 90
+name = "crime_7_time"
+kind = "float"
+unit = "seconds"
+does = "Запись 7: на сколько секунд это преступление продлевает погоню."
+addr = "0x008FB2C0"
+conf = "exe"
+
+[[class.ChaseManager.attr]]
+packet = "ChaseManager"
+i = 91
+name = "crime_7_heat"
+kind = "float"
+does = "Запись 7: сколько жара оно добавляет погоне."
+addr = "0x008FB2C0"
+conf = "exe"
+
+[[class.ChaseManager.attr]]
+packet = "ChaseManager"
+i = 92
+name = "crime_8"
+kind = "int"
+does = "Запись 8 таблицы «преступление во время погони»: номер преступления (как в CrimeDefinitions); −1 — запись пустая."
+addr = "0x008FB2C0"
+conf = "exe"
+
+[[class.ChaseManager.attr]]
+packet = "ChaseManager"
+i = 93
+name = "crime_8_time"
+kind = "float"
+unit = "seconds"
+does = "Запись 8: на сколько секунд это преступление продлевает погоню."
+addr = "0x008FB2C0"
+conf = "exe"
+
+[[class.ChaseManager.attr]]
+packet = "ChaseManager"
+i = 94
+name = "crime_8_heat"
+kind = "float"
+does = "Запись 8: сколько жара оно добавляет погоне."
+addr = "0x008FB2C0"
+conf = "exe"
+
+[[class.ChaseManager.attr]]
+packet = "ChaseManager"
+i = 95
+name = "crime_9"
+kind = "int"
+does = "Запись 9 таблицы «преступление во время погони»: номер преступления (как в CrimeDefinitions); −1 — запись пустая."
+addr = "0x008FB2C0"
+conf = "exe"
+
+[[class.ChaseManager.attr]]
+packet = "ChaseManager"
+i = 96
+name = "crime_9_time"
+kind = "float"
+unit = "seconds"
+does = "Запись 9: на сколько секунд это преступление продлевает погоню."
+addr = "0x008FB2C0"
+conf = "exe"
+
+[[class.ChaseManager.attr]]
+packet = "ChaseManager"
+i = 97
+name = "crime_9_heat"
+kind = "float"
+does = "Запись 9: сколько жара оно добавляет погоне."
+addr = "0x008FB2C0"
+conf = "exe"
+
+[[class.ChaseManager.attr]]
+packet = "ChaseManager"
+i = 98
+name = "crime_10"
+kind = "int"
+does = "Запись 10 таблицы «преступление во время погони»: номер преступления (как в CrimeDefinitions); −1 — запись пустая."
+addr = "0x008FB2C0"
+conf = "exe"
+
+[[class.ChaseManager.attr]]
+packet = "ChaseManager"
+i = 99
+name = "crime_10_time"
+kind = "float"
+unit = "seconds"
+does = "Запись 10: на сколько секунд это преступление продлевает погоню."
+addr = "0x008FB2C0"
+conf = "exe"
+
+[[class.ChaseManager.attr]]
+packet = "ChaseManager"
+i = 100
+name = "crime_10_heat"
+kind = "float"
+does = "Запись 10: сколько жара оно добавляет погоне."
+addr = "0x008FB2C0"
+conf = "exe"
+
+[[class.ChaseManager.attr]]
+packet = "ChaseManager"
+i = 101
+name = "crime_11"
+kind = "int"
+does = "Запись 11 таблицы «преступление во время погони»: номер преступления (как в CrimeDefinitions); −1 — запись пустая."
+addr = "0x008FB2C0"
+conf = "exe"
+
+[[class.ChaseManager.attr]]
+packet = "ChaseManager"
+i = 102
+name = "crime_11_time"
+kind = "float"
+unit = "seconds"
+does = "Запись 11: на сколько секунд это преступление продлевает погоню."
+addr = "0x008FB2C0"
+conf = "exe"
+
+[[class.ChaseManager.attr]]
+packet = "ChaseManager"
+i = 103
+name = "crime_11_heat"
+kind = "float"
+does = "Запись 11: сколько жара оно добавляет погоне."
+addr = "0x008FB2C0"
+conf = "exe"
+
+[[class.ChaseManager.attr]]
+packet = "ChaseManager"
+i = 104
+name = "crime_12"
+kind = "int"
+does = "Запись 12 таблицы «преступление во время погони»: номер преступления (как в CrimeDefinitions); −1 — запись пустая."
+addr = "0x008FB2C0"
+conf = "exe"
+
+[[class.ChaseManager.attr]]
+packet = "ChaseManager"
+i = 105
+name = "crime_12_time"
+kind = "float"
+unit = "seconds"
+does = "Запись 12: на сколько секунд это преступление продлевает погоню."
+addr = "0x008FB2C0"
+conf = "exe"
+
+[[class.ChaseManager.attr]]
+packet = "ChaseManager"
+i = 106
+name = "crime_12_heat"
+kind = "float"
+does = "Запись 12: сколько жара оно добавляет погоне."
+addr = "0x008FB2C0"
+conf = "exe"
+
+[[class.ChaseManager.attr]]
+packet = "ChaseManager"
+i = 107
+name = "crime_13"
+kind = "int"
+does = "Запись 13 таблицы «преступление во время погони»: номер преступления (как в CrimeDefinitions); −1 — запись пустая."
+addr = "0x008FB2C0"
+conf = "exe"
+
+[[class.ChaseManager.attr]]
+packet = "ChaseManager"
+i = 108
+name = "crime_13_time"
+kind = "float"
+unit = "seconds"
+does = "Запись 13: на сколько секунд это преступление продлевает погоню."
+addr = "0x008FB2C0"
+conf = "exe"
+
+[[class.ChaseManager.attr]]
+packet = "ChaseManager"
+i = 109
+name = "crime_13_heat"
+kind = "float"
+does = "Запись 13: сколько жара оно добавляет погоне."
+addr = "0x008FB2C0"
+conf = "exe"
+
+[[class.ChaseManager.attr]]
+packet = "ChaseManager"
+i = 110
+name = "crime_14"
+kind = "int"
+does = "Запись 14 таблицы «преступление во время погони»: номер преступления (как в CrimeDefinitions); −1 — запись пустая."
+addr = "0x008FB2C0"
+conf = "exe"
+
+[[class.ChaseManager.attr]]
+packet = "ChaseManager"
+i = 111
+name = "crime_14_time"
+kind = "float"
+unit = "seconds"
+does = "Запись 14: на сколько секунд это преступление продлевает погоню."
+addr = "0x008FB2C0"
+conf = "exe"
+
+[[class.ChaseManager.attr]]
+packet = "ChaseManager"
+i = 112
+name = "crime_14_heat"
+kind = "float"
+does = "Запись 14: сколько жара оно добавляет погоне."
+addr = "0x008FB2C0"
+conf = "exe"
+
+[[class.ChaseManager.attr]]
+packet = "ChaseManager"
+i = 113
+name = "crime_15"
+kind = "int"
+does = "Запись 15 таблицы «преступление во время погони»: номер преступления (как в CrimeDefinitions); −1 — запись пустая."
+addr = "0x008FB2C0"
+conf = "exe"
+
+[[class.ChaseManager.attr]]
+packet = "ChaseManager"
+i = 114
+name = "crime_15_time"
+kind = "float"
+unit = "seconds"
+does = "Запись 15: на сколько секунд это преступление продлевает погоню."
+addr = "0x008FB2C0"
+conf = "exe"
+
+[[class.ChaseManager.attr]]
+packet = "ChaseManager"
+i = 115
+name = "crime_15_heat"
+kind = "float"
+does = "Запись 15: сколько жара оно добавляет погоне."
+addr = "0x008FB2C0"
+conf = "exe"
+
+[[class.ChaseManager.attr]]
+packet = "ChaseManager"
+i = 116
+name = "crime_16"
+kind = "int"
+does = "Запись 16 таблицы «преступление во время погони»: номер преступления (как в CrimeDefinitions); −1 — запись пустая."
+addr = "0x008FB2C0"
+conf = "exe"
+
+[[class.ChaseManager.attr]]
+packet = "ChaseManager"
+i = 117
+name = "crime_16_time"
+kind = "float"
+unit = "seconds"
+does = "Запись 16: на сколько секунд это преступление продлевает погоню."
+addr = "0x008FB2C0"
+conf = "exe"
+
+[[class.ChaseManager.attr]]
+packet = "ChaseManager"
+i = 118
+name = "crime_16_heat"
+kind = "float"
+does = "Запись 16: сколько жара оно добавляет погоне."
+addr = "0x008FB2C0"
+conf = "exe"
+
+[[class.ChaseManager.attr]]
+packet = "ChaseManager"
+i = 119
+name = "crime_17"
+kind = "int"
+does = "Запись 17 таблицы «преступление во время погони»: номер преступления (как в CrimeDefinitions); −1 — запись пустая."
+addr = "0x008FB2C0"
+conf = "exe"
+
+[[class.ChaseManager.attr]]
+packet = "ChaseManager"
+i = 120
+name = "crime_17_time"
+kind = "float"
+unit = "seconds"
+does = "Запись 17: на сколько секунд это преступление продлевает погоню."
+addr = "0x008FB2C0"
+conf = "exe"
+
+[[class.ChaseManager.attr]]
+packet = "ChaseManager"
+i = 121
+name = "crime_17_heat"
+kind = "float"
+does = "Запись 17: сколько жара оно добавляет погоне."
+addr = "0x008FB2C0"
+conf = "exe"
+
+[[class.ChaseManager.attr]]
+packet = "ChaseManager"
+i = 122
+name = "crime_18"
+kind = "int"
+does = "Запись 18 таблицы «преступление во время погони»: номер преступления (как в CrimeDefinitions); −1 — запись пустая."
+addr = "0x008FB2C0"
+conf = "exe"
+
+[[class.ChaseManager.attr]]
+packet = "ChaseManager"
+i = 123
+name = "crime_18_time"
+kind = "float"
+unit = "seconds"
+does = "Запись 18: на сколько секунд это преступление продлевает погоню."
+addr = "0x008FB2C0"
+conf = "exe"
+
+[[class.ChaseManager.attr]]
+packet = "ChaseManager"
+i = 124
+name = "crime_18_heat"
+kind = "float"
+does = "Запись 18: сколько жара оно добавляет погоне."
+addr = "0x008FB2C0"
+conf = "exe"
+
+[[class.ChaseManager.attr]]
+packet = "ChaseManager"
+i = 125
+name = "crime_19"
+kind = "int"
+does = "Запись 19 таблицы «преступление во время погони»: номер преступления (как в CrimeDefinitions); −1 — запись пустая."
+addr = "0x008FB2C0"
+conf = "exe"
+
+[[class.ChaseManager.attr]]
+packet = "ChaseManager"
+i = 126
+name = "crime_19_time"
+kind = "float"
+unit = "seconds"
+does = "Запись 19: на сколько секунд это преступление продлевает погоню."
+addr = "0x008FB2C0"
+conf = "exe"
+
+[[class.ChaseManager.attr]]
+packet = "ChaseManager"
+i = 127
+name = "crime_19_heat"
+kind = "float"
+does = "Запись 19: сколько жара оно добавляет погоне."
+addr = "0x008FB2C0"
+conf = "exe"
+
+[[class.ChaseManager.attr]]
+packet = "ChaseManager"
+i = 128
+name = "crime_20"
+kind = "int"
+does = "Запись 20 таблицы «преступление во время погони»: номер преступления (как в CrimeDefinitions); −1 — запись пустая."
+addr = "0x008FB2C0"
+conf = "exe"
+
+[[class.ChaseManager.attr]]
+packet = "ChaseManager"
+i = 129
+name = "crime_20_time"
+kind = "float"
+unit = "seconds"
+does = "Запись 20: на сколько секунд это преступление продлевает погоню."
+addr = "0x008FB2C0"
+conf = "exe"
+
+[[class.ChaseManager.attr]]
+packet = "ChaseManager"
+i = 130
+name = "crime_20_heat"
+kind = "float"
+does = "Запись 20: сколько жара оно добавляет погоне."
+addr = "0x008FB2C0"
+conf = "exe"
+
+[[class.ChaseManager.attr]]
+packet = "ChaseManager"
+i = 131
+name = "crime_21"
+kind = "int"
+does = "Запись 21 таблицы «преступление во время погони»: номер преступления (как в CrimeDefinitions); −1 — запись пустая."
+addr = "0x008FB2C0"
+conf = "exe"
+
+[[class.ChaseManager.attr]]
+packet = "ChaseManager"
+i = 132
+name = "crime_21_time"
+kind = "float"
+unit = "seconds"
+does = "Запись 21: на сколько секунд это преступление продлевает погоню."
+addr = "0x008FB2C0"
+conf = "exe"
+
+[[class.ChaseManager.attr]]
+packet = "ChaseManager"
+i = 133
+name = "crime_21_heat"
+kind = "float"
+does = "Запись 21: сколько жара оно добавляет погоне."
+addr = "0x008FB2C0"
+conf = "exe"
+
+[[class.ChaseManager.attr]]
+packet = "ChaseManager"
+i = 134
+name = "crime_22"
+kind = "int"
+does = "Запись 22 таблицы «преступление во время погони»: номер преступления (как в CrimeDefinitions); −1 — запись пустая."
+addr = "0x008FB2C0"
+conf = "exe"
+
+[[class.ChaseManager.attr]]
+packet = "ChaseManager"
+i = 135
+name = "crime_22_time"
+kind = "float"
+unit = "seconds"
+does = "Запись 22: на сколько секунд это преступление продлевает погоню."
+addr = "0x008FB2C0"
+conf = "exe"
+
+[[class.ChaseManager.attr]]
+packet = "ChaseManager"
+i = 136
+name = "crime_22_heat"
+kind = "float"
+does = "Запись 22: сколько жара оно добавляет погоне."
+addr = "0x008FB2C0"
+conf = "exe"
+
+[[class.ChaseManager.attr]]
+packet = "ChaseManager"
+i = 137
+name = "crime_23"
+kind = "int"
+does = "Запись 23 таблицы «преступление во время погони»: номер преступления (как в CrimeDefinitions); −1 — запись пустая."
+addr = "0x008FB2C0"
+conf = "exe"
+
+[[class.ChaseManager.attr]]
+packet = "ChaseManager"
+i = 138
+name = "crime_23_time"
+kind = "float"
+unit = "seconds"
+does = "Запись 23: на сколько секунд это преступление продлевает погоню."
+addr = "0x008FB2C0"
+conf = "exe"
+
+[[class.ChaseManager.attr]]
+packet = "ChaseManager"
+i = 139
+name = "crime_23_heat"
+kind = "float"
+does = "Запись 23: сколько жара оно добавляет погоне."
+addr = "0x008FB2C0"
+conf = "exe"
+
+[[class.ChaseManager.attr]]
+packet = "ChaseManager"
+i = 140
+name = "crime_24"
+kind = "int"
+does = "Запись 24 таблицы «преступление во время погони»: номер преступления (как в CrimeDefinitions); −1 — запись пустая."
+addr = "0x008FB2C0"
+conf = "exe"
+
+[[class.ChaseManager.attr]]
+packet = "ChaseManager"
+i = 141
+name = "crime_24_time"
+kind = "float"
+unit = "seconds"
+does = "Запись 24: на сколько секунд это преступление продлевает погоню."
+addr = "0x008FB2C0"
+conf = "exe"
+
+[[class.ChaseManager.attr]]
+packet = "ChaseManager"
+i = 142
+name = "crime_24_heat"
+kind = "float"
+does = "Запись 24: сколько жара оно добавляет погоне."
+addr = "0x008FB2C0"
+conf = "exe"
+
+[[class.ChaseManager.attr]]
+packet = "ChaseManager"
+i = 143
+name = "crime_25"
+kind = "int"
+does = "Запись 25 таблицы «преступление во время погони»: номер преступления (как в CrimeDefinitions); −1 — запись пустая."
+addr = "0x008FB2C0"
+conf = "exe"
+
+[[class.ChaseManager.attr]]
+packet = "ChaseManager"
+i = 144
+name = "crime_25_time"
+kind = "float"
+unit = "seconds"
+does = "Запись 25: на сколько секунд это преступление продлевает погоню."
+addr = "0x008FB2C0"
+conf = "exe"
+
+[[class.ChaseManager.attr]]
+packet = "ChaseManager"
+i = 145
+name = "crime_25_heat"
+kind = "float"
+does = "Запись 25: сколько жара оно добавляет погоне."
+addr = "0x008FB2C0"
+conf = "exe"
+
+[class.RoadblockManager]
+status = "full"
+ctor = "0x009098E0"
+reader = "0x009091E0"
+handler = "0x00909B10"
+summary = "Полицейские заслоны на дороге (*0x011298E4), один на игру. Пока идёт погоня и у её уровня нет бита 0 в ChaseConfig.8, ChaseManager (0x008FB220) ищет точку на дороге впереди игрока, а менеджер берёт объект Roadblock возле неё и запускает его шесть FuncSpawn (0x00909420). Заслон один; убирается, когда игрок отъехал."
+update = "0x00909680: после атрибута 5 убирает машины заслона, если игрок дальше атрибута 4"
+fires = "Сам не срабатывает."
+open = [
+  "Кто ставит бит 1 слова +0xB4, который разрешает заслоны не полиции, не найдено; читатель его снимает.",
+]
+
+[[class.RoadblockManager.attr]]
+packet = "RoadblockManager"
+i = 0
+name = "along_tolerance"
+kind = "float"
+field = "+0xB8"
+does = "На сколько метров вдоль дороги заслон может отстоять от выбранной точки (хранится квадрат)."
+addr = "0x00908F00"
+conf = "exe"
+
+[[class.RoadblockManager.attr]]
+packet = "RoadblockManager"
+i = 1
+name = "side_tolerance"
+kind = "float"
+field = "+0xBC"
+does = "То же поперёк дороги."
+addr = "0x00908F00"
+conf = "exe"
+
+[[class.RoadblockManager.attr]]
+packet = "RoadblockManager"
+i = 2
+name = "min_distance"
+kind = "float"
+field = "+0xC0"
+does = "Наименьшее расстояние от игрока до точки, метры."
+addr = "0x008F95E0"
+conf = "exe"
+
+[[class.RoadblockManager.attr]]
+packet = "RoadblockManager"
+i = 3
+name = "max_distance"
+kind = "float"
+field = "+0xC4"
+does = "Наибольшее расстояние от игрока до точки, метры."
+addr = "0x008FAF10"
+conf = "exe"
+
+[[class.RoadblockManager.attr]]
+packet = "RoadblockManager"
+i = 4
+name = "remove_distance"
+kind = "float"
+field = "+0xC8"
+does = "Метры до игрока, дальше которых заслон убирают (хранится квадрат); машину на виду — только ближе половины этого квадрата не трогают."
+addr = "0x00909680"
+conf = "exe"
+
+[[class.RoadblockManager.attr]]
+packet = "RoadblockManager"
+i = 5
+name = "min_time"
+kind = "float"
+field = "+0xCC"
+unit = "seconds"
+does = "Секунды, раньше которых заслон не убирают."
+addr = "0x00909680"
+conf = "exe"
+
+[[class.RoadblockManager.attr]]
+packet = "RoadblockManager"
+i = 6
+name = "family_template_front"
+kind = "guid"
+field = "+0xD0"
+does = "Что ставить вместо своего у первых трёх FuncSpawn, если погоня не полицейская; в файлах не записан."
+addr = "0x00909420"
+conf = "exe"
+
+[[class.RoadblockManager.attr]]
+packet = "RoadblockManager"
+i = 7
+name = "family_template_back"
+kind = "guid"
+field = "+0xE0"
+does = "То же для последних трёх."
+addr = "0x00909420"
+conf = "exe"
+
+[class.Roadblock]
+status = "full"
+ctor = "0x00909FC0"
+reader = "0x00908CE0"
+handler = "0x00909890"
+summary = "Место для полицейского заслона на дороге: до шести FuncSpawn, которые RoadblockManager запускает во время погони. Своё место объект берёт из матрицы."
+update = "нет"
+fires = "Атрибут 7 — когда заслон поставлен."
+
+[[class.Roadblock.on]]
+msg = "attr:Roadblock:8"
+does = "Объект из сообщения (созданная машина или человек) записывается в заслон, чтобы его потом убрали (0x00909380)."
+addr = "0x00909380"
+conf = "exe"
+
+[[class.Roadblock.attr]]
+packet = "Roadblock"
+i = 0
+name = "spawn_0"
+kind = "guid"
+field = "+0x54"
+does = "FuncSpawn 0 заслона."
+addr = "0x00909420"
+conf = "exe"
+
+[[class.Roadblock.attr]]
+packet = "Roadblock"
+i = 1
+name = "spawn_1"
+kind = "guid"
+field = "+0x64"
+does = "FuncSpawn 1 заслона."
+addr = "0x00909420"
+conf = "exe"
+
+[[class.Roadblock.attr]]
+packet = "Roadblock"
+i = 2
+name = "spawn_2"
+kind = "guid"
+field = "+0x74"
+does = "FuncSpawn 2 заслона."
+addr = "0x00909420"
+conf = "exe"
+
+[[class.Roadblock.attr]]
+packet = "Roadblock"
+i = 3
+name = "spawn_3"
+kind = "guid"
+field = "+0x84"
+does = "FuncSpawn 3 заслона. В файлах игры не записан."
+addr = "0x00909420"
+conf = "exe"
+
+[[class.Roadblock.attr]]
+packet = "Roadblock"
+i = 4
+name = "spawn_4"
+kind = "guid"
+field = "+0x94"
+does = "FuncSpawn 4 заслона. В файлах игры не записан."
+addr = "0x00909420"
+conf = "exe"
+
+[[class.Roadblock.attr]]
+packet = "Roadblock"
+i = 5
+name = "spawn_5"
+kind = "guid"
+field = "+0xA4"
+does = "FuncSpawn 5 заслона. В файлах игры не записан."
+addr = "0x00909420"
+conf = "exe"
+
+[[class.Roadblock.attr]]
+packet = "Roadblock"
+i = 6
+name = "keep_template"
+kind = "flags"
+field = "+0xC0"
+does = "Маска: бит с номером FuncSpawn оставляет ему свой шаблон в погоне семьи; в погоне полиции свой шаблон всегда. В файлах не записан."
+addr = "0x00909420"
+conf = "exe"
+
+[[class.Roadblock.attr]]
+packet = "Roadblock"
+i = 7
+name = "placed"
+kind = "msg_out"
+field = "+0xC4"
+does = "Посылается, когда заслон выбран и расставлен."
+addr = "0x00909150"
+conf = "exe"
+
+[[class.Roadblock.attr]]
+packet = "Roadblock"
+i = 8
+name = "spawned"
+kind = "msg_in"
+field = "+0xCC"
+does = "Сообщение, которым FuncSpawn отдаёт созданный объект."
+addr = "0x00909890"
+conf = "exe"
+
+[class.WitnessCrime]
+status = "full"
+ctor = "0x009A0C60"
+reader = "0x009A0D80"
+handler = "0x009A1040"
+summary = "Сообщает о преступлении из логики: по сообщению заставляет ближайших людей (WitnessComponent) стать его свидетелями. Место преступления — место объекта. Если рядом никого нет, преступления не будет."
+update = "нет"
+fires = "По сообщению атрибута 1."
+
+[[class.WitnessCrime.on]]
+msg = "attr:WitnessCrime:1"
+does = "Свидетели — цели AttributeRelay, а без них все люди в радиусе атрибута 3, ближние первыми; для каждого — 0x00787700."
+addr = "0x009A10C0"
+conf = "exe"
+
+[[class.WitnessCrime.attr]]
+packet = "WitnessCrime"
+i = 0
+name = "crime"
+kind = "int"
+field = "+0x74"
+does = "Номер преступления, как в CrimeDefinitions (0…21)."
+addr = "0x009A10C0"
+conf = "exe"
+
+[[class.WitnessCrime.attr]]
+packet = "WitnessCrime"
+i = 1
+name = "trigger"
+kind = "msg_in"
+field = "+0x78"
+does = "Сообщение, по которому преступление совершено."
+addr = "0x009A1040"
+conf = "exe"
+
+[[class.WitnessCrime.attr]]
+packet = "WitnessCrime"
+i = 2
+name = "criminal"
+kind = "guid"
+field = "+0x80"
+does = "Виновный: объект (в игре — Player) или EntityList."
+addr = "0x009A10C0"
+conf = "exe"
+
+[[class.WitnessCrime.attr]]
+packet = "WitnessCrime"
+i = 3
+name = "witness_radius"
+kind = "float"
+field = "+0x90"
+does = "Радиус поиска свидетелей, метры (хранится квадрат)."
+addr = "0x009A10C0"
+conf = "exe"
+
+[class.AutoSave]
+status = "full"
+ctor = "0x008F0EE0"
+reader = "0x008F0F40"
+handler = "0x008F1230"
+summary = "Пишет автосохранение по сообщению атрибута 0. Объект в игре один (gf2/globals_global), слушает cp_do_autosave_now; решают, когда сохранять, объекты, которые шлют это сообщение."
+update = "нет: подписок на тики и списков обновления в конструкторе и читателе нет"
+fires = "Атрибут 1 — когда запись закончилась, удачно или нет, и сразу, если сохранить сейчас нельзя. В файлах игры он не задан."
+
+[[class.AutoSave.on]]
+msg = "attr:AutoSave:0"
+does = "0x008F1160 спрашивает менеджер сохранений (*0x01129828, метод +0x24, 0x008F3710): стоит бит 3 слова +0x10 и нет другой операции (+0xC == 0). Можно — метод +0x18 (0x008F6120) пишет автосохранение и по концу зовёт 0x008F1110, который шлёт атрибут 1. Нельзя — атрибут 1 уходит сразу; если стоял бит 10 (носитель пропал), игра один раз показывает $autosave_disabled_card_removed."
+sends = ["attr:AutoSave:1"]
+addr = "0x008F1160"
+conf = "exe"
+
+[[class.AutoSave.attr]]
+packet = "AutoSave"
+i = 0
+name = "save"
+kind = "msg_in"
+field = "+0x50"
+does = "Подписка 0x004089B0: сообщение, по которому пишется автосохранение."
+addr = "0x008F0F40"
+conf = "exe"
+
+[[class.AutoSave.attr]]
+packet = "AutoSave"
+i = 1
+name = "done"
+kind = "msg_out"
+field = "+0x58"
+does = "Шлётся, когда запись закончилась (0x008F1110, с любым исходом) или сохранить нельзя (0x008F1258). Удачу от неудачи по нему не отличить."
+addr = "0x008F1110"
+conf = "exe"
+
+[class.LoadSpawnPoint]
+status = "full"
+ctor = "0x008F1610"
+reader = "0x008F1290"
+handler = "0x008F15B0"
+summary = "Точка, где игрок появится после загрузки сохранения. Включённые точки лежат в списке *0x011299B8; при записи сохранения берётся ближайшая к игроку (0x008F18E0, расстояние по прямой), и в блок checkpoint уходят её матрица и GUID разделов графа мира (0x008FD0F0). В игре семь объектов: Гавана 2, Майами 2, Нью-Йорк 3."
+update = "нет: точки перебирает запись сохранения"
+fires = "Ничего не шлёт."
+
+[[class.LoadSpawnPoint.on]]
+msg = "attr:LoadSpawnPoint:1"
+does = "Если точка выключена — включается и добавляется в список (0x008F1C40)."
+sends = []
+addr = "0x008F15B0"
+conf = "exe"
+
+[[class.LoadSpawnPoint.on]]
+msg = "attr:LoadSpawnPoint:2"
+does = "Если точка включена — выключается и убирается из списка (0x008F1BC0)."
+sends = []
+addr = "0x008F15B0"
+conf = "exe"
+
+[[class.LoadSpawnPoint.attr]]
+packet = "LoadSpawnPoint"
+i = 0
+name = "enabled"
+kind = "bool"
+field = "+0x50"
+does = "Не 0 — точка включена сразу после загрузки своей группы. В игре включены четыре точки городов; три точки заведений (venue_44, 46 и 49) ждут сообщения атрибута 1."
+addr = "0x008F1290"
+conf = "exe"
+
+[[class.LoadSpawnPoint.attr]]
+packet = "LoadSpawnPoint"
+i = 1
+name = "enable"
+kind = "msg_in"
+field = "+0xA0"
+does = "Сообщение, которое включает точку."
+addr = "0x008F1290"
+conf = "exe"
+
+[[class.LoadSpawnPoint.attr]]
+packet = "LoadSpawnPoint"
+i = 2
+name = "disable"
+kind = "msg_in"
+field = "+0xA8"
+does = "Сообщение, которое выключает точку. В файлах игры не задано."
+addr = "0x008F1290"
+conf = "exe"
+
+[[class.LoadSpawnPoint.attr]]
+packet = "LoadSpawnPoint"
+i = 3
+name = "partition_1"
+kind = "guid"
+field = "+0xB0"
+does = "WorldGraphPartition, один из четырёх (список из GUID, их число в +0xF0; пустой GUID пропускается). Уходят в сохранение; при загрузке игрок переносится к точке, только если игра нашла хотя бы один из них (0x008FD510)."
+addr = "0x008F1290"
+conf = "exe"
+
+[[class.LoadSpawnPoint.attr]]
+packet = "LoadSpawnPoint"
+i = 4
+name = "partition_2"
+kind = "guid"
+field = "+0xB0"
+does = "WorldGraphPartition, один из четырёх (список из GUID, их число в +0xF0; пустой GUID пропускается). Уходят в сохранение; при загрузке игрок переносится к точке, только если игра нашла хотя бы один из них (0x008FD510)."
+addr = "0x008F1290"
+conf = "exe"
+
+[[class.LoadSpawnPoint.attr]]
+packet = "LoadSpawnPoint"
+i = 5
+name = "partition_3"
+kind = "guid"
+field = "+0xB0"
+does = "WorldGraphPartition, один из четырёх (список из GUID, их число в +0xF0; пустой GUID пропускается). Уходят в сохранение; при загрузке игрок переносится к точке, только если игра нашла хотя бы один из них (0x008FD510)."
+addr = "0x008F1290"
+conf = "exe"
+
+[[class.LoadSpawnPoint.attr]]
+packet = "LoadSpawnPoint"
+i = 6
+name = "partition_4"
+kind = "guid"
+field = "+0xB0"
+does = "WorldGraphPartition, один из четырёх (список из GUID, их число в +0xF0; пустой GUID пропускается). Уходят в сохранение; при загрузке игрок переносится к точке, только если игра нашла хотя бы один из них (0x008FD510)."
+addr = "0x008F1290"
+conf = "exe"
+
+[class.Family]
+status = "partial"
+ctor = "0x008C2490"
+reader = "0x008C0440"
+handler = "0x008C6800"
+summary = "Семья (и любая группа людей: полиция, рабочие, охрана). У шести гангстерских семей с записью в trb — ещё и участник стратегической игры: сам выбирает, на какое заведение напасть или что взорвать, раздаёт охрану, лечит и теряет людей чести, помнит вендетту, получает бонусы криминальных колец."
+update = "каждый кадр (сообщение движка 0x012069C4) 0x008C6800: идут часы хода +0x154 и часы ответа +0x158, выполняются начатые действия, лечатся люди (0x008C8DC0). Часы хода стоят, пока у семьи есть незаконченное действие, пока она скрыта (бит 5), остановлена (бит 6) или стратегическая игра на паузе (менеджер 0x01129904, +0x3D). Ход делается, когда часы больше наибольшей паузы +0x14C, или когда на семью напали, прошло время ответа +0x150 и часы больше наименьшей паузы +0x148"
+fires = "Сообщение атрибута 27 — когда семья теряет последнее заведение; атрибут 29 — кольцо собрано, 30 — кольцо потеряно; iMsgFamilyEliminated — семья уничтожена."
+open = [
+  "Биты 0, 1, 2, 3 и 12 флагов атрибута 16: проверки битов 1 и 2 найдены (0x007364C0, 0x0072B540 — сведения о том, кто кому враг), смысл не выяснен.",
+  "Биты 10 и 11 ставит ChangeFamilySettings; читателей в коде не найдено.",
+  "Атрибут 17 (−1, 1, 8, 9, 20): геттер 0x008BD2B0, прямых вызовов нет.",
+  "Атрибут 5: строка, использование не искалось.",
+]
+
+[[class.Family.on]]
+msg = "attr:Family:28"
+does = "0x008C3F70: заведения семьи по одному раздаются остальным семьям стратегической игры, кроме скрытых и уничтоженных, начиная со случайной и без охраны (0x008C1EE0, 0x008C00A0; Корлеоне тоже получает), все люди — мёртвы (состояние 7), ставится бит 4 «уничтожена», показывается сообщение, семья больше не ходит."
+sends = ["iMsgFamilyEliminated"]
+addr = "0x008C3F70"
+conf = "exe"
+
+[[class.Family.on]]
+msg = "attr:Family:12"
+does = "0x008C13A0: облава: один человек семьи, которого выбирает 0x008BF420, садится в тюрьму (0x008BD890) на время атрибута 19; на экране «облава удалась» или «не удалась»."
+sends = []
+addr = "0x008C13A0"
+conf = "exe"
+
+[[class.Family.on]]
+msg = "attr:Family:13"
+does = "0x008BF460: все люди в тюрьме (состояние 6) сразу свободны."
+sends = []
+addr = "0x008BF460"
+conf = "exe"
+
+[[class.Family.on]]
+msg = "attr:Family:14"
+does = "0x008BF4D0: все люди в больнице (состояние 5) сразу здоровы."
+sends = []
+addr = "0x008BF4D0"
+conf = "exe"
+
+[[class.Family.on]]
+msg = "attr:Family:15"
+does = "0x008BF570: все повреждённые заведения семьи (состояния 2, 3, 4) сразу открываются."
+sends = []
+addr = "0x008BF570"
+conf = "exe"
+
+[[class.Family.attr]]
+packet = "Family"
+i = 0
+name = "category"
+kind = "enum"
+field = "+0x50"
+does = "Вид группы, имена в коде (0x008C6C10): 0 Innocent, 1 Worker, 2 Law, 3 Gangster. Только группа вида 3 ищет свою строку в trb (0x008BE980) и участвует в стратегической игре."
+addr = "0x008C0440"
+conf = "exe"
+
+[[class.Family.attr]]
+packet = "Family"
+i = 1
+name = "name"
+kind = "string"
+field = "+0x54"
+does = "Имя семьи; хранится SDBM в нижнем регистре. По этому числу семью находят все: заведения, NPC, trb, сохранение (0x008C74D0)."
+addr = "0x008C0440"
+conf = "exe"
+
+[[class.Family.attr]]
+packet = "Family"
+i = 6
+name = "traffic_behavior"
+kind = "guid"
+field = "+0xCC"
+does = "GUID AICarBehavior."
+addr = "0x008C0440"
+conf = "exe"
+
+[[class.Family.attr]]
+packet = "Family"
+i = 7
+name = "chase_config_list"
+kind = "guid"
+field = "+0xDC"
+does = "GUID ChaseConfigList: погони этой семьи."
+addr = "0x008C0440"
+conf = "exe"
+
+[[class.Family.attr]]
+packet = "Family"
+i = 8
+name = "bullet_damage"
+kind = "float"
+field = "+0xF0"
+does = "Множитель урона пуль людей семьи по игроку и его людям (0x008C7630, 0x00800401)."
+addr = "0x008C0440"
+conf = "exe"
+
+[[class.Family.attr]]
+packet = "Family"
+i = 9
+name = "score_event"
+kind = "hash"
+field = "+0xF4"
+does = "Событие учёта: геттер 0x008C7670, единственное место 0x0073099B отдаёт его в 0x00894C90. Смысл события — догадка."
+addr = "0x008C0440"
+conf = "guess"
+
+[[class.Family.attr]]
+packet = "Family"
+i = 10
+name = "map_color"
+kind = "hash"
+field = "+0xF8"
+does = "Цвет заведений семьи на карте (0x008C76A0, из 0x006B5170)."
+addr = "0x008C0440"
+conf = "exe"
+
+[[class.Family.attr]]
+packet = "Family"
+i = 12
+name = "sting"
+kind = "msg_in"
+field = "+0x1EC"
+does = "Облава на семью: 0x008C13A0."
+addr = "0x008C0440"
+conf = "exe"
+
+[[class.Family.attr]]
+packet = "Family"
+i = 13
+name = "jailbreak"
+kind = "msg_in"
+field = "+0x1F4"
+does = "Освободить всех из тюрьмы."
+addr = "0x008C0440"
+conf = "exe"
+
+[[class.Family.attr]]
+packet = "Family"
+i = 14
+name = "quick_recovery"
+kind = "msg_in"
+field = "+0x1FC"
+does = "Вылечить всех в больнице."
+addr = "0x008C0440"
+conf = "exe"
+
+[[class.Family.attr]]
+packet = "Family"
+i = 15
+name = "union_help"
+kind = "msg_in"
+field = "+0x204"
+does = "Открыть все повреждённые заведения семьи."
+addr = "0x008C0440"
+conf = "exe"
+
+[[class.Family.attr]]
+packet = "Family"
+i = 16
+name = "flags"
+kind = "flags"
+field = "+0x84"
+does = "Начальные флаги семьи, складываются с +0x84. Состояние стратегической игры лежит в том же слове: бит 4 (16) — уничтожена; бит 5 (32) — скрыта: заведения считаются закрытыми, семья не ходит и не служит целью; бит 6 (64) — не ходит; бит 7 (128) — открыты сведения о её человеке; бит 9 (512) — все заведения потеряны, осталось укрепление. В файлах игры атрибут — 10 у corleone, 4106 у соперников."
+addr = "0x008C0440"
+conf = "exe"
+
+[[class.Family.attr]]
+packet = "Family"
+i = 18
+name = "hospital_time"
+kind = "float"
+field = "+0x1D8"
+unit = "seconds"
+does = "Сколько секунд человек лежит в больнице (состояние 5, 0x008C82B0)."
+addr = "0x008C0440"
+conf = "exe"
+
+[[class.Family.attr]]
+packet = "Family"
+i = 19
+name = "prison_time"
+kind = "float"
+field = "+0x1DC"
+unit = "seconds"
+does = "Сколько секунд человек сидит в тюрьме (состояние 6)."
+addr = "0x008C0440"
+conf = "exe"
+
+[[class.Family.attr]]
+packet = "Family"
+i = 20
+name = "stay_time"
+kind = "float"
+field = "+0x1E0"
+unit = "seconds"
+does = "Сколько секунд человек остаётся на заведении (состояние 3) после боя: 0x008C2E50, 0x008C3A10, у corleone сразу 0. У corleone действует после удачного подрыва (0x008C5EF0)."
+addr = "0x008C0440"
+conf = "exe"
+
+[[class.Family.attr]]
+packet = "Family"
+i = 21
+name = "recover_time"
+kind = "float"
+field = "+0x1E4"
+unit = "seconds"
+does = "Сколько секунд человек чужой семьи стоит у своего укрепления (состояние 3), прежде чем снова станет свободен: после больницы, после времени атрибута 20 (0x008C8DC0) и после удачного подрыва (0x008C5EF0). По умолчанию 180."
+addr = "0x008C8DC0"
+conf = "exe"
+
+[[class.Family.attr]]
+packet = "Family"
+i = 22
+name = "bomb_delay"
+kind = "float"
+field = "+0x1E8"
+unit = "seconds"
+does = "Сколько секунд проходит от решения взорвать до взрыва (0x008C62E0). В файлах игры не задан: взрыв в тот же кадр."
+addr = "0x008C0440"
+conf = "exe"
+
+[[class.Family.attr]]
+packet = "Family"
+i = 23
+name = "made_man_health_percent"
+kind = "float"
+field = "+0x1D4"
+does = "Проценты (делится на 100; 60 у Кармине, 50 Тони, 40 Гранадос, 30 Мангано, 20 Альмейда). У человека чести доля здоровья сравнивается с этим числом (0x00736B20); что именно тогда разрешено игроку, не проверено."
+addr = "0x008C0440"
+conf = "guess"
+
+[[class.Family.attr]]
+packet = "Family"
+i = 24
+name = "ally_1"
+kind = "hash"
+field = "+0x58"
+does = "Имя другой семьи (SDBM), до трёх (счётчик +0x64). По данным — свои: рекруты и corleone, полиция трёх городов."
+addr = "0x008C0440"
+conf = "guess"
+
+[[class.Family.attr]]
+packet = "Family"
+i = 25
+name = "ally_2"
+kind = "hash"
+field = "+0x58"
+does = "Имя другой семьи (SDBM), до трёх (счётчик +0x64). По данным — свои: рекруты и corleone, полиция трёх городов."
+addr = "0x008C0440"
+conf = "guess"
+
+[[class.Family.attr]]
+packet = "Family"
+i = 26
+name = "ally_3"
+kind = "hash"
+field = "+0x58"
+does = "Имя другой семьи (SDBM), до трёх (счётчик +0x64). По данным — свои: рекруты и corleone, полиция трёх городов."
+addr = "0x008C0440"
+conf = "guess"
+
+[[class.Family.attr]]
+packet = "Family"
+i = 27
+name = "venues_lost"
+kind = "msg_out"
+field = "+0x20C"
+does = "Шлётся, когда семья теряет последнее заведение типов 0 и 1 (0x008C6AB0). В игре его слушает ChangeFamilySettings с действием 6."
+addr = "0x008C6AB0"
+conf = "exe"
+
+[[class.Family.attr]]
+packet = "Family"
+i = 28
+name = "eliminate"
+kind = "msg_in"
+field = "+0x214"
+does = "Уничтожить семью: 0x008C3F70. Имена в файлах — Kill_Granados_Family и ещё четыре."
+addr = "0x008C0440"
+conf = "exe"
+
+[[class.Family.attr]]
+packet = "Family"
+i = 29
+name = "monopoly_gained"
+kind = "msg_out"
+field = "+0x21C"
+does = "Шлётся, когда семья собрала криминальное кольцо и бонус включён."
+addr = "0x008C2F80"
+conf = "exe"
+
+[[class.Family.attr]]
+packet = "Family"
+i = 30
+name = "monopoly_lost"
+kind = "msg_out"
+field = "+0x224"
+does = "Шлётся, когда бонус кольца снят. В файлах игры не задан."
+addr = "0x008C3240"
+conf = "exe"
+
+[class.ChangeFamilySettings]
+status = "full"
+ctor = "0x008BC360"
+reader = "0x008BC420"
+handler = "0x008BC710"
+summary = "По сообщению меняет состояние семьи в стратегической игре: показать, скрыть, разрешить или запретить ходы, вылечить или освободить человека, приказать напасть сейчас."
+update = "нет: подписок на тики в конструкторе и читателе нет"
+fires = "Своих сообщений не шлёт."
+open = [
+  "Действия 9, 10 и 11 ставят биты 10 и 11 флагов семьи; читателей этих битов в коде не найдено, в файлах игры действия не встречаются.",
+]
+
+[[class.ChangeFamilySettings.on]]
+msg = "attr:ChangeFamilySettings:1"
+does = "Находит семью по имени (0x008C74D0) и делает действие атрибута 2 (0x008BC5F0)."
+sends = []
+addr = "0x008BC5F0"
+conf = "exe"
+
+[[class.ChangeFamilySettings.attr]]
+packet = "ChangeFamilySettings"
+i = 0
+name = "family"
+kind = "hash"
+field = "+0x50"
+does = "Имя семьи (SDBM)."
+addr = "0x008BC420"
+conf = "exe"
+
+[[class.ChangeFamilySettings.attr]]
+packet = "ChangeFamilySettings"
+i = 1
+name = "trigger"
+kind = "msg_in"
+field = "+0x54"
+does = "Сообщение-пуск."
+addr = "0x008BC420"
+conf = "exe"
+
+[[class.ChangeFamilySettings.attr]]
+packet = "ChangeFamilySettings"
+i = 2
+name = "action"
+kind = "enum"
+field = "+0x5C"
+does = "0 — показать семью (снять бит 5, 0x008BF860); 1 — скрыть (0x008BF890); 2 — разрешить ходы (снять бит 6, 0x008C6780); 3 — остановить ходы и отменить начатые; 4 — вылечить человека атрибута 3; 5 — освободить его из тюрьмы; 6 — поставить бит 9 «все заведения потеряны» (0x008C0150); 7 — снять его; 8 — напасть сейчас (0x008C66A0): часы и люди не проверяются, цель выбирается как обычно, взрыв не рассматривается; 9 — снять биты 10 и 11; 10, 11 — поставить один из них."
+addr = "0x008BC5F0"
+conf = "exe"
+
+[[class.ChangeFamilySettings.attr]]
+packet = "ChangeFamilySettings"
+i = 3
+name = "person"
+kind = "guid"
+field = "+0x60"
+does = "GUID SimNpc для действий 4 и 5."
+addr = "0x008BC420"
+conf = "exe"
+
+[class.TestFamilySettings]
+status = "full"
+ctor = "0x008C8FA0"
+reader = "0x008C9080"
+handler = "0x008C93A0"
+summary = "По сообщению проверяет состояние семьи и шлёт один из двух ответов."
+update = "нет: подписок на тики в конструкторе и читателе нет"
+fires = "Только по сообщению атрибута 1."
+
+[[class.TestFamilySettings.on]]
+msg = "attr:TestFamilySettings:1"
+does = "Проверка вида атрибута 4 (0x008C9280): верно — атрибут 2, иначе (и когда семьи нет) — атрибут 3. У проверки 2 в данных ответа лежит номер выбранного заведения."
+sends = ["attr:TestFamilySettings:2", "attr:TestFamilySettings:3"]
+addr = "0x008C9280"
+conf = "exe"
+
+[[class.TestFamilySettings.attr]]
+packet = "TestFamilySettings"
+i = 0
+name = "family"
+kind = "hash"
+field = "+0x50"
+does = "Имя семьи (SDBM)."
+addr = "0x008C9080"
+conf = "exe"
+
+[[class.TestFamilySettings.attr]]
+packet = "TestFamilySettings"
+i = 1
+name = "test"
+kind = "msg_in"
+field = "+0x54"
+does = "Сообщение проверки."
+addr = "0x008C9080"
+conf = "exe"
+
+[[class.TestFamilySettings.attr]]
+packet = "TestFamilySettings"
+i = 2
+name = "on_true"
+kind = "msg_out"
+field = "+0x5C"
+does = "Шлётся, когда проверка верна."
+addr = "0x008C9080"
+conf = "exe"
+
+[[class.TestFamilySettings.attr]]
+packet = "TestFamilySettings"
+i = 3
+name = "on_false"
+kind = "msg_out"
+field = "+0x64"
+does = "Шлётся, когда проверка не верна."
+addr = "0x008C9080"
+conf = "exe"
+
+[[class.TestFamilySettings.attr]]
+packet = "TestFamilySettings"
+i = 4
+name = "check"
+kind = "enum"
+field = "+0x6C"
+does = "0 — семья уничтожена (бит 4); 1 — человек атрибута 5 мёртв (состояние 7); 2 — есть заведение, на которое семья напала бы сейчас (0x008C59E0 без проверки людей); 3 — ходы разрешены (бит 6 снят); 4 — все заведения потеряны (бит 9)."
+addr = "0x008C9280"
+conf = "exe"
+
+[[class.TestFamilySettings.attr]]
+packet = "TestFamilySettings"
+i = 5
+name = "person"
+kind = "guid"
+field = "+0x70"
+does = "GUID SimNpc для проверки 1."
+addr = "0x008C9080"
+conf = "exe"
+
+[class.ChangeBuildingOwnership]
+status = "full"
+ctor = "0x006B82F0"
+reader = "0x006B83A0"
+handler = "0x006B8610"
+summary = "По сообщению отдаёт заведение другой семье."
+update = "нет: подписок на тики в конструкторе и читателе нет"
+fires = "Сам не шлёт; смена владельца шлёт iMsgBuildingChangedOwner."
+
+[[class.ChangeBuildingOwnership.on]]
+msg = "attr:ChangeBuildingOwnership:0"
+does = "0x006B8500: заведение атрибута 1 получает владельца атрибута 2 (0x006B68C0)."
+sends = ["iMsgBuildingChangedOwner"]
+addr = "0x006B8500"
+conf = "exe"
+
+[[class.ChangeBuildingOwnership.attr]]
+packet = "ChangeBuildingOwnership"
+i = 0
+name = "trigger"
+kind = "msg_in"
+field = "+0x50"
+does = "Сообщение-пуск."
+addr = "0x006B83A0"
+conf = "exe"
+
+[[class.ChangeBuildingOwnership.attr]]
+packet = "ChangeBuildingOwnership"
+i = 1
+name = "building"
+kind = "int"
+field = "+0x58"
+does = "Номер заведения."
+addr = "0x006B83A0"
+conf = "exe"
+
+[[class.ChangeBuildingOwnership.attr]]
+packet = "ChangeBuildingOwnership"
+i = 2
+name = "new_owner"
+kind = "hash"
+field = "+0x5C"
+does = "Имя семьи (SDBM); 0 — ничьё."
+addr = "0x006B83A0"
+conf = "exe"
+
+[[class.ChangeBuildingOwnership.attr]]
+packet = "ChangeBuildingOwnership"
+i = 3
+name = "flags"
+kind = "flags"
+field = "+0x60"
+does = "Бит 0 (1): без сообщений на экране. Бит 1 (2): охрана встаёт сразу."
+addr = "0x006B83A0"
+conf = "exe"
+
+[[class.ChangeBuildingOwnership.attr]]
+packet = "ChangeBuildingOwnership"
+i = 4
+name = "guards"
+kind = "int"
+field = "+0x64"
+does = "Сколько охраны поставить; только когда новый владелец — corleone и на заведении нет боя (0x008C10D0). Недостающих нанимает 0x008C0B10 и берёт за каждого цену найма, лишних снимает 0x008BE590."
+addr = "0x008C10D0"
+conf = "exe"
+
+[class.ChangePersistentBuildingSettings]
+status = "full"
+ctor = "0x006B9410"
+reader = "0x006B94E0"
+handler = "0x006B9890"
+summary = "По сообщению меняет настройку заведения, которая остаётся и попадает в сохранение: наибольшая охрана, доход, участие в стратегической игре, запрет нападений."
+update = "нет: подписок на тики в конструкторе и читателе нет"
+fires = "Своих сообщений не шлёт."
+open = [
+  "Действия 11–14: биты 11 и 3 флагов заведения, смысл битов не выяснен.",
+]
+
+[[class.ChangePersistentBuildingSettings.on]]
+msg = "attr:ChangePersistentBuildingSettings:2"
+does = "Находит заведение (0x006B96A0) и делает действие атрибута 3."
+sends = []
+addr = "0x006B9760"
+conf = "exe"
+
+[[class.ChangePersistentBuildingSettings.attr]]
+packet = "ChangePersistentBuildingSettings"
+i = 0
+name = "building_object"
+kind = "guid"
+field = "+0x54"
+does = "GUID объекта Building или VenueScriptActor; пусто — берётся номер атрибута 1 (0x006B96A0)."
+addr = "0x006B94E0"
+conf = "exe"
+
+[[class.ChangePersistentBuildingSettings.attr]]
+packet = "ChangePersistentBuildingSettings"
+i = 1
+name = "building"
+kind = "int"
+field = "+0x50"
+does = "Номер заведения."
+addr = "0x006B94E0"
+conf = "exe"
+
+[[class.ChangePersistentBuildingSettings.attr]]
+packet = "ChangePersistentBuildingSettings"
+i = 2
+name = "trigger"
+kind = "msg_in"
+field = "+0x64"
+does = "Сообщение-пуск."
+addr = "0x006B94E0"
+conf = "exe"
+
+[[class.ChangePersistentBuildingSettings.attr]]
+packet = "ChangePersistentBuildingSettings"
+i = 3
+name = "action"
+kind = "enum"
+field = "+0x6C"
+does = "1 — наибольшая охрана = атрибут 4, 2 — из таблицы; 3 — доход = атрибут 4, 4 — из таблицы; 5 — вернуть в стратегическую игру, 6 — убрать (бит 0); 7 — разрешить захват чужими семьями, 8 — запретить (бит 6); 9 — разрешить подрыв чужими семьями, 10 — запретить (бит 7); 11, 12 — снять, поставить бит 11; 13, 14 — поставить, снять бит 3; 15, 16 — снять, поставить бит 12; 17 — закрыть, 18 — открыть (бит 20); 19 — открыть повреждённое сейчас; 20 — занять заданием: не цель и не взрывается, 21 — освободить (бит 28)."
+addr = "0x006B9760"
+conf = "exe"
+
+[[class.ChangePersistentBuildingSettings.attr]]
+packet = "ChangePersistentBuildingSettings"
+i = 4
+name = "value"
+kind = "int"
+field = "+0x70"
+does = "Число для действий 1 и 3."
+addr = "0x006B94E0"
+conf = "exe"
+
+[class.ChangeBuildingSettings]
+status = "full"
+ctor = "0x006B8AB0"
+reader = "0x006B86A0"
+handler = "0x006B91C0"
+summary = "На время меняет настройки заведения: по сообщению атрибута 0 запоминает старые и ставит свои, по сообщению атрибута 1 возвращает."
+update = "нет: подписок на тики в конструкторе и читателе нет"
+fires = "Своих сообщений не шлёт."
+
+[[class.ChangeBuildingSettings.on]]
+msg = "attr:ChangeBuildingSettings:0"
+does = "Запоминает настройки (0x006B8BD0, только если атрибут 1 задан), ставит заданные: сообщения, наибольшую охрану, доход, биты."
+sends = []
+addr = "0x006B91C0"
+conf = "exe"
+
+[[class.ChangeBuildingSettings.on]]
+msg = "attr:ChangeBuildingSettings:1"
+does = "Возвращает запомненное и обратные биты (0x006B9090)."
+sends = []
+addr = "0x006B91C0"
+conf = "exe"
+
+[[class.ChangeBuildingSettings.attr]]
+packet = "ChangeBuildingSettings"
+i = 0
+name = "apply"
+kind = "msg_in"
+field = "+0x50"
+does = "Поставить свои настройки."
+addr = "0x006B86A0"
+conf = "exe"
+
+[[class.ChangeBuildingSettings.attr]]
+packet = "ChangeBuildingSettings"
+i = 1
+name = "restore"
+kind = "msg_in"
+field = "+0x58"
+does = "Вернуть прежние."
+addr = "0x006B86A0"
+conf = "exe"
+
+[[class.ChangeBuildingSettings.attr]]
+packet = "ChangeBuildingSettings"
+i = 2
+name = "building_object"
+kind = "guid"
+field = "+0x64"
+does = "GUID объекта Building; берётся, когда атрибут 3 равен 0 (0x006B8ED0)."
+addr = "0x006B86A0"
+conf = "exe"
+
+[[class.ChangeBuildingSettings.attr]]
+packet = "ChangeBuildingSettings"
+i = 3
+name = "building"
+kind = "int"
+field = "+0x60"
+does = "Номер заведения."
+addr = "0x006B86A0"
+conf = "exe"
+
+[[class.ChangeBuildingSettings.attr]]
+packet = "ChangeBuildingSettings"
+i = 4
+name = "fire_started"
+kind = "string"
+field = "+0x74"
+does = "Чем заменить сообщение Building 27."
+addr = "0x006B8CA0"
+conf = "exe"
+
+[[class.ChangeBuildingSettings.attr]]
+packet = "ChangeBuildingSettings"
+i = 5
+name = "fire_stopped"
+kind = "string"
+field = "+0x78"
+does = "Чем заменить сообщение Building 28."
+addr = "0x006B8CA0"
+conf = "exe"
+
+[[class.ChangeBuildingSettings.attr]]
+packet = "ChangeBuildingSettings"
+i = 6
+name = "smashed"
+kind = "string"
+field = "+0x7C"
+does = "Чем заменить сообщение Building 38."
+addr = "0x006B8CA0"
+conf = "exe"
+
+[[class.ChangeBuildingSettings.attr]]
+packet = "ChangeBuildingSettings"
+i = 7
+name = "smashed_count"
+kind = "int"
+field = "+0x84"
+does = "Чем заменить число Building 37; 0 — не менять."
+addr = "0x006B8CA0"
+conf = "exe"
+
+[[class.ChangeBuildingSettings.attr]]
+packet = "ChangeBuildingSettings"
+i = 8
+name = "safe_cracked"
+kind = "string"
+field = "+0x80"
+does = "Чем заменить сообщение Building 33."
+addr = "0x006B8CA0"
+conf = "exe"
+
+[[class.ChangeBuildingSettings.attr]]
+packet = "ChangeBuildingSettings"
+i = 9
+name = "set_flags"
+kind = "flags"
+field = "+0x88"
+does = "Какие биты флагов заведения поставить (0x006B8F60): бит 0 (1) — вне стратегической игры, бит 6 (64) — чужие семьи не захватывают, бит 7 (128) — не взрывают; биты 2, 3, 4, 5, 8, 9, 10, 11 — одноимённые, смысл не выяснен."
+addr = "0x006B86A0"
+conf = "exe"
+
+[[class.ChangeBuildingSettings.attr]]
+packet = "ChangeBuildingSettings"
+i = 10
+name = "clear_flags"
+kind = "flags"
+field = "+0x8C"
+does = "Какие биты снять; список тот же: бит 0 (1) — вернуть в стратегическую игру, бит 6 (64), бит 7 (128) — снять запреты."
+addr = "0x006B86A0"
+conf = "exe"
+
+[[class.ChangeBuildingSettings.attr]]
+packet = "ChangeBuildingSettings"
+i = 11
+name = "max_guards"
+kind = "int"
+field = "+0x90"
+does = "Наибольшая охрана (0x006B30C0); отрицательное — не менять."
+addr = "0x006B86A0"
+conf = "exe"
+
+[[class.ChangeBuildingSettings.attr]]
+packet = "ChangeBuildingSettings"
+i = 12
+name = "income"
+kind = "int"
+field = "+0x94"
+does = "Доход в день (0x006B3160); отрицательное — не менять."
+addr = "0x006B86A0"
+conf = "exe"
+
+[class.Building]
+status = "partial"
+ctor = "0x006ADB10"
+reader = "0x006AEF20"
+handler = "0x006AE7C0"
+summary = "Здание заведения в мире. Само заведение (владелец, состояние, охрана, доход) живёт в менеджере 0x0112A558 всё время, а этот объект — только пока загружен его поток; он связывает заведение с логикой уровня сообщениями."
+update = "нет: заведение считает менеджер (0x006B5950), а не этот объект"
+fires = "Атрибуты 25, 27, 28, 29, 30, 33, 34 и 38 — см. ниже."
+open = [
+  "Атрибуты 1–13, 39 и 40 читатель объекта не берёт: те же числа игра берёт из записи bricknmortarres (0x006B2670). Поэтому правка их в объекте не действует.",
+  "Атрибуты 17–20: до четырёх GUID, которые добавляет 0x006B6C10; в файлах игры не заданы.",
+]
+
+[[class.Building.on]]
+msg = "attr:Building:23"
+does = "Заведение переходит к corleone (0x006B68C0)."
+sends = ["iMsgBuildingChangedOwner"]
+addr = "0x006AE7C0"
+conf = "exe"
+
+[[class.Building.on]]
+msg = "attr:Building:24"
+does = "Один раз за владельца (бит 23) чужая семья присылает подмогу (0x006B2C20 → 0x008C7F80)."
+sends = []
+addr = "0x006AE7C0"
+conf = "exe"
+
+[[class.Building.on]]
+msg = "attr:Building:26"
+does = "Заведение взорвано от имени corleone (0x006B6680)."
+sends = ["iMsgPlayerVenueBombed"]
+addr = "0x006AE7C0"
+conf = "guess"
+
+[[class.Building.on]]
+msg = "attr:Building:21"
+does = "Снимает бит 2 флагов заведения (0x006B2600)."
+sends = []
+addr = "0x006AE7C0"
+conf = "exe"
+
+[[class.Building.on]]
+msg = "attr:Building:22"
+does = "Ставит бит 2 флагов заведения."
+sends = []
+addr = "0x006AE7C0"
+conf = "exe"
+
+[[class.Building.on]]
+msg = "attr:Building:31"
+does = "Свет отключён: ставит бит 22 флагов заведения. Смысл — по именам сообщений (…_power_cut)."
+sends = []
+addr = "0x006AE7C0"
+conf = "guess"
+
+[[class.Building.on]]
+msg = "attr:Building:32"
+does = "Снимает бит 22."
+sends = []
+addr = "0x006AE7C0"
+conf = "exe"
+
+[[class.Building.on]]
+msg = "iMsgBuildingChangedState"
+does = "Новое состояние 4 — шлёт атрибут 27, 2 — атрибут 28 (0x006AE040)."
+sends = ["attr:Building:27", "attr:Building:28"]
+addr = "0x006AE040"
+conf = "exe"
+
+[[class.Building.attr]]
+packet = "Building"
+i = 0
+name = "building"
+kind = "int"
+field = "+0x184"
+does = "Номер заведения; по нему объект находит запись (0x006B0EE0). Нет такой записи — игра падает."
+addr = "0x006AEF20"
+conf = "exe"
+
+[[class.Building.attr]]
+packet = "Building"
+i = 1
+name = "building_type"
+kind = "enum"
+field = "запись +0xC4"
+does = "Вид заведения, перечисление building_type: 0 Business, 1 Racket, 2 Compound, 3 Doctor, 4 Bank, 5 Safehouse, 6 Filler, 7 Police, 8 Airport, 9 Hangout (0x006AF820). Действует запись bricknmortarres, а не этот атрибут."
+addr = "0x006B2670"
+conf = "exe"
+
+[[class.Building.attr]]
+packet = "Building"
+i = 2
+name = "flags"
+kind = "flags"
+field = "запись +0x34"
+does = "Начальные флаги заведения (младшие 16 бит). Бит 0 (1) — вне стратегической игры; бит 6 (64) — чужие семьи не захватывают; бит 7 (128) — не взрывают; бит 10 (1024) — взрывается и заведение не типов 0 и 1; остальные не выяснены. Действует запись bricknmortarres."
+addr = "0x006B2670"
+conf = "exe"
+
+[[class.Building.attr]]
+packet = "Building"
+i = 3
+name = "city"
+kind = "hash"
+field = "запись +0x48"
+does = "Город (SDBM). Действует запись bricknmortarres, у типов 0 и 1 — строка trb."
+addr = "0x006B2670"
+conf = "exe"
+
+[[class.Building.attr]]
+packet = "Building"
+i = 4
+name = "owner"
+kind = "hash"
+field = "запись +0x3C"
+does = "Исходный владелец (SDBM имени семьи). Действует запись bricknmortarres, у типов 0 и 1 — строка trb."
+addr = "0x006B2670"
+conf = "exe"
+
+[[class.Building.attr]]
+packet = "Building"
+i = 21
+name = "clear_bit_2"
+kind = "msg_in"
+field = "+0x244"
+does = "Имена сообщений — «открыть двери убежища»."
+addr = "0x006AEF20"
+conf = "guess"
+
+[[class.Building.attr]]
+packet = "Building"
+i = 22
+name = "set_bit_2"
+kind = "msg_in"
+field = "+0x24C"
+does = "Обратное атрибуту 21; в файлах игры не задан."
+addr = "0x006AEF20"
+conf = "guess"
+
+[[class.Building.attr]]
+packet = "Building"
+i = 23
+name = "player_takes_over"
+kind = "msg_in"
+field = "+0x23C"
+does = "Отдать заведение игроку."
+addr = "0x006AEF20"
+conf = "exe"
+
+[[class.Building.attr]]
+packet = "Building"
+i = 24
+name = "call_backup"
+kind = "msg_in"
+field = "+0x25C"
+does = "Хозяин вызвал подмогу своей семьи."
+addr = "0x006AEF20"
+conf = "exe"
+
+[[class.Building.attr]]
+packet = "Building"
+i = 25
+name = "player_owns"
+kind = "msg_out"
+field = "+0x254"
+does = "Шлётся, когда заведение перешло к corleone (0x006AE2B0)."
+addr = "0x006AE2B0"
+conf = "exe"
+
+[[class.Building.attr]]
+packet = "Building"
+i = 26
+name = "bomb"
+kind = "msg_in"
+field = "+0x2AC"
+does = "Взорвать заведение."
+addr = "0x006AEF20"
+conf = "exe"
+
+[[class.Building.attr]]
+packet = "Building"
+i = 27
+name = "fire_started"
+kind = "msg_out"
+field = "+0x26C"
+does = "Заведение загорелось (состояние 4)."
+addr = "0x006AE040"
+conf = "exe"
+
+[[class.Building.attr]]
+packet = "Building"
+i = 28
+name = "fire_stopped"
+kind = "msg_out"
+field = "+0x274"
+does = "Начался ремонт (состояние 2)."
+addr = "0x006AE040"
+conf = "exe"
+
+[[class.Building.attr]]
+packet = "Building"
+i = 29
+name = "player_entered"
+kind = "msg_out"
+field = "+0x27C"
+does = "Игрок вошёл (0x006AE3F0, зовут 0x0079F8FA и 0x007A6601)."
+addr = "0x006AE3F0"
+conf = "exe"
+
+[[class.Building.attr]]
+packet = "Building"
+i = 30
+name = "player_left"
+kind = "msg_out"
+field = "+0x284"
+does = "Игрок вышел (0x006AE470)."
+addr = "0x006AE470"
+conf = "exe"
+
+[[class.Building.attr]]
+packet = "Building"
+i = 31
+name = "power_cut"
+kind = "msg_in"
+field = "+0x28C"
+does = "Свет отключён."
+addr = "0x006AEF20"
+conf = "guess"
+
+[[class.Building.attr]]
+packet = "Building"
+i = 32
+name = "power_restored"
+kind = "msg_in"
+field = "+0x294"
+does = "Обратное атрибуту 31; в файлах игры не задан."
+addr = "0x006AEF20"
+conf = "guess"
+
+[[class.Building.attr]]
+packet = "Building"
+i = 33
+name = "safe_cracked"
+kind = "msg_out"
+field = "+0x29C"
+does = "Вскрыт сейф, каждый раз (0x006AE360; имя сообщения в файлах — 004_crack_safe)."
+addr = "0x006AE360"
+conf = "exe"
+
+[[class.Building.attr]]
+packet = "Building"
+i = 34
+name = "safe_cracked_first"
+kind = "msg_out"
+field = "+0x2A4"
+does = "Вскрыт сейф, только в первый раз (бит 26 заведения). В файлах игры не задан."
+addr = "0x006AE360"
+conf = "exe"
+
+[[class.Building.attr]]
+packet = "Building"
+i = 37
+name = "smashed_count"
+kind = "int"
+field = "+0x1D8"
+does = "Сколько предметов надо разбить, чтобы ушло сообщение атрибута 38 (0x006AEBE0)."
+addr = "0x006AEBE0"
+conf = "exe"
+
+[[class.Building.attr]]
+packet = "Building"
+i = 38
+name = "smashed"
+kind = "msg_out"
+field = "+0x1DC"
+does = "Шлётся один раз, когда разбито столько предметов, сколько задано атрибутом 37."
+addr = "0x006AEBE0"
+conf = "exe"
+
+[class.City]
+status = "partial"
+ctor = "0x008491D0"
+reader = "0x008492F0"
+handler = "0x0046C6A0"
+summary = "Город: имя, границы, точка входа. Закрытый город (бит 0 слова +0x58) в войне не участвует: на его заведения семьи не нападают."
+update = "нет"
+fires = "Атрибут 8 — при переезде в этот город."
+open = [
+  "Атрибут 5 — хэш, использование не искалось.",
+  "Атрибуты 9 и 10 в файлах игры не заданы.",
+]
+
+[[class.City.attr]]
+packet = "City"
+i = 0
+name = "name"
+kind = "string"
+field = "+0x50"
+does = "Имя города; хранится SDBM: newyork, florida, cuba. То же число стоит у заведений."
+addr = "0x008492F0"
+conf = "exe"
+
+[[class.City.attr]]
+packet = "City"
+i = 1
+name = "min_x"
+kind = "float"
+field = "+0xA0"
+does = "Граница города по X (0x00849010, 0x00848FB0)."
+addr = "0x008492F0"
+conf = "exe"
+
+[[class.City.attr]]
+packet = "City"
+i = 2
+name = "max_x"
+kind = "float"
+field = "+0xA4"
+does = "Граница города по X."
+addr = "0x008492F0"
+conf = "exe"
+
+[[class.City.attr]]
+packet = "City"
+i = 3
+name = "min_z"
+kind = "float"
+field = "+0xA8"
+does = "Граница города по Z."
+addr = "0x008492F0"
+conf = "exe"
+
+[[class.City.attr]]
+packet = "City"
+i = 4
+name = "max_z"
+kind = "float"
+field = "+0xAC"
+does = "Граница города по Z."
+addr = "0x008492F0"
+conf = "exe"
+
+[[class.City.attr]]
+packet = "City"
+i = 6
+name = "arrival_door"
+kind = "guid"
+field = "+0x84"
+does = "GUID объекта, у которого появляется игрок при переезде."
+addr = "0x008492F0"
+conf = "guess"
+
+[[class.City.attr]]
+packet = "City"
+i = 8
+name = "teleport"
+kind = "msg_out"
+field = "+0x7C"
+does = "tele_to_NY, tele_to_FLA, tele_to_CUBA."
+addr = "0x008492F0"
+conf = "exe"
+
+[class.ChangeCitySettings]
+status = "full"
+ctor = "0x00848D50"
+reader = "0x00848E00"
+handler = "0x00848F60"
+summary = "По сообщению открывает или закрывает город."
+update = "нет: подписок на тики в конструкторе и читателе нет"
+fires = "Своих сообщений не шлёт."
+
+[[class.ChangeCitySettings.on]]
+msg = "attr:ChangeCitySettings:1"
+does = "Находит город по имени (0x00849CF0), меняет бит 0 слова +0x58."
+sends = []
+addr = "0x00848F60"
+conf = "exe"
+
+[[class.ChangeCitySettings.attr]]
+packet = "ChangeCitySettings"
+i = 0
+name = "city"
+kind = "hash"
+field = "+0x50"
+does = "Имя города (SDBM)."
+addr = "0x00848E00"
+conf = "exe"
+
+[[class.ChangeCitySettings.attr]]
+packet = "ChangeCitySettings"
+i = 1
+name = "trigger"
+kind = "msg_in"
+field = "+0x54"
+does = "Сообщение-пуск (lock_ny, show_ny и другие)."
+addr = "0x00848E00"
+conf = "exe"
+
+[[class.ChangeCitySettings.attr]]
+packet = "ChangeCitySettings"
+i = 2
+name = "action"
+kind = "enum"
+field = "+0x5C"
+does = "0 — открыть, 1 — закрыть."
+addr = "0x00848F60"
+conf = "exe"
+
+[class.HitMission]
+status = "partial"
+ctor = "0x008FDB90"
+reader = "0x008FD7C0"
+handler = "0x008FEC30"
+summary = "Приговор человеку чести: где его дом, каким способом его можно убить насовсем, досье и подсказки. По одному объекту на каждого из 37 людей чести пяти семей."
+update = "каждый кадр 0x008FEC30, только пока включены часы: приговорённый рядом с игроком (бит 1 +0xD0), снятие значка цели, движение метки на карте"
+fires = "Атрибут 11 — человек убит нужным способом; 12 — убит иначе (0x008FE9C0)."
+open = [
+  "Имена битов +0x2188 персонажа (способы убийства) в коде не найдены; названы по текстам подсказок.",
+]
+
+[[class.HitMission.on]]
+msg = "attr:HitMission:13"
+does = "Открывает подсказку 1 (0x008FE910)."
+sends = []
+addr = "0x008FEC30"
+conf = "exe"
+
+[[class.HitMission.on]]
+msg = "attr:HitMission:14"
+does = "Открывает подсказку 2 (0x008FE910)."
+sends = []
+addr = "0x008FEC30"
+conf = "exe"
+
+[[class.HitMission.on]]
+msg = "attr:HitMission:15"
+does = "Открывает подсказку 3 (0x008FE910)."
+sends = []
+addr = "0x008FEC30"
+conf = "exe"
+
+[[class.HitMission.attr]]
+packet = "HitMission"
+i = 0
+name = "id"
+kind = "hash"
+field = "+0x54"
+does = "Хэш; текста с таким номером в игре нет. Использование не искалось."
+addr = "0x008FD7C0"
+conf = "guess"
+
+[[class.HitMission.attr]]
+packet = "HitMission"
+i = 1
+name = "person"
+kind = "guid"
+field = "+0x90"
+does = "GUID SimNpc приговорённого; 0x008FDFF0 связывает с ним объект и записывает его в запись человека семьи."
+addr = "0x008FD7C0"
+conf = "exe"
+
+[[class.HitMission.attr]]
+packet = "HitMission"
+i = 2
+name = "home"
+kind = "int"
+field = "+0x58"
+does = "Номер заведения (тип 9, у двух — укрепление), где человек живёт: туда он возвращается после больницы и боя (0x008C8180)."
+addr = "0x008FD7C0"
+conf = "exe"
+
+[[class.HitMission.attr]]
+packet = "HitMission"
+i = 3
+name = "tries"
+kind = "int"
+field = "+0x6C"
+does = "После скольких убийств не тем способом открываются все подсказки (счётчик +0x68, 0x008FE9C0). В игре у всех 999."
+addr = "0x008FD7C0"
+conf = "exe"
+
+[[class.HitMission.attr]]
+packet = "HitMission"
+i = 4
+name = "kill_method"
+kind = "int"
+field = "+0x5C"
+does = "Способ убийства — номер бита в +0x2188 персонажа. Совпал он или атрибут 5 — смерть навсегда, иначе больница (0x008C8750). Номера читаются по подсказкам: 9 — машиной, 8 — задушить, 16 — сбросить с высоты, 41 и 42 — казнь из пистолета."
+addr = "0x008C8750"
+conf = "exe"
+
+[[class.HitMission.attr]]
+packet = "HitMission"
+i = 5
+name = "kill_method_2"
+kind = "int"
+field = "+0x60"
+does = "Второй годный способ убийства, см. атрибут 4."
+addr = "0x008C8750"
+conf = "exe"
+
+[[class.HitMission.attr]]
+packet = "HitMission"
+i = 6
+name = "dossier"
+kind = "hash"
+field = "+0x70"
+does = "Номер текста: досье. Прочитано по текстам игры."
+addr = "0x008FD7C0"
+conf = "exe"
+
+[[class.HitMission.attr]]
+packet = "HitMission"
+i = 7
+name = "news"
+kind = "hash"
+field = "+0x74"
+does = "Номер текста: сообщение об убийстве."
+addr = "0x008FD7C0"
+conf = "exe"
+
+[[class.HitMission.attr]]
+packet = "HitMission"
+i = 8
+name = "clue_1"
+kind = "hash"
+field = "+0x78"
+does = "Номер текста подсказки 1: как убить. Байт «открыта» — +0x7C."
+addr = "0x008FD7C0"
+conf = "exe"
+
+[[class.HitMission.attr]]
+packet = "HitMission"
+i = 9
+name = "clue_2"
+kind = "hash"
+field = "+0x80"
+does = "Номер текста подсказки 2: где он. Байт «открыта» — +0x84."
+addr = "0x008FD7C0"
+conf = "exe"
+
+[[class.HitMission.attr]]
+packet = "HitMission"
+i = 10
+name = "clue_3"
+kind = "hash"
+field = "+0x88"
+does = "Номер текста подсказки 3; в файлах не задан."
+addr = "0x008FD7C0"
+conf = "exe"
+
+[[class.HitMission.attr]]
+packet = "HitMission"
+i = 11
+name = "on_complete"
+kind = "msg_out"
+field = "+0xA0"
+does = "Человек убит нужным способом (0x008FE9C0)."
+addr = "0x008FD7C0"
+conf = "exe"
+
+[[class.HitMission.attr]]
+packet = "HitMission"
+i = 12
+name = "on_fail"
+kind = "msg_out"
+field = "+0xA8"
+does = "Человек убит иначе и попал в больницу или в тюрьму (0x008FE9C0)."
+addr = "0x008FD7C0"
+conf = "exe"
+
+[[class.HitMission.attr]]
+packet = "HitMission"
+i = 13
+name = "reveal_clue_1"
+kind = "msg_in"
+field = "+0xB0"
+does = "Открыть подсказку 1."
+addr = "0x008FEC30"
+conf = "exe"
+
+[[class.HitMission.attr]]
+packet = "HitMission"
+i = 14
+name = "reveal_clue_2"
+kind = "msg_in"
+field = "+0xB8"
+does = "Открыть подсказку 2."
+addr = "0x008FEC30"
+conf = "exe"
+
+[[class.HitMission.attr]]
+packet = "HitMission"
+i = 15
+name = "reveal_clue_3"
+kind = "msg_in"
+field = "+0xC0"
+does = "Открыть подсказку 3."
+addr = "0x008FEC30"
 conf = "exe"

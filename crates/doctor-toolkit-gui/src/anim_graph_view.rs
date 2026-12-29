@@ -264,8 +264,8 @@ impl GraphEditor {
                 shown.badges.push(Badge {
                     text: "!".into(),
                     color: match issue.severity {
-                        Severity::Error => Color32::from_rgb(220, 60, 60),
-                        Severity::Warning => Color32::from_rgb(220, 180, 60),
+                        Severity::Error => doctor_toolkit_mods::BAD,
+                        Severity::Warning => doctor_toolkit_mods::WARN,
                     },
                     tooltip: issue.text.clone(),
                 });
@@ -492,8 +492,8 @@ impl GraphEditor {
         let mut jump = None;
         for issue in self.issues.iter().take(50) {
             let color = match issue.severity {
-                Severity::Error => Color32::from_rgb(220, 80, 80),
-                Severity::Warning => Color32::from_rgb(210, 170, 60),
+                Severity::Error => ui.visuals().error_fg_color,
+                Severity::Warning => ui.visuals().warn_fg_color,
             };
             let text = match issue.node {
                 Some(n) => format!("#{} {}", self.graph.nodes[n].number, issue.text),

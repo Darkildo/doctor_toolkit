@@ -6,11 +6,13 @@ editions: ["1.0.789.0"]
 stages: [72, 79]
 sources: ["docs/logic-graph.md §8", "docs/formats/simgroup.md §8", "data/gf2/class_behavior.toml", "docs/analysis/class-behavior.md §4"]
 tags: [question, simgroup, names]
-updated: 2026-11-16
+updated: 2026-12-29
 ---
 # Имена атрибутов и классов SimGroup не восстановлены
 
-Не названы 3594 из 3634 атрибутов и 51 из 329 классов (`CommonNPC` и др. названы, `0x82222D2E`, `0x84F8C155` — нет). У большей части параметров графа логики имён нет; названия с пометкой `guess` проверяются в игре.
+Не названы 2518 из 3630 атрибутов, встречающихся в файлах игры, и 51 из 329 классов (`CommonNPC` и др. названы, `0x82222D2E`, `0x84F8C155` — нет). У большей части параметров графа логики имён нет; названия с пометкой `guess` проверяются в игре.
+
+Счёт на 2026-12-29: атрибуты — строки `data/gf2/simgroup_schema.txt` (3630), имя — в `data/gf2/logic_schema.toml` или `data/gf2/tunables.toml`; названы 1112, из них 899 с пометкой `exe`, 130 — `guess`. Команда — `research/class_behavior.py named`. До темы «Полиция» тем же счётом было 745.
 
 ## Что выяснено (этап 79)
 

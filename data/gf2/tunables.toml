@@ -3790,7 +3790,7 @@ max = 1000000
 id = "economy.loss.share"
 category = "economy"
 label = "Money lost: largest share"
-description = "The largest part of his money the player loses on arrest or death (0.5). Read from the code of the game (0x007E7780), not tried in the game."
+description = "The largest part of his money the player loses on arrest or death (0.5). Read from the code of the game (0x007E7780) and seen in it: 150 of 300 were left after an arrest."
 source = "score"
 resource = "gf2/globals_global:score:84b33acd"
 copies = ["gf2/frontend:score:84b33acd"]
@@ -3804,7 +3804,7 @@ max = 1.0
 id = "police.wanted_2.heat_threshold"
 category = "police"
 label = "Wanted level 2: heat threshold"
-description = "Heat at which the police chase escalates to level 2, probably; the three cities' ChaseConfig objects all hold 75, and attribute 11 of the level below holds the same boundary."
+description = "Heat at which the police chase escalates to level 2; the three cities' ChaseConfig objects all hold 75, and attribute 11 of the level below holds the same boundary. Read from the code of the game (0x008F78B0)."
 source = "simgroup"
 resource = "gf2/globals_global:simgroup:00000000"
 class = "ChaseConfig"
@@ -3818,7 +3818,7 @@ max = 100000.0
 id = "police.wanted_3.heat_threshold"
 category = "police"
 label = "Wanted level 3: heat threshold"
-description = "Heat at which the police chase escalates to level 3, probably; the three cities' ChaseConfig objects all hold 150, and attribute 11 of the level below holds the same boundary."
+description = "Heat at which the police chase escalates to level 3; the three cities' ChaseConfig objects all hold 150, and attribute 11 of the level below holds the same boundary. Read from the code of the game (0x008F78B0)."
 source = "simgroup"
 resource = "gf2/globals_global:simgroup:00000000"
 class = "ChaseConfig"
@@ -3832,7 +3832,7 @@ max = 100000.0
 id = "police.wanted_4.heat_threshold"
 category = "police"
 label = "Wanted level 4: heat threshold"
-description = "Heat at which the police chase escalates to level 4, probably; the three cities' ChaseConfig objects all hold 225, and attribute 11 of the level below holds the same boundary."
+description = "Heat at which the police chase escalates to level 4; the three cities' ChaseConfig objects all hold 225, and attribute 11 of the level below holds the same boundary. Read from the code of the game (0x008F78B0)."
 source = "simgroup"
 resource = "gf2/globals_global:simgroup:00000000"
 class = "ChaseConfig"
@@ -3846,7 +3846,7 @@ max = 100000.0
 id = "police.wanted_4.heat_max"
 category = "police"
 label = "Wanted level 4: heat cap"
-description = "Upper heat bound of the highest chase level (1000), probably the most heat the player can have."
+description = "Upper heat bound of the highest chase level (1000). Read from the code of the game (0x008F78B0)."
 source = "simgroup"
 resource = "gf2/globals_global:simgroup:00000000"
 class = "ChaseConfig"
@@ -3855,6 +3855,174 @@ objects = ["9484c8327be19344535a414b414c3230", "57ddc832189bb340535a414b414c3230
 kind = "float"
 min = 0.0
 max = 100000.0
+
+[[tunable]]
+id = "police.wanted_1.chase_time"
+category = "police"
+label = "Wanted level 1: length of the chase"
+description = "Seconds a police chase lasts when it starts at level 1 (20); it runs four times slower while the player is in the zone of the crime. A chase that rises to this level gets no more time. Tried in the game on level 1: 60 instead of 20."
+source = "simgroup"
+resource = "gf2/globals_global:simgroup:00000000"
+class = "ChaseConfig"
+attribute = 2
+objects = ["8b84c832612f76f2535a414b414c3230", "57ddc8321b9bb340535a414b414c3230", "85d5c83263143f8f504554455253454e"]  # ChaseConfig, ChaseConfig, ChaseConfig
+kind = "float"
+min = 1.0
+max = 3600.0
+
+[[tunable]]
+id = "police.wanted_1.cars"
+category = "police"
+label = "Wanted level 1: police cars in the chase"
+description = "Police cars that chase the player at once at level 1 (1). Tried in the game on level 1: 3 instead of 1; more than 3 was not tried."
+source = "simgroup"
+resource = "gf2/globals_global:simgroup:00000000"
+class = "ChaseConfig"
+attribute = 3
+objects = ["8b84c832612f76f2535a414b414c3230", "57ddc8321b9bb340535a414b414c3230", "85d5c83263143f8f504554455253454e"]  # ChaseConfig, ChaseConfig, ChaseConfig
+kind = "int"
+min = 0
+max = 9
+
+[[tunable]]
+id = "police.wanted_2.chase_time"
+category = "police"
+label = "Wanted level 2: length of the chase"
+description = "Seconds a police chase lasts when it starts at level 2 (40); it runs four times slower while the player is in the zone of the crime. A chase that rises to this level gets no more time. Tried in the game on level 1: 60 instead of 20."
+source = "simgroup"
+resource = "gf2/globals_global:simgroup:00000000"
+class = "ChaseConfig"
+attribute = 2
+objects = ["8c84c832198d7a28535a414b414c3230", "57ddc8321a9bb340535a414b414c3230", "85d5c83262143f8f504554455253454e"]  # ChaseConfig, ChaseConfig, ChaseConfig
+kind = "float"
+min = 1.0
+max = 3600.0
+
+[[tunable]]
+id = "police.wanted_2.cars"
+category = "police"
+label = "Wanted level 2: police cars in the chase"
+description = "Police cars that chase the player at once at level 2 (2). Tried in the game on level 1: 3 instead of 1; more than 3 was not tried."
+source = "simgroup"
+resource = "gf2/globals_global:simgroup:00000000"
+class = "ChaseConfig"
+attribute = 3
+objects = ["8c84c832198d7a28535a414b414c3230", "57ddc8321a9bb340535a414b414c3230", "85d5c83262143f8f504554455253454e"]  # ChaseConfig, ChaseConfig, ChaseConfig
+kind = "int"
+min = 0
+max = 9
+
+[[tunable]]
+id = "police.wanted_3.chase_time"
+category = "police"
+label = "Wanted level 3: length of the chase"
+description = "Seconds a police chase lasts when it starts at level 3 (60); it runs four times slower while the player is in the zone of the crime. A chase that rises to this level gets no more time. Tried in the game on level 1: 60 instead of 20."
+source = "simgroup"
+resource = "gf2/globals_global:simgroup:00000000"
+class = "ChaseConfig"
+attribute = 2
+objects = ["9484c832c3550343535a414b414c3230", "57ddc832199bb340535a414b414c3230", "85d5c83261143f8f504554455253454e"]  # ChaseConfig, ChaseConfig, ChaseConfig
+kind = "float"
+min = 1.0
+max = 3600.0
+
+[[tunable]]
+id = "police.wanted_3.cars"
+category = "police"
+label = "Wanted level 3: police cars in the chase"
+description = "Police cars that chase the player at once at level 3 (3). Tried in the game on level 1: 3 instead of 1; more than 3 was not tried."
+source = "simgroup"
+resource = "gf2/globals_global:simgroup:00000000"
+class = "ChaseConfig"
+attribute = 3
+objects = ["9484c832c3550343535a414b414c3230", "57ddc832199bb340535a414b414c3230", "85d5c83261143f8f504554455253454e"]  # ChaseConfig, ChaseConfig, ChaseConfig
+kind = "int"
+min = 0
+max = 9
+
+[[tunable]]
+id = "police.wanted_4.chase_time"
+category = "police"
+label = "Wanted level 4: length of the chase"
+description = "Seconds a police chase lasts when it starts at level 4 (80); it runs four times slower while the player is in the zone of the crime. A chase that rises to this level gets no more time. Tried in the game on level 1: 60 instead of 20."
+source = "simgroup"
+resource = "gf2/globals_global:simgroup:00000000"
+class = "ChaseConfig"
+attribute = 2
+objects = ["9484c8327be19344535a414b414c3230", "57ddc832189bb340535a414b414c3230", "85d5c83260143f8f504554455253454e"]  # ChaseConfig, ChaseConfig, ChaseConfig
+kind = "float"
+min = 1.0
+max = 3600.0
+
+[[tunable]]
+id = "police.wanted_4.cars"
+category = "police"
+label = "Wanted level 4: police cars in the chase"
+description = "Police cars that chase the player at once at level 4 (3). Tried in the game on level 1: 3 instead of 1; more than 3 was not tried."
+source = "simgroup"
+resource = "gf2/globals_global:simgroup:00000000"
+class = "ChaseConfig"
+attribute = 3
+objects = ["9484c8327be19344535a414b414c3230", "57ddc832189bb340535a414b414c3230", "85d5c83260143f8f504554455253454e"]  # ChaseConfig, ChaseConfig, ChaseConfig
+kind = "int"
+min = 0
+max = 9
+
+[[tunable]]
+id = "police.response_delay"
+category = "police"
+label = "Police: time to arrive"
+description = "Seconds between the crime that calls the police and the police coming (20). Tried in the game: 5 instead of 20."
+source = "simgroup"
+resource = "gf2/globals_global:simgroup:00000000"
+class = "CrimeDefinitions"
+attribute = 10
+objects = ["efd0c8320db93606504554455253454e", "efd0c83219194214504554455253454e", "efd0c83250c10c15504554455253454e"]  # CrimeDefinitions, CrimeDefinitions, CrimeDefinitions
+kind = "float"
+min = 0.0
+max = 600.0
+
+[[tunable]]
+id = "police.called_cars"
+category = "police"
+label = "Police: cars called to a crime"
+description = "Most police cars called to the place of a crime (3); the cars of a chase are counted apart. Tried in the game: 1 instead of 3."
+source = "simgroup"
+resource = "gf2/globals_global:simgroup:00000000"
+class = "CrimeDefinitions"
+attribute = 8
+objects = ["efd0c8320db93606504554455253454e", "efd0c83219194214504554455253454e", "efd0c83250c10c15504554455253454e"]  # CrimeDefinitions, CrimeDefinitions, CrimeDefinitions
+kind = "int"
+min = 0
+max = 9
+
+[[tunable]]
+id = "police.bribe_time"
+category = "police"
+label = "Police: how long a bribe works"
+description = "Seconds after a bribe during which the crimes of the player's family are not counted (180). Tried in the game: 30 instead of 180."
+source = "simgroup"
+resource = "gf2/globals_global:simgroup:00000000"
+class = "CrimeDefinitions"
+attribute = 11
+objects = ["efd0c8320db93606504554455253454e", "efd0c83219194214504554455253454e", "efd0c83250c10c15504554455253454e"]  # CrimeDefinitions, CrimeDefinitions, CrimeDefinitions
+kind = "float"
+min = 0.0
+max = 86400.0
+
+[[tunable]]
+id = "police.robbery_memory"
+category = "police"
+label = "Police: how long a robbery is remembered"
+description = "Seconds the police remember a safe robbery or an alarm (60); 0 turns this crime off. Tried in the game: 25 instead of 60."
+source = "simgroup"
+resource = "gf2/globals_global:simgroup:00000000"
+class = "CrimeDefinitions"
+attribute = 57
+objects = ["efd0c8320db93606504554455253454e", "efd0c83219194214504554455253454e", "efd0c83250c10c15504554455253454e"]  # CrimeDefinitions, CrimeDefinitions, CrimeDefinitions
+kind = "float"
+min = 0.0
+max = 3600.0
 
 [[tunable]]
 id = "police.officers.health"
@@ -4653,7 +4821,7 @@ max = 10.0
 id = "world.rivals.turn_max"
 category = "world"
 label = "Rival families: longest wait between moves"
-description = "Longest time between two moves of a rival family on the map, seconds (600 to 1200). Read from the code of the game (0x008BE980), not tried in the game. A save keeps the numbers: for a new game."
+description = "A rival family makes a move on the map by itself when this many seconds have passed since its last one (600 to 1200). Tried in the game with the numbers of a save: with 60 the family moved after 60 seconds. A save keeps the numbers: for a new game."
 source = "trb"
 resource = "gf2/globals_global:trb:391d7b47"
 section = "family"
@@ -4668,7 +4836,7 @@ max = 100000.0
 id = "world.rivals.turn_min"
 category = "world"
 label = "Rival families: shortest wait between moves"
-description = "Shortest time between two moves of a rival family on the map, seconds (45 to 150). Read from the code of the game (0x008BE980), not tried in the game. A save keeps the numbers: for a new game."
+description = "A rival family does not answer an attack sooner than this many seconds after its last move (45 to 150). Read from the code of the game (0x008C6800). A save keeps the numbers: for a new game."
 source = "trb"
 resource = "gf2/globals_global:trb:391d7b47"
 section = "family"
@@ -4683,7 +4851,7 @@ max = 100000.0
 id = "world.rivals.response"
 category = "world"
 label = "Rival families: wait before striking back"
-description = "Time before a rival family answers an attack, seconds (600 to 1200). Read from the code of the game (0x008BE980), not tried in the game. A save keeps the numbers: for a new game."
+description = "Seconds from the end of a battle for its venue, or from a bombing, to the answer of a rival family (600 to 1200, as long as the longest wait). The answer is an ordinary move, not always against the attacker. Tried in the game with the numbers of a save: with 20 the family moved 20 seconds after a bombing. A save keeps the numbers: for a new game."
 source = "trb"
 resource = "gf2/globals_global:trb:391d7b47"
 section = "family"
@@ -4693,3 +4861,18 @@ object_names = ["Carmine Rosato", "Tony Rosato", "Granados", "Mangano", "Almeida
 kind = "float"
 min = 1.0
 max = 100000.0
+
+[[tunable]]
+id = "world.rivals.battle_strength"
+category = "world"
+label = "Rival families: strength in battles without the player"
+description = "Strength of the people of a rival family in battles the game works out by itself (0.85 for Carmine to 2.3 for Almeida); it also makes the family pick stronger targets. Read from the code of the game (0x008BE980, 0x008C3730), not measured in the game. A save does not keep it."
+source = "trb"
+resource = "gf2/globals_global:trb:391d7b47"
+section = "family"
+attribute = 76
+objects = ["rosato_carmine", "rosato_tony", "granados", "mangano", "almeida"]
+object_names = ["Carmine Rosato", "Tony Rosato", "Granados", "Mangano", "Almeida"]
+kind = "float"
+min = 0.0
+max = 100.0

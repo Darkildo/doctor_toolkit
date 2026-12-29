@@ -6,7 +6,7 @@ editions: ["1.0.789.0"]
 stages: [72]
 sources: ["docs/kb/enums"]
 tags: [index]
-updated: 2026-11-16
+updated: 2026-12-29
 ---
 # Перечисления
 
@@ -14,18 +14,20 @@ updated: 2026-11-16
 
 Списки значений игры: семьи, города, заведения, оружие, специализации команды, категории звука, эмоции. Заметки генерируются из `data/gf2/enums.toml`; из того же файла сделаны типы Rust, заглушки Python и JSON Schema.
 
-Заметок: 10 (`known` — 8, `partial` — 2).
+Заметок: 12 (`known` — 11, `partial` — 1).
 
 | Заметка | Статус | Уверенность | Этапы |
 |---|---|---|---|
-| [Перечисление `building_type`: типы зданий](building_type.md) | partial | data | 73 |
+| [Перечисление `building_type`: типы зданий](building_type.md) | known | exe | 73 |
 | [Перечисление `city`: города](city.md) | known | data | 73 |
 | [Перечисление `crew_rank`: ранги людей чести](crew_rank.md) | known | exe | 73 |
 | [Перечисление `crew_specialty`: специализации команды](crew_specialty.md) | known | exe | 73 |
 | [Перечисление `emotion`: эмоции](emotion.md) | known | data | 73 |
 | [Перечисление `family`: семьи](family.md) | known | data | 73 |
+| [Перечисление `family_category`: виды групп `family`](family_category.md) | known | exe | 73 |
 | [Перечисление `sound_category`: категории звука](sound_category.md) | known | data | 73 |
 | [Перечисление `venue`: заведения (здания)](venue.md) | partial | data | 73 |
+| [Перечисление `venue_state`: состояния заведений](venue_state.md) | known | exe | 73 |
 | [Перечисление `weapon`: оружие и предметы](weapon.md) | known | data | 73 |
 | [Перечисление `weapon_licence`: оружейные лицензии](weapon_licence.md) | known | exe | 73 |
 

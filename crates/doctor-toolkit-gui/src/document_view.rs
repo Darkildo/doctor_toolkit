@@ -358,7 +358,7 @@ impl ResourceViewer for DocumentView {
                         .on_hover_text(tr("resource_document.this_stream_only_hint"));
                 });
                 if let Err(error) = &edits {
-                    ui.colored_label(egui::Color32::YELLOW, error);
+                    ui.colored_label(ui.visuals().warn_fg_color, error);
                 }
                 match &mut self.text {
                     Some(text) => {

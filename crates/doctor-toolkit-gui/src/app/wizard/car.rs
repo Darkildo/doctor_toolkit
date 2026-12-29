@@ -13,7 +13,7 @@ use doctor_toolkit::npc::Status;
 use doctor_toolkit::scene::{self, Scene};
 use doctor_toolkit::workspace::Workspace;
 use doctor_toolkit_mods::i18n::{tr, trf, trn};
-use egui::{Color32, RichText};
+use egui::RichText;
 
 use super::model::pick_model_file;
 use super::world_place::{WorldPlace, how};
@@ -335,7 +335,10 @@ impl Car {
         let mut changed = false;
         ui.label(size_line(made));
         for warning in &made.warnings {
-            ui.colored_label(Color32::YELLOW, trf("wizard.warning", &[("text", warning)]));
+            ui.colored_label(
+                ui.visuals().warn_fg_color,
+                trf("wizard.warning", &[("text", warning)]),
+            );
         }
         ui.add_space(6.0);
         ui.label(RichText::new(tr("wizard.car.parts")).strong());
@@ -447,7 +450,7 @@ impl Car {
             ui.label(format!("• {warning}"));
         }
         if let Some(error) = &self.error {
-            ui.colored_label(Color32::YELLOW, error);
+            ui.colored_label(ui.visuals().warn_fg_color, error);
         }
         let Some(checked) = &self.checked else { return };
         ui.add_space(8.0);

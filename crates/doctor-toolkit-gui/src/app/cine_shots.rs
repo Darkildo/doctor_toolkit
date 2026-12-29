@@ -16,7 +16,7 @@ use doctor_toolkit::cutscene::spec::{
 use doctor_toolkit::cutscene::{Cutscene, Shot, Source, actor_state};
 use doctor_toolkit::resource::simgroup::Guid;
 use doctor_toolkit_mods::i18n::{tr, trf};
-use egui::{Color32, RichText};
+use egui::RichText;
 
 use super::BrowserApp;
 use crate::cutscene_view::timeline::ItemId;
@@ -234,8 +234,8 @@ impl ShotsMenu {
             .show(ui, |ui| {
                 for f in found {
                     let color = match f.severity {
-                        Severity::Error => Color32::from_rgb(230, 90, 80),
-                        Severity::Warning => Color32::from_rgb(230, 160, 70),
+                        Severity::Error => ui.visuals().error_fg_color,
+                        Severity::Warning => ui.visuals().warn_fg_color,
                         Severity::Note => ui.visuals().weak_text_color(),
                     };
                     ui.colored_label(color, super::wizard::cutscene_finding(f));

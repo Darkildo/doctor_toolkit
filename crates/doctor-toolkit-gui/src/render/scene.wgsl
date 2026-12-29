@@ -536,7 +536,7 @@ fn fs_mesh(v: VertexOut, @builtin(front_facing) front: bool) -> @location(0) vec
             // it with the specular colour and mask.
             lit = lit + material.spec.rgb * spec_mask * light.a * ao;
         }
-        lit = game_fog(lit, v.world);
+        lit = game_fog(studio(lit), v.world);
     } else if ((globals.params.x & FLAG_LIGHTING) != 0u && surface && (globals.params.x & FLAG_BONE_WEIGHTS) == 0u) {
         var n = geometric;
         if (has(HAS_NORMAL) || has(HAS_DETAIL_NORMAL)) {
@@ -556,7 +556,7 @@ fn fs_mesh(v: VertexOut, @builtin(front_facing) front: bool) -> @location(0) vec
             * gloss.b * diffuse_term * globals.sun.rgb;
         let light = globals.light.w * globals.ambient.rgb + diffuse_term * 0.65 * globals.sun.rgb
             + vec3<f32>(head);
-        lit = (color.rgb * light + specular) * ao;
+        lit = shoulder((color.rgb * light + specular) * ao);
     } else if ((globals.params.x & FLAG_LIGHTING) != 0u) {
         let n = geometric;
         let l = normalize(globals.light.xyz);
@@ -568,7 +568,7 @@ fn fs_mesh(v: VertexOut, @builtin(front_facing) front: bool) -> @location(0) vec
         let specular = pow(max(dot(n, h), 0.0), 48.0) * 0.12 * globals.sun.rgb;
         let light = globals.light.w * globals.ambient.rgb + diffuse_term * 0.65 * globals.sun.rgb
             + vec3<f32>(head);
-        lit = color.rgb * light + specular;
+        lit = shoulder(color.rgb * light + specular);
     }
     if (globals.fog.z > 0.0 && !game) {
         let distance = length(globals.eye.xyz - v.world);
@@ -717,6 +717,7 @@ fn world_fragment(
     } else {
         colour = colour + env;
     }
+    colour = studio(colour);
     // Only a ghost is marked in the game look: a selected object keeps the
     // colours of its textures.
     if v.tint.a > 1.0 {
@@ -925,6 +926,21 @@ fn sky_colour(dir: vec3<f32>) -> vec3<f32> {
     let glow = pow(clamp(dot(dir, to_sun), 0.0, 1.0), max(power, 1e-3)) * g.sky_params.y;
     let colour = sky + mix(g.glow_low.rgb, g.glow_high.rgb, h) * glow;
     return clamp(colour, vec3<f32>(0.0), vec3<f32>(1.0));
+}
+
+// The lamps of the viewers add up to more than one: from 0.4 on the light is
+// pressed together, so that white cloth keeps its folds.
+fn shoulder(c: vec3<f32>) -> vec3<f32> {
+    let over = max(c - vec3<f32>(0.4), vec3<f32>(0.0));
+    return min(c, vec3<f32>(0.4)) + 0.6 * (vec3<f32>(1.0) - exp(-over / 0.6));
+}
+
+// The same for the viewers in the game look; levels are cut off as in the game.
+fn studio(c: vec3<f32>) -> vec3<f32> {
+    if (globals.game.fog_range.w > 0.5) {
+        return shoulder(c);
+    }
+    return c;
 }
 
 fn linear_to_srgb(c: vec3<f32>) -> vec3<f32> {

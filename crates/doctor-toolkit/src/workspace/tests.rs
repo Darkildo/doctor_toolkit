@@ -886,6 +886,49 @@ fn added_resources_are_inserted_and_removed_with_undo() {
 }
 
 #[test]
+fn a_new_stream_can_depend_on_another_new_one() {
+    let (dir, game) = fake_game();
+    let root = dir.path();
+    let before = snapshot(root);
+    let mut ws = Workspace::for_game(&game, None).unwrap();
+    // The child sorts before its parent: the order of names is not enough.
+    let (parent, child) = ("gf2/doctor/local", "gf2/doctor/high/land");
+    let mut land = new_stream(child, false);
+    land.parent = parent.into();
+    land.hash = 0x0777_0001;
+    assert!(
+        ws.add_stream(&game, land.clone()).is_err(),
+        "the parent is not there yet"
+    );
+    ws.add_stream(&game, new_stream(parent, false)).unwrap();
+    ws.add_stream(&game, land.clone()).unwrap();
+    let mut own = land;
+    own.name = "gf2/doctor/loop".into();
+    own.hash = 0x0777_0002;
+    own.parent = own.name.clone();
+    assert!(ws.add_stream(&game, own).is_err(), "its own parent");
+    for (stream, id) in [(parent, 0xAA), (child, 0xBB)] {
+        let data = new_resource(stream, b"mesh", id, &[id as u8; 100]);
+        ws.add_resources(&game, "Add", &[data]).unwrap();
+    }
+    ws.apply(&game, ApplyOptions::default()).unwrap();
+    let table = Toc::parse(&fs::read(root.join("gf2/level.toc")).unwrap()).unwrap();
+    let deps = |name: &str| -> Vec<String> {
+        let entry = table.find_file(name).unwrap();
+        table.file_deps(entry).map(|n| n.name_lossy()).collect()
+    };
+    assert_eq!(deps(parent), ["gf2\\level"]);
+    assert_eq!(deps(child), ["gf2\\doctor\\local"]);
+
+    let refused = ws.remove_stream(parent).unwrap_err().to_string();
+    assert!(refused.contains(child), "{refused}");
+    assert!(ws.remove_stream(child).unwrap());
+    assert!(ws.remove_stream(parent).unwrap());
+    ws.apply(&game, ApplyOptions::default()).unwrap();
+    assert_eq!(snapshot(root), before);
+}
+
+#[test]
 fn new_streams_are_created_listed_and_deleted() {
     for (with_parent, auto_load) in [(false, false), (true, false), (true, true)] {
         let (dir, game) = fake_game();

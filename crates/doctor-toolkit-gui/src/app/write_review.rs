@@ -326,7 +326,7 @@ mod tests {
         settings.play.apply_before = false;
         f.record_text(loc, 1, "saved");
         f.app.play.captured = Some(Vec::new());
-        assert_eq!(f.app.play_label().0, tr("ux.play_disk"));
+        assert_eq!(f.app.play_label().0, tr("ux.play_without"));
         f.app.play_as(&ctx, false);
         assert!(f.app.windows.write.is_none());
         assert_eq!(

@@ -11,7 +11,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use doctor_toolkit_mods::i18n::{tr, trf, trn};
-use egui::{Color32, RichText, Sense};
+use egui::{RichText, Sense};
 use egui_extras::{Column, TableBuilder};
 
 use doctor_toolkit::game::GameInstance;
@@ -78,6 +78,8 @@ pub struct Nav {
     index_changes: u64,
     /// Status line of the last navigation job.
     pub status: Option<String>,
+    /// The status only says that the index is ready.
+    routine: bool,
     indexing: Option<Running>,
     /// Counts the games opened: a pass that ends after another game was
     /// opened is not its index.
@@ -115,6 +117,7 @@ impl Nav {
             index: None,
             index_changes: 0,
             status: None,
+            routine: false,
             indexing: None,
             generation: 0,
             again: None,
@@ -252,6 +255,12 @@ impl Nav {
     }
 
     /// Takes finished jobs; returns actions for the application.
+    /// The status when it says more than that the index is ready: that one
+    /// is in the log.
+    pub fn notable(&self) -> Option<&String> {
+        self.status.as_ref().filter(|_| !self.routine)
+    }
+
     pub fn poll(&mut self) -> Vec<NavAction> {
         let mut actions = Vec::new();
         while let Ok(message) = self.rx.try_recv() {
@@ -261,6 +270,7 @@ impl Nav {
                 Message::IndexFailed { .. } => {
                     self.indexing = None;
                     self.again = None;
+                    self.routine = false;
                     self.status = Some(tr("nav.index_failed").to_owned());
                 }
                 Message::Indexed {
@@ -276,6 +286,7 @@ impl Nav {
                         self.start_indexing(game, tr("nav.updating"));
                     }
                     crate::profile::mark("index");
+                    self.routine = error.is_none();
                     self.status = Some(trf(
                         "nav.indexed",
                         &[
@@ -301,6 +312,7 @@ impl Nav {
                 }
                 Message::Exported(result) => {
                     self.exporting = None;
+                    self.routine = false;
                     self.status = Some(match result {
                         Ok((report, dir)) => {
                             let mut text = trf(
@@ -553,7 +565,7 @@ impl Search {
             }
         });
         if let Some(error) = &self.error {
-            ui.colored_label(Color32::from_rgb(0xe0, 0x50, 0x50), error);
+            ui.colored_label(ui.visuals().error_fg_color, error);
         }
         for line in &self.dictionary_names {
             ui.monospace(line);
@@ -791,7 +803,7 @@ impl Nav {
         let copies = index.copies(id);
         if let Some(error) = &record.error {
             ui.colored_label(
-                Color32::from_rgb(0xe0, 0x50, 0x50),
+                ui.visuals().error_fg_color,
                 trf("nav.not_indexed", &[("error", &error)]),
             );
         }
@@ -815,7 +827,7 @@ impl Nav {
                 for (reference, targets) in uses.iter().take(LIST_LIMIT) {
                     ui.horizontal(|ui| {
                         ui.label(RichText::new(&reference.label).weak());
-                        ui.label("->");
+                        ui.label("→");
                         match targets.first() {
                             None => {
                                 ui.label(

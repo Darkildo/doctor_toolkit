@@ -6,7 +6,7 @@ editions: ["1.0.789.0"]
 stages: [72]
 sources: ["docs/kb/systems"]
 tags: [index]
-updated: 2026-12-25
+updated: 2026-12-29
 ---
 # Системы игры
 
@@ -24,9 +24,9 @@ updated: 2026-12-25
 | [Ролики](cutscenes.md) | known | exe | 72, 29, 24, 31, 61, 62, 65, 97 |
 | [Диалоги F2F и речь](dialogues.md) | partial | exe | 72, 30, 45, 83, 75 |
 | [Экономика: деньги, заведения, награды](economy.md) | partial | bench | 72, 73, 23, 48, 75, 85 |
-| [Семьи и война семей](families.md) | partial | data | 72, 73, 23, 48, 60, 63, 85 |
+| [Семьи и война семей](families.md) | partial | bench | 72, 73, 23, 48, 60, 63, 85, 86 |
 | [Параметры игры (мастер «Изменить параметры игры»)](parameters.md) | partial | data | 72, 23, 45 |
-| [Полиция и закон](police.md) | partial | data | 72, 16, 23, 27, 28 |
+| [Полиция и закон](police.md) | partial | bench | 72, 16, 23, 27, 28, 87 |
 | [Сохранения](saves.md) | partial | exe | 72, 14, 24, 32, 48, 63, 76, 82 |
 | [Сюжет и миссии](story.md) | partial | bench | 72, 16, 27, 28, 38, 48, 63, 76, 77 |
 | [Навыки и улучшения](upgrades.md) | partial | bench | 72, 23, 45, 75, 85 |

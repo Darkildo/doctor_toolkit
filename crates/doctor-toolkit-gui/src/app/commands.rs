@@ -865,7 +865,7 @@ impl Command {
         self.spec()
             .shortcuts
             .first()
-            .map(|s| ctx.format_shortcut(s))
+            .map(|s| super::theme::shortcut(ctx, s))
     }
 }
 

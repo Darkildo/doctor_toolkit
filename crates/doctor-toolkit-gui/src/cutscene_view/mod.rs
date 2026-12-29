@@ -560,7 +560,7 @@ impl CutsceneView {
                     action = self.command_inspector(ui, cutscene, s, index);
                 } else {
                     for p in self.preview.problems(cutscene, s) {
-                        ui.colored_label(egui::Color32::YELLOW, p);
+                        ui.colored_label(ui.visuals().warn_fg_color, p);
                     }
                 }
             }
@@ -731,7 +731,7 @@ impl CutsceneView {
                         ui.end_row();
                     });
                 if shot.clip(&clip.text).is_none() {
-                    ui.colored_label(egui::Color32::YELLOW, tr("cutscene.clip_missing"));
+                    ui.colored_label(ui.visuals().warn_fg_color, tr("cutscene.clip_missing"));
                 }
             }
             Command::CameraCurves { curves, .. } => {
@@ -1115,7 +1115,7 @@ impl CutsceneView {
                                     }
                                     action = self.inspector(ui, cutscene);
                                     if !self.message.is_empty() {
-                                        ui.colored_label(egui::Color32::YELLOW, &self.message);
+                                        ui.colored_label(ui.visuals().warn_fg_color, &self.message);
                                     }
                                 });
                         },

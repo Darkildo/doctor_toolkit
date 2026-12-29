@@ -1016,7 +1016,7 @@ impl Walk {
                             ui.label(
                                 RichText::new(tr("walk.own_no_collision"))
                                     .small()
-                                    .color(egui::Color32::from_rgb(255, 160, 60)),
+                                    .color(ui.visuals().warn_fg_color),
                             );
                         }
                     }

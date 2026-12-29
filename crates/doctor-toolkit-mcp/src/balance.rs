@@ -13,7 +13,7 @@ impl Server {
     #[tool(
         description = "The balance of the game as tables: weapons (all levels side by side), \
                        explosives and melee, licences, skills, characters and people, crew, \
-                       families, venues, rings, prices, vehicles, police. Rows are things by \
+                       families, venues, rings, prices, vehicles, police, police_rules. Rows are things by \
                        name, columns are numbers with a unit, bounds and whether the meaning is \
                        confirmed. Shows the number now, that of the game, and with `compare` \
                        that of another mod. `csv` gives the table as text.",

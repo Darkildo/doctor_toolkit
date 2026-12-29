@@ -159,7 +159,7 @@ impl CollisionPreview {
         match &self.physics {
             Err(e) => {
                 ui.colored_label(
-                    Color32::YELLOW,
+                    ui.visuals().warn_fg_color,
                     trf("collision.shapes_not_read", &[("error", e)]),
                 );
             }

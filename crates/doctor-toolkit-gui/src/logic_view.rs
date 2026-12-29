@@ -20,7 +20,7 @@ use doctor_toolkit::resource::simgroup_edit::{self, Transform, edit_text, parse_
 use doctor_toolkit_mods::i18n::{tr, trf, trn};
 use egui::RichText;
 
-use crate::changes_view::{CONFLICT, PENDING};
+use crate::changes_view::CONFLICT;
 
 /// Arrays longer than this are shown in collapsible chunks.
 const CHUNK: usize = 100;
@@ -439,7 +439,7 @@ impl SimView {
                 }
                 let mut text = RichText::new(text).monospace();
                 if edited {
-                    text = text.color(PENDING);
+                    text = text.color(crate::app::theme::edited(ui));
                 }
                 let label = egui::Button::selectable(self.selected == Some(i), text)
                     .wrap_mode(egui::TextWrapMode::Truncate);
@@ -530,7 +530,7 @@ impl SimView {
                 &[("index", &index), ("class", &self.rows[index].class)],
             ));
             if self.edited.contains(&index) {
-                ui.label(RichText::new(tr("logic.edited")).color(PENDING))
+                ui.label(RichText::new(tr("logic.edited")).color(crate::app::theme::edited(ui)))
                     .on_hover_text(tr("logic.edited_hint"));
             }
         });
@@ -767,7 +767,7 @@ impl SimView {
                                     .unwrap_or("");
                                 let mut number = RichText::new(attr.to_string()).monospace();
                                 if self.edited_attrs.contains(&key) {
-                                    number = number.color(PENDING);
+                                    number = number.color(crate::app::theme::edited(ui));
                                 }
                                 if compact {
                                     ui.horizontal_wrapped(|ui| {

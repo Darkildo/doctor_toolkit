@@ -3,10 +3,10 @@ type: class
 status: partial
 confidence: exe
 editions: ["1.0.789.0"]
-stages: [72, 79]
-sources: ["data/gf2/simgroup_schema.txt", "data/gf2/logic_schema.toml", "data/gf2/class_behavior.toml"]
+stages: [72, 73, 79]
+sources: ["data/gf2/simgroup_schema.txt", "data/gf2/logic_schema.toml", "data/gf2/attr_types.toml", "data/gf2/class_behavior.toml"]
 tags: [simgroup, class, unnamed]
-updated: 2026-12-25
+updated: 2026-12-29
 ---
 # Класс `0xbeb24ad4` (имя неизвестно)
 
@@ -36,7 +36,7 @@ updated: 2026-12-25
 
 | № | Вид | Роль | Имя | Смысл | Уверенность | Значений |
 |---:|---|---|---|---|---|---:|
-| 0 | int | параметр | `soft_contacts` | — | имя: exe | 7 |
+| 0 | int | параметр | `soft_contacts` | `Bool` | имя: exe, смысл: exe | 7 |
 | 1 | float | параметр | `tau_level` | — | имя: exe | 7 |
 | 2 | float | параметр | `unused` | — | имя: exe | 7 |
 | 3 | float | параметр | `max_acceleration_level` | — | имя: exe | 7 |

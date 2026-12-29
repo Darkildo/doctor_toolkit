@@ -19,7 +19,7 @@ use doctor_toolkit::zone_ops::{
     NewStreamParams, StreamLoad, ZoneCellParams,
 };
 use doctor_toolkit_mods::i18n::{tr, trf};
-use egui::{Color32, RichText};
+use egui::RichText;
 
 use super::BrowserApp;
 
@@ -653,7 +653,7 @@ impl BrowserApp {
                                                         c.radius
                                                     );
                                                     if c.new {
-                                                        ui.colored_label(Color32::LIGHT_BLUE, text);
+                                                        ui.colored_label(ui.visuals().hyperlink_color, text);
                                                     } else {
                                                         ui.monospace(text);
                                                     }

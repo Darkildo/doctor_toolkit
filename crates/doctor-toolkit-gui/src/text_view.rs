@@ -395,7 +395,10 @@ impl TextView {
             }
             if let Some(original) = &self.game_original {
                 let edited = differences(table, original);
-                ui.label(RichText::new(trn("text.differ", edited as u64, &[])).color(CHANGED));
+                ui.label(
+                    RichText::new(trn("text.differ", edited as u64, &[]))
+                        .color(crate::app::theme::edited(ui)),
+                );
                 refilter |= ui
                     .checkbox(&mut self.changed_only, tr("text.changed_only"))
                     .changed();
@@ -543,7 +546,7 @@ impl TextView {
                             RichText::new(format!("{:08x}", table.hashes[entry])).monospace();
                         match &original {
                             Some(text) => {
-                                ui.label(hash.color(CHANGED))
+                                ui.label(hash.color(crate::app::theme::edited(ui)))
                                     .on_hover_text(trf("text.original", &[("text", text)]));
                             }
                             None => {

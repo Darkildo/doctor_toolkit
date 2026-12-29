@@ -6,7 +6,7 @@ use doctor_toolkit::resource::wgi;
 use egui::Color32;
 use std::collections::{BTreeSet, HashSet};
 
-const OUTSIDE: Color32 = Color32::from_rgb(240, 175, 65);
+const OUTSIDE: Color32 = doctor_toolkit_mods::WARN;
 const INSIDE: Color32 = Color32::from_rgb(97, 192, 255);
 const DOOR: Color32 = Color32::from_rgb(109, 230, 158);
 type Point = [f32; 3];

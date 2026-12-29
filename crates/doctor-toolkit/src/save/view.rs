@@ -4,7 +4,7 @@
 
 use std::fmt::Write as _;
 
-use super::{Building, CORLEONE, Chunk, Content, MONEY_ELSEWHERE, SaveFile, chunk_info};
+use super::{Building, CORLEONE, Chunk, Content, MONEY_ELSEWHERE, SaveFile, chunk_info, state};
 use crate::hash::sdbm;
 use crate::live::names::LiveNames;
 use crate::resource::neoguid;
@@ -267,17 +267,120 @@ pub fn chunk_text(chunk: &Chunk, names: Option<&LiveNames>) -> String {
             let _ = writeln!(out, "checkpoint {}", c.checkpoint);
             if c.has_transform {
                 let t = &c.transform;
-                let _ = writeln!(out, "player at ({:.3}; {:.3}; {:.3})", t[12], t[13], t[14]);
+                let _ = writeln!(
+                    out,
+                    "the player appears at ({:.3}; {:.3}; {:.3})",
+                    t[12], t[13], t[14]
+                );
+                for guid in c.partitions.iter().filter(|g| g.0 != [0; 16]) {
+                    let _ = writeln!(out, "  partition {}", object(guid, names));
+                }
             } else {
-                let _ = writeln!(out, "no transform of the player");
+                let _ = writeln!(out, "no transform: the checkpoint places the player");
             }
         }
         Content::Safehouses(states) => {
             let _ = writeln!(out, "states: {states:?}");
         }
+        Content::ObjectState(list) => {
+            let _ = writeln!(out, "{} record(s)", list.len());
+            for r in list {
+                let kind = state::STATE_KINDS
+                    .iter()
+                    .find(|k| k.0 == r.kind.0)
+                    .map_or_else(|| r.kind.to_string(), |k| k.1.to_owned());
+                let _ = writeln!(
+                    out,
+                    "  {}  {kind}  {}",
+                    object(&r.guid, names),
+                    hex(&r.data)
+                );
+            }
+        }
+        Content::Settings(s) => {
+            let _ = writeln!(
+                out,
+                "flags {:#x}, music {}, effects {}, mouse {} and {}",
+                s.flags, s.music, s.effects, s.sensitivity[0], s.sensitivity[1]
+            );
+        }
+        Content::Score(list) => {
+            let _ = writeln!(out, "{} quantity(ies), those not zero:", list.len());
+            for v in list.iter().filter(|v| v.bits != 0) {
+                let _ = writeln!(out, "  {} = {}", v.hash, number(v.bits));
+            }
+        }
+        Content::Streams(list) => {
+            for s in list {
+                let _ = writeln!(out, "  {}: on {:#x}, off {:#x}", s.stream, s.on, s.off);
+            }
+        }
+        Content::TimeOfDay(t) => {
+            let _ = writeln!(
+                out,
+                "year {}, day {}, {:02}:{:02}:{:02}",
+                t.year, t.day, t.hour, t.minute, t.second
+            );
+        }
+        Content::Jobs(j) => {
+            let _ = writeln!(out, "version {}, {} job(s)", j.version, j.jobs.len());
+            for guid in &j.jobs {
+                let _ = writeln!(out, "  {}", object(guid, names));
+            }
+            let _ = writeln!(out, "{} person(s) with jobs", j.people.len());
+            for p in &j.people {
+                let _ = writeln!(out, "  {}  flags {:#x}", object(&p.guid, names), p.flags);
+            }
+        }
+        Content::DialoguePeople(list) => {
+            for p in list {
+                let _ = writeln!(out, "  flag {}: {}", p.flag, object(&p.guid, names));
+            }
+        }
+        Content::Speech(s) => {
+            let _ = writeln!(out, "events heard: {:?}", s.counts);
+            for p in &s.phrases {
+                let _ = writeln!(out, "  {}: {:?}", p.hash, p.numbers);
+            }
+        }
+        Content::BrokenObjects(list) => {
+            for b in list {
+                let _ = writeln!(out, "  venue {}: {}", b.venue, object(&b.guid, names));
+            }
+        }
+        Content::HelpScreens(bits) => {
+            let shown: Vec<&str> = (0..)
+                .zip(state::HELP_SCREENS)
+                .filter(|(i, _)| bits >> i & 1 != 0)
+                .map(|(_, name)| name)
+                .collect();
+            let _ = writeln!(out, "shown: {}", shown.join(", "));
+        }
+        Content::Favors(list) => {
+            for f in list {
+                let _ = writeln!(
+                    out,
+                    "  {}  {} in hand, flags {:#x}",
+                    object(&f.guid, names),
+                    f.count,
+                    f.flags
+                );
+            }
+        }
         Content::Raw => out.push_str(&hex_dump(&chunk.data)),
     }
     out
+}
+
+/// A quantity of the score: an integer, or a float when the bits look like
+/// one.
+fn number(bits: u32) -> String {
+    let float = f32::from_bits(bits);
+    if (1e-3..1e9).contains(&float) {
+        float.to_string()
+    } else {
+        (bits as i32).to_string()
+    }
 }
 
 fn building_line(b: &Building) -> String {
@@ -357,7 +460,7 @@ fn specialties(bits: u32) -> String {
     }
 }
 
-fn hex(data: &[u8]) -> String {
+pub(super) fn hex(data: &[u8]) -> String {
     data.iter().map(|b| format!("{b:02x}")).collect()
 }
 

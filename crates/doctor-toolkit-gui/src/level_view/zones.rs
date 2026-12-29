@@ -7,7 +7,7 @@ use std::sync::atomic::Ordering;
 
 use doctor_toolkit::workspace::Workspace;
 use doctor_toolkit_mods::i18n::{tr, trf, trn};
-use egui::{Color32, RichText};
+use egui::RichText;
 
 use super::scene::LodMode;
 use super::{LevelView, math, walk};
@@ -222,7 +222,7 @@ impl LevelView {
                         ("error", &first.error),
                     ],
                 ))
-                .color(Color32::from_rgb(230, 120, 80))
+                .color(ui.visuals().error_fg_color)
                 .small(),
             );
         }

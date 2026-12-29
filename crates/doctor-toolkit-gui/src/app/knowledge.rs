@@ -585,7 +585,7 @@ impl BrowserApp {
             };
             ui.horizontal_wrapped(|ui| {
                 if ui
-                    .add_enabled(!k.back.is_empty(), egui::Button::new("<"))
+                    .add_enabled(!k.back.is_empty(), egui::Button::new("←"))
                     .on_hover_text(tr("kb.back"))
                     .clicked()
                     && let Some(previous) = k.back.pop()

@@ -358,7 +358,7 @@ impl ResourceViewer for MaterialView {
                     let edited = Field::of(&p.value) != *field;
                     let name = RichText::new(&p.name).monospace();
                     ui.label(if edited {
-                        name.color(crate::changes_view::PENDING)
+                        name.color(crate::app::theme::edited(ui))
                     } else {
                         name
                     });
@@ -384,7 +384,10 @@ impl ResourceViewer for MaterialView {
                             )
                             .on_hover_text(tr("material.texture_hint"));
                             if field.edit().is_none() {
-                                ui.colored_label(egui::Color32::YELLOW, tr("material.bad_hash"));
+                                ui.colored_label(
+                                    ui.visuals().warn_fg_color,
+                                    tr("material.bad_hash"),
+                                );
                             }
                         }
                         Field::Unknown(kind) => {

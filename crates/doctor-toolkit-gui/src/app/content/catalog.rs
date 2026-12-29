@@ -566,10 +566,21 @@ impl Source<'_> {
 /// metamodel has no name of its own (its names are states and parts) and
 /// the meshes of the game are `model_high`, `lodmodel01`, `dmg0_model`.
 pub fn display_name(names: &GameIndex, id: RecordId) -> String {
+    names.label(naming_record(names, id))
+}
+
+/// The name of a model for people; `None` when only its hash is known.
+pub fn known_name(names: &GameIndex, id: RecordId) -> Option<String> {
+    let name = |id| names.record(id).name().map(str::to_owned);
+    name(id).or_else(|| name(naming_record(names, id)))
+}
+
+/// The record whose name says what a model is.
+fn naming_record(names: &GameIndex, id: RecordId) -> RecordId {
     let (metamodel, mesh, material) = (sdbm(b"metamodel"), sdbm(b"mesh"), sdbm(b"material"));
     let type_id = names.record(id).header.type_id;
     if type_id != metamodel && type_id != mesh {
-        return names.label(id);
+        return id;
     }
     // Breadth first: metamodel → nested metamodels and meshes → materials.
     let mut queue = std::collections::VecDeque::from([id]);
@@ -583,7 +594,7 @@ pub fn display_name(names: &GameIndex, id: RecordId) -> String {
         for (_, targets) in names.uses(next) {
             for &t in targets {
                 match names.record(t).header.type_id {
-                    x if x == material => return names.label(t),
+                    x if x == material => return t,
                     x if x == mesh => {
                         first_mesh.get_or_insert(t);
                         queue.push_back(t);
@@ -594,7 +605,7 @@ pub fn display_name(names: &GameIndex, id: RecordId) -> String {
             }
         }
     }
-    names.label(first_mesh.unwrap_or(id))
+    first_mesh.unwrap_or(id)
 }
 
 /// Sorts assets by category (models first, as in the filters), then by

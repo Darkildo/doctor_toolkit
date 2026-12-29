@@ -64,7 +64,7 @@ impl Nodes {
                     at,
                     4.,
                     if active {
-                        Color32::GOLD
+                        crate::app::theme::FOCUS
                     } else {
                         Color32::WHITE
                     },

@@ -386,7 +386,7 @@ impl LevelView {
                 egui::Label::new(
                     RichText::new(&self.preset_ui.note)
                         .small()
-                        .color(egui::Color32::from_rgb(230, 160, 80)),
+                        .color(ui.visuals().warn_fg_color),
                 )
                 .wrap(),
             );

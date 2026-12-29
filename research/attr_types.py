@@ -66,10 +66,9 @@ NOT_BOOL = ('flag', 'type', 'mask', 'option', 'count', 'max', 'number', 'id', 'i
 MANUAL = {
     ('MissionTimer', 3): ('seconds', 'exe', 'docs/logic-graph.md §2: reader of MissionTimer, attribute named `seconds`'),
     ('FadeScreenFx', 2): ('seconds', 'guess', 'docs/logic-graph.md §2: name `seconds` is a guess'),
-    ('Family', 18): ('seconds', 'guess', 'docs/analysis/tunables.md §3: turn timers of a family, which one is not known'),
-    ('Family', 19): ('seconds', 'guess', 'docs/analysis/tunables.md §3: turn timers of a family, which one is not known'),
-    ('Family', 20): ('seconds', 'guess', 'docs/analysis/tunables.md §3: turn timers of a family, which one is not known'),
-    ('Family', 21): ('seconds', 'guess', 'docs/analysis/tunables.md §3: turn timers of a family, which one is not known'),
+    ('Family', 0): ('enum:family_category', 'exe', '0x008C6C10 of godfather2.exe names the values of Family+0x50'),
+    ('Building', 1): ('enum:building_type', 'exe', '0x006AF820 of godfather2.exe names the types of a venue'),
+    ('TestBuildingState', 1): ('enum:venue_state', 'exe', '0x006AF7D0 of godfather2.exe names the states of a venue'),
     ('Gun', 15): ('seconds', 'guess', 'docs/analysis/tunables.md §2: time between shots, not checked in the game'),
     ('Bank', 0): ('money', 'exe', '0x006AC060: money in the vault at the start and the most it holds'),
     ('Bank', 1): ('money', 'exe', '0x006AC420: refill of the vault'),

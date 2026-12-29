@@ -733,7 +733,7 @@ pub(crate) struct ActorOptions {
 }
 
 /// The tint of a selected actor.
-const SELECTED_TINT: [f32; 4] = [1.6, 1.25, 0.55, 1.0];
+const SELECTED_TINT: [f32; 4] = [0.65, 1.05, 1.8, 1.0];
 
 /// Draws the actors of the shot playing at `t` into `scene`: characters
 /// posed by their clips (when `loaded` has them), props with the meshes of

@@ -336,9 +336,14 @@ async fn every_tool_answers_and_nothing_is_written() {
 
     // game_types: lists, messages and attribute meanings built into the server
     let overview = c.json("game_types", json!({})).await;
+    // One entry for each table of the data file.
+    let lists = include_str!("../../../data/gf2/enums.toml")
+        .lines()
+        .filter(|l| l.starts_with('['))
+        .count();
     assert_eq!(
         overview["enums"].as_array().unwrap().len(),
-        10,
+        lists,
         "{overview}"
     );
     assert!(overview["messages"]["catalog"].as_u64().unwrap() > 40_000);

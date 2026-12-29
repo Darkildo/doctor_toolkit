@@ -112,7 +112,8 @@ pub fn visuals() -> Visuals {
     v.menu_corner_radius = CornerRadius::same(2);
     v.hyperlink_color = rgb(0xd6, 0xb8, 0x7c);
     v.warn_fg_color = MUSTARD;
-    v.error_fg_color = BLOOD;
+    // BLOOD is for fills: as small text it is too dark on COAL.
+    v.error_fg_color = rgb(0xec, 0x6a, 0x55);
     v.selection.bg_fill = UMBER;
     v.selection.stroke = Stroke::new(1.0, BONE);
     v.override_text_color = None;

@@ -68,7 +68,7 @@ impl BrowserApp {
                     if let Some(action) = self.nav.search_box(ui) {
                         self.nav_action(action);
                     }
-                    for (command, text) in [(Command::Forward, ">"), (Command::Back, "<")] {
+                    for (command, text) in [(Command::Forward, "→"), (Command::Back, "←")] {
                         let hover = format!(
                             "{} ({})",
                             command.label(),

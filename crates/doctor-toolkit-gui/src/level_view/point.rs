@@ -114,9 +114,9 @@ impl LevelView {
         };
         for mark in &self.point.marks {
             let color = if mark.current {
-                crate::app::theme::ACCENT
+                crate::app::theme::FOCUS
             } else {
-                Color32::from_rgb(240, 200, 90)
+                Color32::from_rgb(190, 205, 225)
             };
             let half = mark.size.map(|s| s / 2.0);
             let corner = |k: usize| {

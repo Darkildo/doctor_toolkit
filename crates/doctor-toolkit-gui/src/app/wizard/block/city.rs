@@ -26,6 +26,11 @@ struct Kept {
     campaign: Option<Box<campaign::Editor>>,
 }
 
+/// From this width on the fields stand beside the map, not over it.
+const WIDE: f32 = 820.;
+/// Width of the column of fields.
+const SIDE: f32 = 300.;
+
 /// How many steps back the draft keeps.
 const STEPS: usize = 20;
 
@@ -268,6 +273,10 @@ impl Draft {
             }
             roads(&approach.district.roads);
         }
+        // All blocks by name, or all by number: a mix reads as two kinds.
+        let named = p.blocks.iter().zip(&self.project.blocks).all(|(b, spec)| {
+            (b.max_xz[0] - b.min_xz[0]) * scale > 8. * spec.id.chars().count() as f32 + 12.
+        });
         for (i, b) in p.blocks.iter().enumerate() {
             let r = egui::Rect::from_two_pos(point(b.min_xz), point(b.max_xz));
             if !campaign
@@ -295,7 +304,7 @@ impl Draft {
                 for lot in &b.footprints {
                     let [a, b] = lot.bounds;
                     let color = match lot.purpose {
-                        block::Purpose::Bank => ui.visuals().warn_fg_color,
+                        block::Purpose::Bank => ui.visuals().strong_text_color(),
                         block::Purpose::Business => ui.visuals().hyperlink_color,
                         _ => ui.visuals().text_color().gamma_multiply(0.52),
                     };
@@ -303,7 +312,7 @@ impl Draft {
                 }
             }
             if !campaign && r.width() > 30. && r.height() > 20. {
-                let text = if r.width() > 110. {
+                let text = if named {
                     self.project.blocks[i].id.clone()
                 } else {
                     (i + 1).to_string()
@@ -364,10 +373,54 @@ impl Draft {
 
     pub fn ui(&mut self, step: usize, ui: &mut Ui, app: &mut BrowserApp) -> Result<(), String> {
         if step == 0 {
-            self.edit(ui, app)?;
+            self.tools(ui, app)?;
+            let room = ui.available_size_before_wrap().x;
+            if room >= WIDE {
+                return self.beside(ui, room);
+            }
+            self.block_fields(ui)?;
         }
         self.campaign_ui(ui, step)?;
         self.draw(ui, false, step == 0);
+        self.numbers(ui, step);
+        Ok(())
+    }
+
+    /// The map as high as the window lets it be; what is chosen on it and
+    /// the rest of the draft on the right.
+    fn beside(&mut self, ui: &mut Ui, room: f32) -> Result<(), String> {
+        let height = (ui.clip_rect().bottom() - ui.cursor().top() - 8.).max(240.);
+        let gap = ui.spacing().item_spacing.x;
+        ui.horizontal_top(|ui| {
+            let map = egui::vec2(room - SIDE - gap, height);
+            ui.allocate_ui(map, |ui| {
+                // The column stays where it is while there is no map.
+                ui.set_min_size(map);
+                self.draw(ui, false, true);
+            });
+            let layout = egui::Layout::top_down(egui::Align::Min);
+            ui.allocate_ui_with_layout(egui::vec2(SIDE, height), layout, |ui| {
+                egui::ScrollArea::vertical()
+                    .id_salt("city-side")
+                    .max_height(height)
+                    .auto_shrink(false)
+                    .show(ui, |ui| {
+                        self.block_fields(ui)?;
+                        ui.separator();
+                        self.campaign_ui(ui, 0)?;
+                        ui.separator();
+                        self.numbers(ui, 0);
+                        Ok(())
+                    })
+                    .inner
+            })
+            .inner
+        })
+        .inner
+    }
+
+    /// What the last calculation found.
+    fn numbers(&self, ui: &mut Ui, step: usize) {
         if let Some(report) = &self.report {
             for c in &report.conflicts {
                 ui.colored_label(ui.visuals().error_fg_color, c);
@@ -386,10 +439,10 @@ impl Draft {
         } else {
             ui.weak(tr("wizard.city.recalculate"));
         }
-        Ok(())
     }
 
-    fn edit(&mut self, ui: &mut Ui, app: &mut BrowserApp) -> Result<(), String> {
+    /// The row over the map: examples, files, a step back, the check.
+    fn tools(&mut self, ui: &mut Ui, app: &mut BrowserApp) -> Result<(), String> {
         let json = || rfd::FileDialog::new().add_filter("JSON", &["json"]);
         ui.horizontal_wrapped(|ui| -> Result<(), String> {
             ui.menu_button(tr("wizard.city.examples"), |ui| -> Result<(), String> {
@@ -503,19 +556,22 @@ impl Draft {
         })
         .inner?;
         ui.small(tr("wizard.city.hint"));
-        ui.horizontal_wrapped(|ui| {
-            let mut changed = ui
-                .checkbox(&mut self.project.join_edges, tr("wizard.city.join_edges"))
-                .changed();
-            changed |= super::super::district::traffic_ui(
-                ui,
-                &mut self.project.no_traffic,
-                &mut self.project.no_spawn,
-            );
-            if changed {
-                self.report = None;
+        match Later::take(&mut self.calculating) {
+            // Edited meanwhile: the numbers are of another city.
+            Some(Ended::Done((of, report))) if of == self.project => {
+                if let Some(editor) = &mut self.campaign {
+                    editor.recalculate(&self.project);
+                }
+                self.report = Some(report);
             }
-        });
+            Some(Ended::Failed(e)) => return Err(e),
+            _ => {}
+        }
+        Ok(())
+    }
+
+    /// The chosen block and what holds for the whole city.
+    fn block_fields(&mut self, ui: &mut Ui) -> Result<(), String> {
         let mut remove = false;
         let mut duplicate = false;
         let total = self.project.blocks.len();
@@ -527,40 +583,42 @@ impl Draft {
         let before = spec.clone();
         let mut min = spec.min;
         let mut height = spec.height;
-        // The block is chosen here or on the map; its fields are on the same line.
+        // The block is chosen here or on the map.
+        egui::ComboBox::from_id_salt("city-block")
+            .width(ui.available_width().min(SIDE - 24.))
+            .selected_text(format!("{} · {}", self.selected + 1, spec.id))
+            .show_ui(ui, |ui| {
+                for (i, name) in names.iter().enumerate() {
+                    ui.selectable_value(&mut choice, i, name);
+                }
+            });
+        egui::Grid::new("city-block-fields")
+            .num_columns(2)
+            .show(ui, |ui| {
+                ui.label(tr("wizard.district.id"))
+                    .on_hover_text(tr("wizard.district.id_hint"));
+                ui.add(doctor_toolkit_mods::theme::line_edit(&mut spec.id).desired_width(140.));
+                ui.end_row();
+                let [x, z] = &mut min;
+                for (name, v, speed, range) in [
+                    ("X", x, 0.5, -10000.0..=10000.),
+                    ("Z", z, 0.5, -10000.0..=10000.),
+                    ("Y", &mut height, 0.1, -500.0..=500.),
+                ] {
+                    ui.label(name);
+                    ui.add(DragValue::new(v).speed(speed).range(range));
+                    ui.end_row();
+                }
+                for (key, v) in ["house.width", "house.depth"]
+                    .into_iter()
+                    .zip(&mut spec.size)
+                {
+                    ui.label(tr(key));
+                    ui.add(DragValue::new(v).range(64.0..=300.));
+                    ui.end_row();
+                }
+            });
         ui.horizontal_wrapped(|ui| {
-            egui::ComboBox::from_id_salt("city-block")
-                .width(170.)
-                .selected_text(format!("{} · {}", self.selected + 1, spec.id))
-                .show_ui(ui, |ui| {
-                    for (i, name) in names.iter().enumerate() {
-                        ui.selectable_value(&mut choice, i, name);
-                    }
-                });
-            ui.label(tr("wizard.district.id"))
-                .on_hover_text(tr("wizard.district.id_hint"));
-            ui.add(doctor_toolkit_mods::theme::line_edit(&mut spec.id).desired_width(140.));
-            for (name, v) in ["X ", "Z "].into_iter().zip(&mut min) {
-                ui.add(
-                    DragValue::new(v)
-                        .prefix(name)
-                        .speed(0.5)
-                        .range(-10000.0..=10000.),
-                );
-            }
-            ui.add(
-                DragValue::new(&mut height)
-                    .prefix("Y ")
-                    .speed(0.1)
-                    .range(-500.0..=500.),
-            );
-            for (key, v) in ["house.width", "house.depth"]
-                .into_iter()
-                .zip(&mut spec.size)
-            {
-                ui.label(tr(key));
-                ui.add(DragValue::new(v).range(64.0..=300.));
-            }
             duplicate = ui
                 .add_enabled(
                     total < city::MAX_BLOCKS,
@@ -603,17 +661,20 @@ impl Draft {
         } else {
             self.selected = choice;
         }
-        match Later::take(&mut self.calculating) {
-            // Edited meanwhile: the numbers are of another city.
-            Some(Ended::Done((of, report))) if of == self.project => {
-                if let Some(editor) = &mut self.campaign {
-                    editor.recalculate(&self.project);
-                }
-                self.report = Some(report);
+        ui.separator();
+        ui.vertical(|ui| {
+            let mut changed = ui
+                .checkbox(&mut self.project.join_edges, tr("wizard.city.join_edges"))
+                .changed();
+            changed |= super::super::district::traffic_ui(
+                ui,
+                &mut self.project.no_traffic,
+                &mut self.project.no_spawn,
+            );
+            if changed {
+                self.report = None;
             }
-            Some(Ended::Failed(e)) => return Err(e),
-            _ => {}
-        }
+        });
         Ok(())
     }
 

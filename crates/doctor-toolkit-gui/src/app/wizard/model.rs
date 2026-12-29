@@ -13,7 +13,7 @@ use doctor_toolkit::import::placement::size_text;
 use doctor_toolkit::resource::mesh::TYPE_MESH;
 use doctor_toolkit::scene::{self, ModelFormat, Scene};
 use doctor_toolkit_mods::i18n::{tr, trf, trn};
-use egui::{Color32, RichText};
+use egui::RichText;
 
 use super::retexture::{TYPE_METAMODEL, find_metamodel};
 use super::{Picker, Start, Task, Tx, Watched};
@@ -142,7 +142,10 @@ pub(super) fn plan_ui(ui: &mut egui::Ui, plan: &ImportPlan) {
         ui.label(line);
     }
     for w in &plan.summary.warnings {
-        ui.colored_label(Color32::YELLOW, trf("wizard.warning", &[("text", w)]));
+        ui.colored_label(
+            ui.visuals().warn_fg_color,
+            trf("wizard.warning", &[("text", w)]),
+        );
     }
 }
 

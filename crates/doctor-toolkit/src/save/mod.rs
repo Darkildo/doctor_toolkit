@@ -27,6 +27,7 @@
 //! constant of the code. [`CHUNKS`] lists the 25 ids found in saves.
 
 pub mod snapshot;
+pub mod state;
 pub mod view;
 
 use std::path::Path;
@@ -153,12 +154,12 @@ pub const CHUNKS: &[ChunkInfo] = &[
     chunk(
         0xC14C_90E8,
         "root",
-        "empty in every known save (0x00839D40)",
+        "states of story objects that asked to be saved; empty in every known save (0x00839D40)",
     ),
     chunk(
         0x584F_55BF,
-        "c584f55bf",
-        "48 bytes, the same in every known save (0x0090CCA0)",
+        "settings",
+        "options of the game: sound, subtitles, mouse (0x0090D4D7)",
     ),
     chunk(
         0x2531_31B5,
@@ -173,14 +174,18 @@ pub const CHUNKS: &[ChunkInfo] = &[
     chunk(
         0x23AE_A276,
         "score",
-        "score and accomplishments (0x00893BD0)",
+        "quantities of the score by hash (0x00893BD0)",
     ),
     chunk(
         0x964A_0392,
-        "c964a0392",
-        "a list of { hash, flag, flag } (0x00813E20)",
+        "streams",
+        "streams switched on and off by EnableDisableStreams (0x00813E20)",
     ),
-    chunk(0xA889_6ED8, "ca8896ed8", "five numbers (0x00826730)"),
+    chunk(
+        0xA889_6ED8,
+        "time-of-day",
+        "the clock of the game: year, day, hour, minute, second (0x00826730)",
+    ),
     chunk(
         0x32B7_D466,
         "buildings",
@@ -198,13 +203,13 @@ pub const CHUNKS: &[ChunkInfo] = &[
     ),
     chunk(
         0xE655_30E4,
-        "ce65530e4",
-        "records with object GUIDs; the owner is not found",
+        "object-state",
+        "the state store: records of objects by GUID (0x0043CCE0)",
     ),
     chunk(
         0x38EF_E5A9,
-        "c38efe5a9",
-        "one number; the owner is not found",
+        "object-state-2",
+        "the state store, category 2: empty in every known save (0x0043CCE0)",
     ),
     chunk(
         0x0B60_4DD4,
@@ -213,8 +218,8 @@ pub const CHUNKS: &[ChunkInfo] = &[
     ),
     chunk(
         0x73A2_895D,
-        "c73a2895d",
-        "a mask and object GUIDs (0x00897DE0)",
+        "dialogue-people",
+        "people the dialogue flags point at (0x00897DE0)",
     ),
     chunk(
         0x9AB6_7F60,
@@ -228,13 +233,13 @@ pub const CHUNKS: &[ChunkInfo] = &[
     ),
     chunk(
         0xDED5_1537,
-        "cded51537",
-        "1040 bytes of counters (0x007E90D0)",
+        "speech",
+        "how often speech events were heard (0x007E90D0)",
     ),
     chunk(
         0x8D94_6A1B,
-        "c8d946a1b",
-        "records { number, object GUID } (0x008B7CD0)",
+        "broken-objects",
+        "doors and objects broken in venues (0x008B7CD0)",
     ),
     chunk(
         0x7B80_C13A,
@@ -248,18 +253,18 @@ pub const CHUNKS: &[ChunkInfo] = &[
     ),
     chunk(
         0xC914_145C,
-        "cc914145c",
-        "a version and one mask (0x00922D90)",
+        "help-screens",
+        "help screens already shown (0x00922D90)",
     ),
     chunk(
         0x5760_0D39,
-        "c57600d39",
-        "40 records { object GUID, number, number } (0x00891D40)",
+        "favors",
+        "favours in the player's hand, by JobReward object (0x00891D40)",
     ),
     chunk(
         0x04AB_A815,
         "checkpoint",
-        "the current checkpoint and the player's transform (0x008FCCC0)",
+        "the current checkpoint and the point where the player appears (0x008FCCC0)",
     ),
     chunk(
         0x5BEE_A32A,
@@ -309,6 +314,17 @@ impl Chunk {
             0x7B80_C13A => Content::Player(player(d)?),
             0x04AB_A815 => Content::Checkpoint(checkpoint(d)?),
             0x9AB6_7F60 => Content::Safehouses(safehouses(d)?),
+            0xE655_30E4 | 0x38EF_E5A9 => Content::ObjectState(state::object_state(d)?),
+            0x584F_55BF => Content::Settings(state::settings(d)?),
+            0x23AE_A276 => Content::Score(state::score(d)?),
+            0x964A_0392 => Content::Streams(state::switched_streams(d)?),
+            0xA889_6ED8 => Content::TimeOfDay(state::time_of_day(d)?),
+            0xC8ED_3B85 => Content::Jobs(state::jobs(d)?),
+            0x73A2_895D => Content::DialoguePeople(state::dialogue_people(d)?),
+            0xDED5_1537 => Content::Speech(state::speech(d)?),
+            0x8D94_6A1B => Content::BrokenObjects(state::broken_objects(d)?),
+            0xC914_145C => Content::HelpScreens(state::help_screens(d)?),
+            0x5760_0D39 => Content::Favors(state::favors(d)?),
             _ => Content::Raw,
         })
     }
@@ -557,6 +573,17 @@ pub enum Content {
     Player(Player),
     Checkpoint(Checkpoint),
     Safehouses(Vec<u32>),
+    ObjectState(Vec<state::StateRecord>),
+    Settings(state::Settings),
+    Score(Vec<state::ScoreValue>),
+    Streams(Vec<state::SwitchedStream>),
+    TimeOfDay(state::TimeOfDay),
+    Jobs(state::Jobs),
+    DialoguePeople(Vec<state::DialoguePerson>),
+    Speech(state::Speech),
+    BrokenObjects(Vec<state::BrokenObject>),
+    HelpScreens(u32),
+    Favors(Vec<state::Favor>),
     /// The layout is not known; see [`Chunk::data`].
     Raw,
 }
@@ -1023,10 +1050,16 @@ pub fn player(d: &[u8]) -> Result<Player> {
 pub struct Checkpoint {
     /// Number of the current checkpoint (`Checkpoint +0x74`).
     pub checkpoint: u32,
-    /// Whether the transform of the player was stored.
+    /// Whether the transform below was stored. It is that of the nearest
+    /// `LoadSpawnPoint`, not of the player; when no such point is loaded, the
+    /// player's own.
     pub has_transform: bool,
     /// The 4×4 matrix at `+0x10`; the position is the last row.
     pub transform: [f32; 16],
+    /// Up to four `WorldGraphPartition` objects at `+0x50`; zeros for none.
+    /// The game moves the player to the transform only when it finds at
+    /// least one of them (exe 0x008FD510).
+    pub partitions: [Guid; 4],
 }
 
 pub fn checkpoint(d: &[u8]) -> Result<Checkpoint> {
@@ -1038,6 +1071,12 @@ pub fn checkpoint(d: &[u8]) -> Result<Checkpoint> {
         checkpoint: u32_at(d, 0)?,
         has_transform: u32_at(d, 4)? != 0,
         transform,
+        partitions: [
+            guid_at(d, 0x50)?,
+            guid_at(d, 0x60)?,
+            guid_at(d, 0x70)?,
+            guid_at(d, 0x80)?,
+        ],
     })
 }
 

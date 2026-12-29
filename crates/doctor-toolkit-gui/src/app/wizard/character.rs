@@ -14,7 +14,7 @@ use doctor_toolkit::npc::{
 };
 use doctor_toolkit::workspace::Workspace;
 use doctor_toolkit_mods::i18n::{tr, trf};
-use egui::{Color32, RichText};
+use egui::RichText;
 
 use super::outfit::preview_width;
 use super::world_place::{WorldPlace, how};
@@ -605,7 +605,7 @@ impl Character {
             .show(ui, |ui| {
                 self.update_preview(app);
                 if let Some(error) = &self.error {
-                    ui.colored_label(Color32::YELLOW, error);
+                    ui.colored_label(ui.visuals().warn_fg_color, error);
                 }
                 match &mut self.preview {
                     Some(view) => {
@@ -931,7 +931,7 @@ impl Character {
             ui.label(format!("• {note}"));
         }
         if let Some(error) = &self.error {
-            ui.colored_label(Color32::YELLOW, error);
+            ui.colored_label(ui.visuals().warn_fg_color, error);
         }
         if let Some(checked) = &self.checked {
             items_ui(ui, &checked.items);

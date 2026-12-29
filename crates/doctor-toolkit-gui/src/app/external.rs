@@ -439,7 +439,7 @@ impl BrowserApp {
                     "external.status",
                     &[("count", &self.external.links.len())],
                 ))
-                .color(crate::changes_view::PENDING),
+                .color(crate::app::theme::edited(ui)),
             )
             .on_hover_text(tr("external.status_hint"));
         let popup_id = ui.make_persistent_id("external-links");

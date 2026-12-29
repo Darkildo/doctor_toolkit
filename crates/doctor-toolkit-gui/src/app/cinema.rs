@@ -961,7 +961,7 @@ impl BrowserApp {
         {
             let _ = g;
             for p in loaded.problems(&cutscene, s) {
-                ui.colored_label(egui::Color32::YELLOW, p);
+                ui.colored_label(ui.visuals().warn_fg_color, p);
             }
         }
         let on_key = edit::key_at(shot.block(), item.target(), local);

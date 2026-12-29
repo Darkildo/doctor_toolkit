@@ -20,8 +20,7 @@ use egui::{Color32, Pos2, Rect, RichText, Sense, Stroke, vec2};
 
 use crate::views::{ResourceViewer, ViewAction, ViewContext, ViewEntry, ViewSource};
 
-const RED: Color32 = Color32::from_rgb(230, 90, 80);
-const SELECTED: Color32 = Color32::from_rgb(255, 190, 40);
+const SELECTED: Color32 = crate::app::theme::FOCUS;
 
 pub const VIEW: ViewEntry = ViewEntry { id: "movie", load };
 
@@ -365,7 +364,7 @@ impl MovieView {
             self.open(movie);
         }
         if self.movie.in_program() {
-            ui.colored_label(SELECTED, tr("movie.in_program"));
+            ui.colored_label(ui.visuals().hyperlink_color, tr("movie.in_program"));
         }
         action
     }
@@ -392,7 +391,7 @@ impl MovieView {
             return;
         };
         if problems.is_empty() {
-            ui.colored_label(Color32::LIGHT_GREEN, tr("movie.no_problems"));
+            ui.colored_label(crate::app::theme::good(ui), tr("movie.no_problems"));
             return;
         }
         ui.label(trn("movie.problems", problems.len() as u64, &[]));
@@ -401,7 +400,11 @@ impl MovieView {
             .max_height(110.0)
             .show(ui, |ui| {
                 for p in problems {
-                    let colour = if p.error { RED } else { SELECTED };
+                    let colour = if p.error {
+                        ui.visuals().error_fg_color
+                    } else {
+                        ui.visuals().warn_fg_color
+                    };
                     ui.colored_label(colour, &p.what);
                 }
             });
@@ -436,7 +439,7 @@ impl MovieView {
             };
             let chosen = (clip, Some(*depth)) == (self.clip, self.depth);
             let text = match chosen {
-                true => RichText::new(label).color(SELECTED),
+                true => RichText::new(label).color(ui.visuals().hyperlink_color),
                 false => RichText::new(label),
             };
             if matches!(kind, Kind::Clip { .. }) && level < 12 {
@@ -894,7 +897,7 @@ impl MovieView {
         });
         let open = self.script?;
         if !self.script_whole {
-            ui.colored_label(SELECTED, tr("movie.not_whole"));
+            ui.colored_label(ui.visuals().warn_fg_color, tr("movie.not_whole"));
         }
         egui::ScrollArea::both()
             .id_salt("movie-script")

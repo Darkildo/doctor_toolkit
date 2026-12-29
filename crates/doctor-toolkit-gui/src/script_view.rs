@@ -311,13 +311,15 @@ impl ScriptView {
         });
         ui.horizontal_wrapped(|ui| {
             let (text, colour) = match &script.origin {
-                Origin::Kept => (tr("lua.kept"), Color32::GREEN),
-                Origin::Decompiled(Comparison::Identical) => (tr("lua.identical"), Color32::GREEN),
+                Origin::Kept => (tr("lua.kept"), crate::app::theme::good(ui)),
+                Origin::Decompiled(Comparison::Identical) => {
+                    (tr("lua.identical"), crate::app::theme::good(ui))
+                }
                 Origin::Decompiled(Comparison::SameCode) => {
-                    (tr("lua.same_code"), Color32::LIGHT_GREEN)
+                    (tr("lua.same_code"), crate::app::theme::good(ui))
                 }
                 Origin::Decompiled(Comparison::Different(_)) => {
-                    (tr("lua.different"), Color32::YELLOW)
+                    (tr("lua.different"), ui.visuals().warn_fg_color)
                 }
             };
             ui.colored_label(colour, text);
@@ -325,12 +327,12 @@ impl ScriptView {
                 ui.label(RichText::new(why).weak());
             }
             if script.edited {
-                ui.colored_label(crate::changes_view::PENDING, tr("lua.edited"));
+                ui.colored_label(crate::app::theme::edited(ui), tr("lua.edited"));
             }
         });
         if let Some(kept) = &script.of_other {
             ui.horizontal_wrapped(|ui| {
-                ui.colored_label(Color32::YELLOW, tr("lua.of_other"));
+                ui.colored_label(ui.visuals().warn_fg_color, tr("lua.of_other"));
                 if ui
                     .button(tr("lua.take_kept"))
                     .on_hover_text(tr("lua.take_kept_hint"))
@@ -404,7 +406,7 @@ impl ScriptView {
         let error_line = match &script.check {
             Ok(_) => {
                 if unsaved {
-                    ui.colored_label(Color32::LIGHT_GREEN, tr("lua.compiles"));
+                    ui.colored_label(crate::app::theme::good(ui), tr("lua.compiles"));
                 }
                 None
             }
@@ -489,7 +491,7 @@ pub(crate) fn unknown_label(ui: &mut egui::Ui, unknown: &Unknown) {
         Use::Read => "lua.unknown_read",
     };
     let text = trf(key, &[("line", &unknown.line), ("name", &unknown.name)]);
-    ui.colored_label(Color32::YELLOW, text);
+    ui.colored_label(ui.visuals().warn_fg_color, text);
 }
 
 /// A code editor with line numbers; `error_line` is highlighted.

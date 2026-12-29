@@ -882,12 +882,8 @@ impl BrowserApp {
         }
         let mut cancel = false;
         egui::Panel::top(egui::IdSalt::new(("wizard-head", id))).show(ui, |ui| {
-            ui.horizontal(|ui| {
-                ui.heading(w.kind.title());
-                if w.tx.mark.is_some() {
-                    ui.label(RichText::new(tr("wizard.recording_open")).weak().small());
-                }
-            });
+            // The name of the wizard is on its tab.
+            ui.add_space(4.0);
             ui.horizontal_wrapped(|ui| {
                 for (i, key) in keys.iter().enumerate() {
                     if i > 0 {
@@ -901,9 +897,13 @@ impl BrowserApp {
                     };
                     ui.label(text);
                 }
+                if w.tx.mark.is_some() {
+                    ui.label(RichText::new(tr("wizard.recording_open")).weak().small());
+                }
             });
+            ui.add_space(2.0);
         });
-        egui::Panel::bottom(egui::IdSalt::new(("wizard-foot", id))).show(ui, |ui| {
+        let foot = egui::Panel::bottom(egui::IdSalt::new(("wizard-foot", id))).show(ui, |ui| {
             ui.add_space(4.0);
             if let Some(error) = &w.error {
                 ui.colored_label(ui.visuals().error_fg_color, error);
@@ -922,41 +922,47 @@ impl BrowserApp {
                 {
                     cancel = true;
                 }
-                if ui
-                    .add_enabled(w.step > 0, egui::Button::new(tr("wizard.back")))
-                    .clicked()
-                {
-                    self.wizard_back(w);
-                }
-                if w.step == summary {
-                    let label = w.state.task_ref().record_label();
-                    if ui
-                        .add(egui::Button::new(RichText::new(label).strong()))
-                        .on_hover_text(tr("wizard.record_hint"))
-                        .clicked()
-                    {
-                        if let State::Block(b) = &mut w.state {
-                            w.error = b.submit(self).err();
-                        } else {
-                            self.wizard_record(w);
+                // The way on is at the right edge, away from Cancel.
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    use super::theme::{Tone, tool_button, tool_button_if};
+                    let mut missing = None;
+                    let mut on = false;
+                    if w.step == summary {
+                        let label = w.state.task_ref().record_label();
+                        if tool_button(ui, None, label, false, Tone::Primary)
+                            .on_hover_text(tr("wizard.record_hint"))
+                            .clicked()
+                        {
+                            if let State::Block(b) = &mut w.state {
+                                w.error = b.submit(self).err();
+                            } else {
+                                self.wizard_record(w);
+                            }
                         }
+                    } else {
+                        let check = w.state.task_ref().check(w.step, self);
+                        let next = tr("wizard.next");
+                        on = tool_button_if(ui, check.is_ok(), None, next, false, Tone::Primary)
+                            .clicked();
+                        missing = check.err();
                     }
-                } else {
-                    let check = w.state.task_ref().check(w.step, self);
-                    let next = ui
-                        .add_enabled(check.is_ok(), egui::Button::new(tr("wizard.next")))
-                        .clicked();
-                    if let Err(missing) = check {
-                        ui.label(RichText::new(missing).weak());
-                    }
-                    if next {
+                    let back = tr("wizard.back");
+                    if tool_button_if(ui, w.step > 0, None, back, false, Tone::Plain).clicked() {
+                        self.wizard_back(w);
+                    } else if on {
                         self.wizard_next(w);
                     }
-                }
+                    if let Some(missing) = missing {
+                        ui.add(egui::Label::new(RichText::new(missing).weak()).truncate());
+                    }
+                });
             });
             ui.add_space(2.0);
         });
+        self.notes.keep_clear = Some(foot.response.rect.top());
         egui::CentralPanel::default().show(ui, |ui| {
+            // A bar that is always there: a page goes on below the edge.
+            ui.spacing_mut().scroll = egui::style::ScrollStyle::solid();
             if w.step == summary {
                 self.wizard_summary(ui, w);
             } else if w.step > summary {

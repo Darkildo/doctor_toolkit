@@ -62,8 +62,8 @@ use doctor_toolkit::restore::Changed;
 use doctor_toolkit::workspace::{ApplyReport, DeployStatus, StreamAction, StreamState, Workspace};
 
 pub const GOOD: Color32 = Color32::from_rgb(0x60, 0xc0, 0x60);
-pub const WARN: Color32 = Color32::from_rgb(0xe0, 0xa0, 0x30);
-pub const BAD: Color32 = Color32::from_rgb(0xe0, 0x50, 0x50);
+pub const WARN: Color32 = Color32::from_rgb(0xec, 0x8b, 0x57);
+pub const BAD: Color32 = Color32::from_rgb(0xf0, 0x6a, 0x68);
 
 /// Folder of the settings files of both programs (`~/.config/doctor-toolkit`,
 /// `%APPDATA%\doctor-toolkit`, or `$DOCTOR_TOOLKIT_CONFIG_DIR`); `None` when
@@ -1993,7 +1993,8 @@ impl ModsPanel {
                     work.cancel();
                 }
             } else if let Some((message, error)) = &self.message {
-                let text = RichText::new(message).color(if *error { BAD } else { GOOD });
+                let text = RichText::new(message)
+                    .color(crate::theme::status(ui, if *error { BAD } else { GOOD }));
                 ui.add(egui::Label::new(text).wrap());
             }
             if let Some(label) = undo

@@ -413,10 +413,9 @@ impl BrowserApp {
             return;
         }
         doctor_toolkit::report::log(&format!("edition: {}", checked.edition.summary()));
-        self.notify(
-            Level::Info,
-            trf("play.edition", &[("edition", &checked.edition.summary())]),
-        );
+        // The corner of the status bar names it; the log keeps the details.
+        let text = trf("play.edition", &[("edition", &checked.edition.summary())]);
+        self.notes.push(Level::Info, &text);
         let skip = self.settings.game(&checked.root).skip_first_run;
         if !skip {
             self.play.first_run = checked.first_run;
@@ -565,8 +564,31 @@ impl BrowserApp {
         match self.play_mode(enabled) {
             (true, _) => (tr("ux.play_project"), tr("ux.play_project_hint")),
             (_, true) => (tr("ux.play_edits"), tr("ux.play_edits_hint")),
+            _ if self.left_out() > 0 => (tr("ux.play_without"), tr("ux.play_disk_hint")),
             _ => (tr("ux.play_disk"), tr("ux.play_disk_hint")),
         }
+    }
+
+    /// Recorded edits that are not in the files of the game.
+    fn left_out(&self) -> usize {
+        self.ws_status.as_ref().map_or(0, |s| {
+            s.count(doctor_toolkit::workspace::ChangeState::Pending)
+        })
+    }
+
+    /// How many edits the game will be started with, or without.
+    fn play_count(&self) -> Option<String> {
+        let enabled = self
+            .game
+            .as_ref()
+            .is_some_and(|g| self.settings.game(g.root()).play.apply_before);
+        let (key, n) = if self.play_mode(enabled).1 {
+            let all = self.workspace.as_ref().map_or(0, |ws| ws.len());
+            ("ux.play_takes", all)
+        } else {
+            ("ux.play_leaves", self.left_out())
+        };
+        (n > 0).then(|| trf(key, &[("n", &n)]))
     }
 
     /// The Play button of the toolbar and the state of the game.
@@ -606,10 +628,13 @@ impl BrowserApp {
         }
         let method = self.play_method();
         let (label, hint) = self.play_label();
-        let hover = format!(
+        let mut hover = format!(
             "{}\n{hint}",
             trf("play.hover", &[("method", &method.describe())])
         );
+        if let Some(count) = self.play_count() {
+            hover = format!("{count}\n{hover}");
+        }
         // Stage 52: the green button of the main toolbar and its menu
         // (right to left).
         self.play_menu(ui);

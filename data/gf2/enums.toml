@@ -205,19 +205,49 @@ values = [
 title = "Building types"
 ru = "Типы зданий"
 kind = "int"
-source = "values of attribute 1 of the Building objects; the names of the types are not known"
-source_ru = "значения атрибута 1 объектов Building; имена типов неизвестны; в примечании — число зданий `buildings` и границы их номеров `ids`"
-conf = "data"
+source = "names of 0x006AF820 of godfather2.exe; buildings: attribute 1 of the Building objects (absent: 0)"
+source_ru = "имена — функция 0x006AF820 godfather2.exe; здания — атрибут 1 объектов Building (не задан — 0); в примечании — число зданий `buildings` и границы их номеров `ids`"
+conf = "exe"
 values = [
-  { value = 1, note = "buildings=32 ids=101..142" },
-  { value = 2, note = "buildings=6 ids=45..54" },
-  { value = 3, note = "buildings=4 ids=32..37" },
-  { value = 4, note = "buildings=4 ids=26..31" },
-  { value = 5, note = "buildings=3 ids=44..49" },
-  { value = 6, note = "buildings=23 ids=19..510803" },
-  { value = 7, note = "buildings=3 ids=38..43" },
-  { value = 8, note = "buildings=3 ids=56..59" },
-  { value = 9, note = "buildings=35 ids=201..236" },
+  { name = "Business", value = 0, note = "buildings=9 ids=1..20" },
+  { name = "Racket", value = 1, note = "buildings=32 ids=101..142" },
+  { name = "Compound", value = 2, note = "buildings=6 ids=45..54" },
+  { name = "Doctor", value = 3, note = "buildings=4 ids=32..37" },
+  { name = "Bank", value = 4, note = "buildings=4 ids=26..31" },
+  { name = "Safehouse", value = 5, note = "buildings=3 ids=44..49" },
+  { name = "Filler", value = 6, note = "buildings=23 ids=19..510803" },
+  { name = "Police", value = 7, note = "buildings=3 ids=38..43" },
+  { name = "Airport", value = 8, note = "buildings=3 ids=56..59" },
+  { name = "Hangout", value = 9, note = "buildings=35 ids=201..236" },
+]
+
+[venue_state]
+title = "Venue states"
+ru = "Состояния заведений"
+kind = "int"
+source = "names of 0x006AF7D0 of godfather2.exe, field +0x16C of a venue; times: table 0x00E50D08"
+source_ru = "имена — функция 0x006AF7D0 godfather2.exe, поле +0x16C заведения; `seconds` и `next` — сколько секунд длится состояние и какое идёт за ним (таблица 0x00E50D08)"
+conf = "exe"
+values = [
+  { name = "Open", value = 0, note = "-" },
+  { name = "Closed", value = 1, note = "seconds=480 next=0" },
+  { name = "Repairing", value = 2, note = "seconds=420 next=0" },
+  { name = "Smoldering", value = 3, note = "seconds=300 next=2" },
+  { name = "Burning", value = 4, note = "seconds=0 next=3" },
+]
+
+[family_category]
+title = "Family categories"
+ru = "Виды групп `Family`"
+kind = "int"
+source = "names of 0x008C6C10 of godfather2.exe; objects: attribute 0 of the Family objects (absent: 0)"
+source_ru = "имена — функция 0x008C6C10 godfather2.exe; `families` — число объектов Family с этим значением атрибута 0 (не задан — 0)"
+conf = "exe"
+values = [
+  { name = "Innocent", value = 0, note = "families=7" },
+  { name = "Worker", value = 1, note = "families=7" },
+  { name = "Law", value = 2, note = "families=4" },
+  { name = "Gangster", value = 3, note = "families=10" },
 ]
 
 [weapon]

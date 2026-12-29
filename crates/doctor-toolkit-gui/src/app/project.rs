@@ -95,13 +95,13 @@ impl ProjectPanel {
 fn state_color(state: &EntryState) -> Color32 {
     match state {
         EntryState::Unchanged | EntryState::Withheld => Color32::GRAY,
-        EntryState::Built => Color32::from_rgb(80, 170, 90),
-        EntryState::Modified => Color32::from_rgb(220, 160, 40),
+        EntryState::Built => doctor_toolkit_mods::GOOD,
+        EntryState::Modified => super::theme::EDITED,
         EntryState::OutOfSync => Color32::from_rgb(90, 140, 230),
         EntryState::Missing(_) | EntryState::ViewChanged | EntryState::Conflict => {
-            Color32::from_rgb(220, 70, 70)
+            doctor_toolkit_mods::BAD
         }
-        EntryState::Removed => Color32::from_rgb(220, 120, 40),
+        EntryState::Removed => doctor_toolkit_mods::WARN,
     }
 }
 
@@ -910,13 +910,13 @@ impl BrowserApp {
                     "project.stream_to_build",
                     &[("stream", &stream.stream)],
                 ))
-                .color(state_color(&EntryState::Modified)),
+                .color(super::theme::edited(ui)),
             );
         }
         for (_, stream) in &status.removed_streams {
             ui.label(
                 RichText::new(trf("project.stream_removed", &[("stream", stream)]))
-                    .color(state_color(&EntryState::Removed)),
+                    .color(ui.visuals().warn_fg_color),
             );
         }
         // Resources of the game the sources or the workspace take out.
@@ -930,7 +930,7 @@ impl BrowserApp {
             };
             ui.label(
                 RichText::new(trf(key, &[("resource", &removal.key)]))
-                    .color(state_color(&EntryState::Modified)),
+                    .color(super::theme::edited(ui)),
             );
         }
         if !status.warnings.is_empty() {
@@ -1036,7 +1036,7 @@ impl BrowserApp {
                     state_text(&state.state),
                     entry.kind.label()
                 ))
-                .color(state_color(&state.state)),
+                .color(super::theme::status_color(ui, state_color(&state.state))),
             );
         }
         egui::Grid::new("project_entry")

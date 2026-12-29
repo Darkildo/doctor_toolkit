@@ -979,9 +979,9 @@ register = ["0x007874FB"]
 impl = "0x00787470"
 args = ""
 returns = "intensity: number | nil"
-ru = "0x787470. Читает CrimeManager *0x112AA1C (конструктор 0x7869d0), поле +0x2C74 — указатель на текущую запись преступления (выбирает 0x785c70). Указатель не нулевой: всегда 0.0; нулевой: nil. Настоящей интенсивности не возвращает. Регистрирует 0x7874f0 — метод Register привязки CrimeManager+0x2C68 (vtable 0xD69808), вызывается LuaManager для обоих состояний."
+ru = "0x787470. Читает CrimeManager *0x112AA1C (конструктор 0x7869d0), поле +0x2C74 — активная зона преступления, в которой игрок (выбирает 0x785c70). Есть зона: всегда 0.0; нет: nil. Настоящей интенсивности не возвращает. Регистрирует 0x7874f0 — метод Register привязки CrimeManager+0x2C68 (vtable 0xD69808), вызывается LuaManager для обоих состояний."
 conf = "bench"
-bench = "§35"
+bench = "§35, §100"
 
 [[function]]
 name = "GetCarPoliceIntensity"
@@ -993,7 +993,7 @@ args = ""
 returns = "intensity: number | nil"
 ru = "0x7874b0. Побайтно то же, что GetFootPoliceIntensity: 0.0, если CrimeManager(*0x112AA1C)[+0x2C74] != 0, иначе nil."
 conf = "bench"
-bench = "§35"
+bench = "§35, §100"
 
 [[function]]
 name = "GetVehicleType"
@@ -1100,7 +1100,7 @@ args = "index: number = 0"
 returns = "valid: boolean, handle: lightuserdata, type: number, speed: number, acceleration: number, sqrDistance: number"
 ru = "0x880430. Слот погони index 0..3 (иначе 0) в таблице 0x112E168 (по 12 байт: handle эмиттера, хэш звука, машина). Машина есть: true, handle, машина[+0x1BC], машина[+0x34], машина[+0x140], квадрат расстояния до игрока (позиция 0x471610()+0x30). Слот пуст: false, lightuserdata(0), 0, 0, 0, 1e7. От того, сидит ли игрок в машине, не зависит."
 conf = "bench"
-bench = "§35"
+bench = "§35, §100"
 
 [[function]]
 name = "SetChaseVehicleSound"

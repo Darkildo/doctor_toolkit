@@ -217,7 +217,7 @@ impl LevelView {
                 )
             })
         };
-        let accent = crate::app::theme::ACCENT;
+        let accent = crate::app::theme::FOCUS;
         // The text goes under the point on the ground, or under the label
         // the Content Browser shows at the pointer.
         let (text, anchor, align) = match at {

@@ -13,7 +13,7 @@ use doctor_toolkit::outfit::{self, PartSpec};
 use doctor_toolkit::resource::partsdb::{MODEL_SLOTS, PartsDb};
 use doctor_toolkit::resource::simgroup::Hash32;
 use doctor_toolkit_mods::i18n::{tr, trf, trn};
-use egui::{Color32, RichText};
+use egui::RichText;
 
 use super::model::{make_plan, pick_model_file, plan_ui};
 use super::retexture::TYPE_PARTSDB;
@@ -504,7 +504,7 @@ impl Outfit {
             self.set_db(app, loc);
         }
         if let Some(message) = &self.message {
-            ui.colored_label(Color32::YELLOW, message);
+            ui.colored_label(ui.visuals().warn_fg_color, message);
         }
         let Some(db) = &self.db else { return };
         let mut slot = self.slot;
@@ -561,7 +561,7 @@ impl Outfit {
         if t.ticked {
             ui.label(RichText::new(text).weak());
         } else {
-            ui.colored_label(Color32::YELLOW, text);
+            ui.colored_label(ui.visuals().warn_fg_color, text);
         }
     }
 
@@ -649,7 +649,7 @@ impl Outfit {
         match &self.plan {
             Some(Ok(plan)) => {
                 if plan.summary.skeleton.is_none() {
-                    ui.colored_label(Color32::YELLOW, tr("wizard.outfit.not_skinned"));
+                    ui.colored_label(ui.visuals().warn_fg_color, tr("wizard.outfit.not_skinned"));
                 }
                 egui::ScrollArea::vertical()
                     .id_salt("outfit-plan")
@@ -675,7 +675,7 @@ impl Outfit {
             ui.label(format!("{}: {} ({kind})", p.name, p.material));
             if !p.new_material && is_stub_material(&p.material) {
                 ui.colored_label(
-                    Color32::YELLOW,
+                    ui.visuals().warn_fg_color,
                     trf("wizard.outfit.stub_material", &[("name", &p.material)]),
                 );
             }
@@ -691,7 +691,7 @@ impl Outfit {
             }
             if tint.is_black() {
                 ui.colored_label(
-                    Color32::YELLOW,
+                    ui.visuals().warn_fg_color,
                     trf("wizard.outfit.black_tints", &[("name", &tint.name)]),
                 );
             }
@@ -746,7 +746,7 @@ impl Outfit {
                     ui.label(trn("wizard.outfit.sets_offer", changed as u64, &[]));
                 }
                 Err(error) => {
-                    ui.colored_label(Color32::YELLOW, error);
+                    ui.colored_label(ui.visuals().warn_fg_color, error);
                 }
             }
         }
@@ -759,7 +759,7 @@ impl Outfit {
         match &mut self.preview {
             Some(view) => {
                 if let Err(error) = view.parts() {
-                    ui.colored_label(Color32::YELLOW, error);
+                    ui.colored_label(ui.visuals().warn_fg_color, error);
                 }
                 // The view is as tall as it is wide: keep it inside the tab
                 // (and scroll when the tab is small).

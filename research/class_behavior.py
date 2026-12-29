@@ -4,6 +4,10 @@ code of godfather2.exe) against the other data files and the game files.
 
 Usage:
     class_behavior.py stats                 counts for reports
+    class_behavior.py named                 how many attributes seen in the game
+                                            files (data/gf2/simgroup_schema.txt)
+                                            have a name in data/gf2/logic_schema.toml
+                                            or data/gf2/tunables.toml
     class_behavior.py kinds                 value kinds by code against the kinds
                                             inferred from the game files
                                             (data/gf2/simgroup_schema.txt)
@@ -214,6 +218,22 @@ def stats():
         print("%-44s %d" % (k, c[k]))
 
 
+def named():
+    corpus = set(data_kinds())
+    schema = tomllib.load(open(os.path.join(DATA, "logic_schema.toml"), "rb"))["packet"]
+    tuned = tomllib.load(open(os.path.join(DATA, "tunables.toml"), "rb"))["tunable"]
+    conf = {(phash(t["class"]), t["attribute"]): "tunables only"
+            for t in tuned if t["source"] == "simgroup"}
+    for p in schema.values():
+        for a in p["attrs"]:
+            if a.get("name"):
+                conf[(int(p["hash"], 16), a["i"])] = a.get("name_conf", "no mark")
+    c = collections.Counter(conf[k] for k in corpus if k in conf)
+    print("named %d of %d" % (sum(c.values()), len(corpus)))
+    for k in sorted(c):
+        print("  %-16s %d" % (k, c[k]))
+
+
 def kinds():
     classes = load()
     dk = data_kinds()
@@ -282,6 +302,8 @@ if __name__ == "__main__":
     cmd = sys.argv[1] if len(sys.argv) > 1 else ""
     if cmd == "stats":
         stats()
+    elif cmd == "named":
+        named()
     elif cmd == "kinds":
         kinds()
     elif cmd == "types":

@@ -6,7 +6,7 @@ editions: ["1.0.789.0"]
 stages: [72]
 sources: ["docs/kb/research"]
 tags: [index]
-updated: 2026-12-25
+updated: 2026-12-29
 ---
 # Этапы исследований
 
@@ -14,7 +14,7 @@ updated: 2026-12-25
 
 Этапы исследования движка и игры: запланированные (`planned`) и выполненные.
 
-Заметок: 31 (`known` — 15, `partial` — 5, `planned` — 11).
+Заметок: 31 (`known` — 17, `partial` — 5, `planned` — 9).
 
 | Заметка | Статус | Уверенность | Этапы |
 |---|---|---|---|
@@ -35,8 +35,8 @@ updated: 2026-12-25
 | [Этап 83: Озвучка](stage-83.md) | known | bench | 83 |
 | [Этап 84: Загрузка зон](stage-84.md) | known | bench | 84 |
 | [Этап 85: Экономика](stage-85.md) | known | bench | 85 |
-| [Этап 86: Семьи и война](stage-86.md) | planned | guess | 86 |
-| [Этап 87: Полиция и закон](stage-87.md) | planned | guess | 87 |
+| [Этап 86: Семьи и война](stage-86.md) | known | bench | 86 |
+| [Этап 87: Полиция и закон](stage-87.md) | known | bench | 87 |
 | [Этап 88: ИИ](stage-88.md) | planned | guess | 88 |
 | [Этап 89: Транспорт и трафик](stage-89.md) | partial | bench | 89 |
 | [Этап 90: Навыки и улучшения](stage-90.md) | planned | guess | 90 |

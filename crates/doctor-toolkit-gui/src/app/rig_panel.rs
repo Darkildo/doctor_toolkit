@@ -14,7 +14,7 @@ use doctor_toolkit::resource::rcb::{Rig, Skeleton};
 use doctor_toolkit::scene::play::{self, GameClips};
 use doctor_toolkit::scene::rigmap::{self, BoneChoice, Pose, RigReport};
 use doctor_toolkit_mods::i18n::{tr, trf, trn};
-use egui::{Color32, RichText};
+use egui::RichText;
 
 use crate::model_view::ModelPreview;
 
@@ -80,7 +80,7 @@ impl RigPanel {
                         ui.label(text);
                     }
                     Some(Err(text)) => {
-                        ui.colored_label(Color32::LIGHT_RED, text);
+                        ui.colored_label(ui.visuals().error_fg_color, text);
                     }
                     None => {}
                 }
@@ -180,7 +180,7 @@ impl RigPanel {
                     ui.label(joint);
                     let mut text = RichText::new(bone);
                     if given {
-                        text = text.color(Color32::LIGHT_BLUE);
+                        text = text.color(ui.visuals().hyperlink_color);
                     } else if !mapped {
                         text = text.weak();
                     }
@@ -353,7 +353,7 @@ impl GamePose {
                     }
                     match clips {
                         Err(e) => {
-                            ui.colored_label(Color32::LIGHT_RED, &*e);
+                            ui.colored_label(ui.visuals().error_fg_color, &*e);
                         }
                         Ok((_, names)) => {
                             ui.add(

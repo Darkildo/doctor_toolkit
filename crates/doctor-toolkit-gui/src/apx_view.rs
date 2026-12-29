@@ -11,7 +11,6 @@ use doctor_toolkit::resource::texture::Texture;
 use doctor_toolkit_mods::i18n::{tr, trf, trn};
 use egui::RichText;
 
-use crate::changes_view::PENDING;
 use crate::texture_view::TexturePreview;
 
 pub const APX: u32 = sdbm(b"apx");
@@ -266,7 +265,7 @@ impl ApxView {
             ],
         ));
         if names.iter().any(|n| n.ends_with('*')) {
-            text = text.color(PENDING);
+            text = text.color(crate::app::theme::edited(ui));
         }
         egui::ComboBox::from_id_salt("apx-texture")
             .selected_text(text)

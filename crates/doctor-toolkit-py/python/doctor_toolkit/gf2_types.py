@@ -172,6 +172,7 @@ VENUE = (
 )
 
 BUILDING_TYPE = (
+    0,
     1,
     2,
     3,
@@ -181,6 +182,21 @@ BUILDING_TYPE = (
     7,
     8,
     9,
+)
+
+VENUE_STATE = (
+    0,
+    1,
+    2,
+    3,
+    4,
+)
+
+FAMILY_CATEGORY = (
+    0,
+    1,
+    2,
+    3,
 )
 
 WEAPON = (
@@ -1141,18 +1157,44 @@ ENUMS = {
     "building_type": {
         "title": "Building types",
         "kind": "int",
-        "source": "values of attribute 1 of the Building objects; the names of the types are not known",
-        "conf": "data",
+        "source": "names of 0x006AF820 of godfather2.exe; buildings: attribute 1 of the Building objects (absent: 0)",
+        "conf": "exe",
         "values": (
-            {"name": None, "value": 1, "hash": None, "note": "buildings=32 ids=101..142"},
-            {"name": None, "value": 2, "hash": None, "note": "buildings=6 ids=45..54"},
-            {"name": None, "value": 3, "hash": None, "note": "buildings=4 ids=32..37"},
-            {"name": None, "value": 4, "hash": None, "note": "buildings=4 ids=26..31"},
-            {"name": None, "value": 5, "hash": None, "note": "buildings=3 ids=44..49"},
-            {"name": None, "value": 6, "hash": None, "note": "buildings=23 ids=19..510803"},
-            {"name": None, "value": 7, "hash": None, "note": "buildings=3 ids=38..43"},
-            {"name": None, "value": 8, "hash": None, "note": "buildings=3 ids=56..59"},
-            {"name": None, "value": 9, "hash": None, "note": "buildings=35 ids=201..236"},
+            {"name": "Business", "value": 0, "hash": None, "note": "buildings=9 ids=1..20"},
+            {"name": "Racket", "value": 1, "hash": None, "note": "buildings=32 ids=101..142"},
+            {"name": "Compound", "value": 2, "hash": None, "note": "buildings=6 ids=45..54"},
+            {"name": "Doctor", "value": 3, "hash": None, "note": "buildings=4 ids=32..37"},
+            {"name": "Bank", "value": 4, "hash": None, "note": "buildings=4 ids=26..31"},
+            {"name": "Safehouse", "value": 5, "hash": None, "note": "buildings=3 ids=44..49"},
+            {"name": "Filler", "value": 6, "hash": None, "note": "buildings=23 ids=19..510803"},
+            {"name": "Police", "value": 7, "hash": None, "note": "buildings=3 ids=38..43"},
+            {"name": "Airport", "value": 8, "hash": None, "note": "buildings=3 ids=56..59"},
+            {"name": "Hangout", "value": 9, "hash": None, "note": "buildings=35 ids=201..236"},
+        ),
+    },
+    "venue_state": {
+        "title": "Venue states",
+        "kind": "int",
+        "source": "names of 0x006AF7D0 of godfather2.exe, field +0x16C of a venue; times: table 0x00E50D08",
+        "conf": "exe",
+        "values": (
+            {"name": "Open", "value": 0, "hash": None, "note": "-"},
+            {"name": "Closed", "value": 1, "hash": None, "note": "seconds=480 next=0"},
+            {"name": "Repairing", "value": 2, "hash": None, "note": "seconds=420 next=0"},
+            {"name": "Smoldering", "value": 3, "hash": None, "note": "seconds=300 next=2"},
+            {"name": "Burning", "value": 4, "hash": None, "note": "seconds=0 next=3"},
+        ),
+    },
+    "family_category": {
+        "title": "Family categories",
+        "kind": "int",
+        "source": "names of 0x008C6C10 of godfather2.exe; objects: attribute 0 of the Family objects (absent: 0)",
+        "conf": "exe",
+        "values": (
+            {"name": "Innocent", "value": 0, "hash": None, "note": "families=7"},
+            {"name": "Worker", "value": 1, "hash": None, "note": "families=7"},
+            {"name": "Law", "value": 2, "hash": None, "note": "families=4"},
+            {"name": "Gangster", "value": 3, "hash": None, "note": "families=10"},
         ),
     },
     "weapon": {

@@ -343,7 +343,7 @@ impl FamilyWindow {
                 if ui.button(tr("recovery.discard")).clicked() {
                     self.discard();
                 }
-                ui.label(RichText::new(tr("family.dirty")).color(ui.visuals().warn_fg_color));
+                ui.label(RichText::new(tr("family.dirty")).color(super::theme::edited(ui)));
             }
         });
     }

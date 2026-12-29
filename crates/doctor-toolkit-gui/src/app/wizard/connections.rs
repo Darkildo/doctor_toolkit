@@ -278,7 +278,7 @@ fn map(ui: &mut Ui, plan: &DistrictPlan, sites: &[Site], choice: &mut usize) {
         let c = if s.support == Support::Sampled {
             Color32::from_rgb(99, 213, 167)
         } else {
-            Color32::from_rgb(255, 182, 89)
+            doctor_toolkit_mods::WARN
         };
         let from = node(s.connection.point);
         let to = node(s.target);

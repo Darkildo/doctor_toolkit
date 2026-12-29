@@ -72,18 +72,21 @@ impl BrowserApp {
         let Some(game) = &self.game else { return };
         let filter = self.file_filter.to_ascii_lowercase();
         let matches = |path: &str| filter.is_empty() || path.to_ascii_lowercase().contains(&filter);
+        // The lists of packages are service files: after the packages, and
+        // only when asked for.
+        let tocs = self.show_tocs || filter.contains("toc");
         self.file_rows = game
-            .tocs()
+            .streams()
             .iter()
             .enumerate()
             .filter(|(_, f)| matches(&f.rel_path))
-            .map(|(i, _)| FileSel::Toc(i))
+            .map(|(i, _)| FileSel::Stream(i))
             .chain(
-                game.streams()
+                game.tocs()
                     .iter()
                     .enumerate()
-                    .filter(|(_, f)| matches(&f.rel_path))
-                    .map(|(i, _)| FileSel::Stream(i)),
+                    .filter(|(_, f)| tocs && matches(&f.rel_path))
+                    .map(|(i, _)| FileSel::Toc(i)),
             )
             .collect();
     }
@@ -122,6 +125,14 @@ impl BrowserApp {
             ))
             .weak(),
         );
+        let service = trf("files.service", &[("count", &game.tocs().len())]);
+        if ui
+            .checkbox(&mut self.show_tocs, service)
+            .on_hover_text(tr("files.service_hint"))
+            .changed()
+        {
+            self.refilter_files();
+        }
         let mut clicked = None;
         TableBuilder::new(ui)
             .id_salt("files")
@@ -367,7 +378,7 @@ impl BrowserApp {
                     );
                     row.col(|ui| {
                         let label = if stream.changed.contains(&index) {
-                            RichText::new(format!("* {index}")).color(crate::changes_view::PENDING)
+                            RichText::new(format!("* {index}")).color(crate::app::theme::edited(ui))
                         } else {
                             RichText::new(index.to_string())
                         };

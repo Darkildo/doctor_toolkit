@@ -481,7 +481,7 @@ impl Behavior<Pane> for DockBehavior<'_> {
             response.ctx.layer_painter(response.layer_id).hline(
                 rect.x_range(),
                 rect.top() + 1.0,
-                egui::Stroke::new(2.0, super::theme::ACCENT),
+                egui::Stroke::new(2.0, super::theme::FOCUS),
             );
         }
         let closable = pane.is_some();
@@ -628,7 +628,28 @@ impl BrowserApp {
             }
             return;
         }
-        let drawn = catch_unwind(AssertUnwindSafe(|| self.pane_ui(ui, pane)));
+        // Lists and forms stay clear of the edge; tiles and the time line do not.
+        let margin = match pane {
+            Pane::Files
+            | Pane::Details
+            | Pane::DetailsCopy { .. }
+            | Pane::Changes
+            | Pane::Log
+            | Pane::Outliner
+            | Pane::Zones
+            | Pane::History => egui::Margin {
+                left: 6,
+                right: 4,
+                top: 4,
+                bottom: 0,
+            },
+            _ => egui::Margin::ZERO,
+        };
+        let drawn = catch_unwind(AssertUnwindSafe(|| {
+            egui::Frame::new()
+                .inner_margin(margin)
+                .show(ui, |ui| self.pane_ui(ui, pane));
+        }));
         if let Err(panic) = drawn {
             self.failed_panes.push(pane.clone());
             self.pane_panic.get_or_insert(panic);

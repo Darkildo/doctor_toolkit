@@ -3,10 +3,10 @@ type: class
 status: partial
 confidence: exe
 editions: ["1.0.789.0"]
-stages: [72, 73]
-sources: ["data/gf2/sim_classes.txt", "data/gf2/simgroup_schema.txt", "data/gf2/logic_schema.toml", "data/gf2/attr_types.toml", "data/gf2/tunables.toml"]
+stages: [72, 73, 79]
+sources: ["data/gf2/sim_classes.txt", "data/gf2/simgroup_schema.txt", "data/gf2/logic_schema.toml", "data/gf2/attr_types.toml", "data/gf2/class_behavior.toml", "data/gf2/tunables.toml"]
 tags: [simgroup, class, action]
-updated: 2026-11-16
+updated: 2026-12-29
 ---
 # Класс `ChaseConfig`
 
@@ -15,7 +15,26 @@ updated: 2026-11-16
 - Хэш класса: `0xac321910` — SDBM имени `ChaseConfig` в нижнем регистре.
 - Класс объектов; категория в графе логики: `action`.
 - Пакеты нового объекта, базовый класс первым (в скобках — число атрибутов): [CAttributeHandler](CAttributeHandler.md) (1), [Base](Base.md) (1), [ChaseConfig](ChaseConfig.md) (17).
-- Поведение класса (обработчики сообщений, обновление) здесь не описано: см. ручной раздел и карту [логики](../maps/logic.md).
+- Поведение прочитано в коде `godfather2.exe`: раздел «Поведение» ниже.
+
+## Поведение
+
+Уровень погони одной стороны: длина, число машин, интервал жара, список машин, оружие. ChaseManager применяет его (0x008FA2B0), когда погоня начинается или жар перешёл в другой интервал. Объект с атрибутом 4 запускает или кончает погоню по сообщению — так делают задания.
+
+- Код класса прочитан полностью: конструктор, читатель атрибутов, обработчик сообщений и обновление (`data/gf2/class_behavior.toml`; адреса — издание 1.0.789.0).
+- Код: конструктор `0x008F74B0`, читатель атрибутов `0x008F7630`, обработчик сообщений `0x008F79C0`.
+- Обновление: нет: таблица, которую читает ChaseManager
+- Когда срабатывает: По сообщению атрибута 4: запускает погоню этого уровня или кончает её.
+
+Реакции обработчика сообщений:
+
+| Сообщение | Что делает | Шлёт | Код |
+|---|---|---|---|
+| атрибут 4 `trigger` | Атрибут 1 = 0: погоня с этим объектом (0x008FB4F0), уровень по жару больше не меняется. Иначе погоня кончается (0x008FAD60). | атрибут 5 `applied` | `0x008F79C0` |
+
+Что не выяснено:
+
+- Второй аргумент конца погони 0x008FAD60 (он равен 1 при атрибуте 1 = 2) влияет на рассылку, чем именно — не прочитано.
 
 ## Атрибуты
 
@@ -23,23 +42,47 @@ updated: 2026-11-16
 
 | № | Вид | Роль | Имя | Смысл | Уверенность | Значений |
 |---:|---|---|---|---|---|---:|
-| 0 | hash | — | — | [`Enum<family>`](../enums/family.md) | смысл: data | 17 |
-| 1 | int | — | — | — | — | 1 |
-| 2 | float | — | — | — | — | 17 |
-| 3 | int | — | — | — | — | 16 |
-| 4 | string | вход (сообщение, которое объект слушает) | — | `MsgIn` | роль: exe | 4 |
-| 5 | string | — | — | — | — | 3 |
-| 6 | float | — | — | — | — | 17 |
-| 7 | int | — | — | — | — | 16 |
-| 8 | int | — | — | — | — | 14 |
-| 9 | guid | ссылка на объект (GUID) | — | [`Ref<VehicleList>`](VehicleList.md) | роль: data, смысл: data | 16 |
-| 10 | float | — | — | — | — | 13 |
-| 11 | float | — | — | — | — | 16 |
-| 12 | guid | ссылка на объект (GUID) | — | [`Ref<Gun>`](Gun.md) | роль: data, смысл: data | 16 |
-| 13 | float | — | — | — | — | 17 |
-| 14 | float | — | — | — | — | 17 |
-| 15 | float | — | — | — | — | 16 |
-| 16 | int | — | — | — | — | 12 |
+| 0 | hash | параметр | `family` | [`Enum<family>`](../enums/family.md) | имя: exe, смысл: data | 17 |
+| 1 | int | параметр | `action` | — | имя: exe | 1 |
+| 2 | float | параметр | `duration` | `Seconds` | имя: exe, смысл: exe | 17 |
+| 3 | int | параметр | `cars` | — | имя: exe | 16 |
+| 4 | string | вход (сообщение, которое объект слушает) | `trigger` | `MsgIn` | роль: exe, имя: exe | 4 |
+| 5 | string | выход (сообщение, которое объект шлёт) | `applied` | `MsgOut` | роль: exe, имя: exe | 3 |
+| 6 | float | параметр | `spawn_interval` | `Seconds` | имя: exe, смысл: exe | 17 |
+| 7 | int | параметр | `traffic_reduction` | — | имя: exe | 16 |
+| 8 | int | параметр | `flags` | — | имя: exe | 14 |
+| 9 | guid | ссылка на объект (GUID) | `vehicle_list` | [`Ref<VehicleList>`](VehicleList.md) | роль: data, имя: exe, смысл: data | 16 |
+| 10 | float | параметр | `heat_from` | — | имя: exe | 13 |
+| 11 | float | параметр | `heat_to` | — | имя: exe | 16 |
+| 12 | guid | ссылка на объект (GUID) | `gun` | [`Ref<Gun>`](Gun.md) | роль: data, имя: exe, смысл: data | 16 |
+| 13 | float | параметр | `lost_car_time` | `Seconds` | имя: exe, смысл: exe | 17 |
+| 14 | float | параметр | `zone_time_scale` | — | имя: exe | 17 |
+| 15 | float | параметр | `cooldown` | `Seconds` | имя: exe, смысл: exe | 16 |
+| 16 | int | параметр | `wanted_level` | — | имя: exe | 12 |
+
+## Атрибуты по коду
+
+Как значение использует код читателя класса (`data/gf2/class_behavior.toml`): вид — `int`, `float`, `bool` (важно только «ноль или нет»), `flags` (проверяются отдельные биты), `enum`, `hash`, `string`, `guid`, `vec3`, `matrix`, `msg_in` (сообщение, которое объект слушает), `msg_out` (сообщение, которое он шлёт); поле — куда читатель кладёт значение в объекте. Атрибут, которого в пакете объекта нет, читатель получает как 0 или пустую строку. Уверенность `guess` — имя условное.
+
+| № | Имя | Вид по коду | Поле | Что делает | Код | Уверенность |
+|---:|---|---|---|---|---|---|
+| 0 | `family` | hash | `+0x50` | Чья погоня. Вид стороны (Family) решает: закон — погоня полиции, семья — погоня бандитов. | `0x008FA5D0` | exe |
+| 1 | `action` | enum | `+0x54` | Что делать по сообщению: 0 — начать эту погоню, 1 — кончить, 2 — кончить с флагом. | `0x008F79C0` | exe |
+| 2 | `duration` | float, секунды | `+0x58` | Длина погони в секундах. Ставится только при её начале; следующий уровень времени не добавляет. | `0x008FA2B0` | exe |
+| 3 | `cars` | int | `+0x5C` | Сколько машин гонится одновременно. | `0x008FA2B0` | exe |
+| 4 | `trigger` | msg_in | `+0x60` | Сообщение, по которому срабатывает атрибут 1. | `0x008F79C0` | exe |
+| 5 | `applied` | msg_out | `+0x68` | Посылается, когда уровень применён. У четвёртого уровня — msg_chase_raise_bridges: разводятся мосты. | `0x008FA2B0` | exe |
+| 6 | `spawn_interval` | float, секунды | `+0x70` | Секунды между появлениями машин погони (меньше 0,1 — выключено). | `0x0083B4F0` | exe |
+| 7 | `traffic_reduction` | int | `+0x74` | На сколько машин меньше обычного трафика, пока идёт погоня: вычитается из предела дорожного трафика. | `0x0083C160` | exe |
+| 8 | `flags` | flags | `+0x78` | Бит 0 (1): без полицейских заслонов на дороге. Бит 1 (2): машины не занимают места обгона. Бит 2 (4): машины не появляются впереди игрока. В файлах 7, 5, 1 и 0 по уровням — заслоны только на четвёртом. | `0x008FB220` | exe |
+| 9 | `vehicle_list` | guid | `+0x7C` | Список машин погони (VehicleList). | `0x008FA2B0` | exe |
+| 10 | `heat_from` | float | `+0x8C` | Наименьший жар этого уровня. | `0x008F78B0` | exe |
+| 11 | `heat_to` | float | `+0x90` | Наибольший жар этого уровня. | `0x008F78B0` | exe |
+| 12 | `gun` | guid | `+0x98` | Оружие людей в машинах погони (Gun). | `0x008F8220` | exe |
+| 13 | `lost_car_time` | float, секунды | `+0x94` | Секунды, которые снимаются с погони за каждую отставшую и заменённую машину. | `0x008F8260` | exe |
+| 14 | `zone_time_scale` | float | `+0xA8` | Скорость часов погони, пока игрок в зоне преступления: 0,25 — секунда за четыре. | `0x008FA720` | exe |
+| 15 | `cooldown` | float, секунды | `+0xAC` | Секунды после погони, раньше которых новая не начнётся. | `0x008FB600` | exe |
+| 16 | `wanted_level` | int | `+0xB0` | Номер уровня розыска для экрана (SetPoliceChaseState). | `0x009428E0` | exe |
 
 ## Параметры игры
 
@@ -51,6 +94,14 @@ updated: 2026-11-16
 | `police.wanted_3.heat_threshold` | 10 | float | Wanted level 3: heat threshold |
 | `police.wanted_4.heat_threshold` | 10 | float | Wanted level 4: heat threshold |
 | `police.wanted_4.heat_max` | 11 | float | Wanted level 4: heat cap |
+| `police.wanted_1.chase_time` | 2 | float | Wanted level 1: length of the chase |
+| `police.wanted_1.cars` | 3 | int | Wanted level 1: police cars in the chase |
+| `police.wanted_2.chase_time` | 2 | float | Wanted level 2: length of the chase |
+| `police.wanted_2.cars` | 3 | int | Wanted level 2: police cars in the chase |
+| `police.wanted_3.chase_time` | 2 | float | Wanted level 3: length of the chase |
+| `police.wanted_3.cars` | 3 | int | Wanted level 3: police cars in the chase |
+| `police.wanted_4.chase_time` | 2 | float | Wanted level 4: length of the chase |
+| `police.wanted_4.cars` | 3 | int | Wanted level 4: police cars in the chase |
 
 ## Подробнее
 
@@ -61,5 +112,7 @@ updated: 2026-11-16
 <!-- kb:manual:begin -->
 ## Заметки
 
-_Пока пусто._
+Разбор — [Полиция](../../analysis/police.md) §3. Проверены в игре атрибуты 2, 3, 4, 8 и 14 ([опыт](../experiments/police-chase-on-bench.md)).
+
+Свой объект с сообщением в атрибуте 4 начинает погоню без преступления.
 <!-- kb:manual:end -->

@@ -152,7 +152,7 @@ JSON пишется детерминированно (узлы по id, пров
 | `game.player_position` | `GetPlayerPosition(0)` | номер игрока обязателен: без него функция всегда даёт `nil` (до этапа 74 узел звал её без аргумента); `nil` и пока игрока нет; `GetPositionValues(nil)` даёт 0, 0, 0 |
 | `game.position_xyz` | `GetPositionValues(p)` | x, y (вверх), z |
 | `game.distance`, `game.distance_to` | — | расстояние между позициями / до точки (прелюдия) |
-| `game.foot_police`, `game.car_police` | `GetFootPoliceIntensity()`, `GetCarPoliceIntensity()` | по коду обе дают только `nil` или 0 (силы погони не возвращают); без погони — `nil`; с погоней не проверено |
+| `game.foot_police`, `game.car_police` | `GetFootPoliceIntensity()`, `GetCarPoliceIntensity()` | обе дают 0 в активной зоне преступления и `nil` вне её; силы погони не возвращают |
 | `game.vehicle_speed`, `game.vehicle_type` | `GetVehicleSpeed()`, `GetVehicleType()` | пешком оба 0, в седане тип 3 при остановке |
 | `game.in_vehicle` | тип машины выше 0. Если тип недоступен, запасная проверка — здоровье машины выше 0 | пешком `false`, в седане `true` даже на остановке. Второй результат `GetVehicleSpeed()` показывает задний ход |
 | `game.vehicle_speed_delta`, `game.vehicle_acceleration`, `game.vehicle_skid`, `game.vehicle_health` | `GetVehicleSpeedDelta()`, `GetVehicleAcceleration()`, `GetVehicleSkidEnergy()`, `GetVehicleHealth()` | пешком 0 (проверено) |
@@ -423,7 +423,7 @@ $T workspace apply "$GAME"
   `stop` на макете игры и журнал того, что сделал скрипт).
 
 Граф перекомпилируется при каждой правке: ошибки — красные значки на
-узлах, предупреждения — жёлтые, «?» — узел, не проверенный в игре.
+узлах, предупреждения — оранжевые, «?» — узел, не проверенный в игре.
 **Deploy to level** (поток уровня в поле рядом, по умолчанию
 `gf2/globals_global`) записывает скрипт в рабочее пространство одной
 операцией (Ctrl+Z в главном окне отменяет), **Remove from level** убирает.
@@ -472,7 +472,6 @@ On message `doctor_dbg_ping` → Send message) с отметками в
 - Объект игры скрипту взять неоткуда (`Base` от строки сломан); группы с
   настоящим объектом не проверены. Догадка: объект мода с GUID особого вида
   `Base` найдёт (`lua-api.md` §3).
-- Полиция при погоне и транспорт за рулём не проверены.
 - Что лежит по указателю в данных каждого сообщения игры.
 - Как аргумент громкости потока переводится в громкость; стоповое
   сообщение при естественном конце потока.

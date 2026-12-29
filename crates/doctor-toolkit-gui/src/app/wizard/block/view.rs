@@ -58,7 +58,7 @@ pub(super) fn top(
             over = Some(lot);
         }
         let edge = if group.contains(&lot.id) {
-            Stroke::new(2., Color32::GOLD)
+            Stroke::new(2., Color32::from_rgb(190, 215, 255))
         } else if *selected == Some(lot.id) || hit {
             Stroke::new(2., Color32::WHITE)
         } else if pinned {

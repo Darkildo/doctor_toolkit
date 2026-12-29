@@ -164,7 +164,7 @@ impl LevelView {
             painter.rect_stroke(
                 rect.shrink(4.0),
                 4.0,
-                egui::Stroke::new(2.0, crate::app::theme::ACCENT),
+                egui::Stroke::new(2.0, crate::app::theme::FOCUS),
                 egui::StrokeKind::Inside,
             );
             let text = if self.level.is_some() {

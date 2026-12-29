@@ -6,7 +6,7 @@ editions: ["1.0.789.0"]
 stages: [72, 73, 79]
 sources: ["data/gf2/sim_classes.txt", "data/gf2/simgroup_schema.txt", "data/gf2/logic_schema.toml", "data/gf2/attr_types.toml", "data/gf2/class_behavior.toml"]
 tags: [simgroup, class, trigger]
-updated: 2026-11-16
+updated: 2026-12-29
 ---
 # Класс `TriggerAuto`
 
@@ -36,7 +36,6 @@ updated: 2026-11-16
 Что не выяснено:
 
 - Зачем после срабатывания объект подписывается на iMsgDeleteEntity (0x012067C4) и кто его шлёт, не прочитано: обработчик на него не реагирует.
-- Когда метка 0x137726B7 удаляется из хранилища (сброс по маске категории 0x0043CFC0), не прочитано.
 
 ## Атрибуты
 
@@ -68,5 +67,6 @@ updated: 2026-11-16
 ## Заметки
 
 По `iMsgPostSpawnInitialize` (обработчик `0x00477EF0`) шлёт своё сообщение с указателем на себя в данных (`0x00E31E2C`): сразу `0x00477F61`, с задержкой — через очередь `0x00477FAE`; затем отписывается (`exe`).
-Источник: docs/analysis/message-bus.md §4.1.
+С битом 0 флагов ставит себе метку «отработал», и после загрузки сохранения объект не создаётся — но только в потоке вроде `gf2/queens/local`; в корне города он срабатывает при каждой загрузке ([опыт](../experiments/save-state-and-spawn.md)).
+Источник: docs/analysis/message-bus.md §4.1; docs/analysis/game-bench.md §101.
 <!-- kb:manual:end -->

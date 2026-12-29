@@ -26,6 +26,31 @@ pub fn density(ctx: &egui::Context, compact: bool) {
     });
 }
 
+/// A shortcut as it is on the keys: `Ctrl+,`, where egui says `Ctrl+Comma`.
+pub fn shortcut(ctx: &egui::Context, keys: &egui::KeyboardShortcut) -> String {
+    use egui::Key;
+    let text = ctx.format_shortcut(keys);
+    let sign = match keys.logical_key {
+        Key::Comma => ",",
+        Key::Period => ".",
+        Key::Slash => "/",
+        Key::Backslash => "\\",
+        Key::Semicolon => ";",
+        Key::Quote => "'",
+        Key::Backtick => "`",
+        Key::OpenBracket => "[",
+        Key::CloseBracket => "]",
+        Key::Minus => "-",
+        Key::Equals => "=",
+        Key::Plus => "+",
+        _ => return text,
+    };
+    match text.strip_suffix(keys.logical_key.name()) {
+        Some(modifiers) => format!("{modifiers}{sign}"),
+        None => text,
+    }
+}
+
 pub fn status_color(ui: &egui::Ui, color: egui::Color32) -> egui::Color32 {
     doctor_toolkit_mods::theme::status(ui, color)
 }
@@ -60,5 +85,20 @@ pub fn property_row(ui: &mut egui::Ui, name: &str, value: &str) {
             });
             field(ui);
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use egui::{Key, KeyboardShortcut, Modifiers};
+
+    #[test]
+    fn shortcuts_show_the_sign_of_the_key() {
+        let ctx = egui::Context::default();
+        let text = |key| super::shortcut(&ctx, &KeyboardShortcut::new(Modifiers::COMMAND, key));
+        assert!(text(Key::Comma).ends_with(','));
+        assert!(text(Key::Slash).ends_with('/'));
+        assert!(!text(Key::Slash).contains("Slash"));
+        assert!(text(Key::S).ends_with('S'));
     }
 }

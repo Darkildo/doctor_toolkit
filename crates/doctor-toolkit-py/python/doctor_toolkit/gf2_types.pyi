@@ -193,6 +193,7 @@ VENUE: Final[tuple[Venue, ...]]
 """Venues (buildings) (data; stored as int)."""
 
 BuildingType = Literal[
+    0,
     1,
     2,
     3,
@@ -204,7 +205,26 @@ BuildingType = Literal[
     9,
 ]
 BUILDING_TYPE: Final[tuple[BuildingType, ...]]
-"""Building types (data; stored as int)."""
+"""Building types (exe; stored as int)."""
+
+VenueState = Literal[
+    0,
+    1,
+    2,
+    3,
+    4,
+]
+VENUE_STATE: Final[tuple[VenueState, ...]]
+"""Venue states (exe; stored as int)."""
+
+FamilyCategory = Literal[
+    0,
+    1,
+    2,
+    3,
+]
+FAMILY_CATEGORY: Final[tuple[FamilyCategory, ...]]
+"""Family categories (exe; stored as int)."""
 
 Weapon = Literal[
     "Cash",

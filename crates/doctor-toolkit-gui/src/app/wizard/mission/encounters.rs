@@ -6,6 +6,8 @@ use doctor_toolkit::level::block::{self, BlockPlan, Purpose};
 use doctor_toolkit::mission::templates::{BusinessTask, CARMINE, bank_rescue, business};
 use doctor_toolkit::npc::families::influence::{Map, Site};
 const TEMPLATES: [&str; 4] = ["rescue", "signals", "defence", "ambush"];
+/// Every template, as they are offered.
+const CARDS: [&str; 6] = ["business", "defence", "ambush", "rescue", "bank", "signals"];
 
 fn wave(call: Option<&str>, count: usize) -> Wave {
     Wave {
@@ -192,10 +194,66 @@ impl NewMission {
         }
     }
 
-    pub(super) fn templates_ui(&mut self, ui: &mut egui::Ui, app: &BrowserApp) {
-        ui.horizontal_wrapped(|ui| {
-            ui.strong(tr("wizard.mission.templates"));
-            if ui.button(tr("wizard.mission.business")).clicked() {
+    /// The templates as cards, before anything is written into the draft.
+    pub(super) fn template_cards(&mut self, ui: &mut egui::Ui, app: &BrowserApp) {
+        ui.add_space(6.0);
+        ui.strong(tr("wizard.mission.templates_first"));
+        let gap = ui.spacing().item_spacing.x;
+        let columns = ((ui.available_width() / 300.0) as usize).clamp(1, 3);
+        let width = (ui.available_width() - gap * (columns - 1) as f32) / columns as f32;
+        let mut chosen = None;
+        for row in CARDS.chunks(columns) {
+            ui.horizontal(|ui| {
+                for &key in row {
+                    let title = tr(&format!("wizard.mission.{key}"));
+                    let about = tr(&format!("wizard.mission.about_{key}"));
+                    let mut text = egui::text::LayoutJob::default();
+                    let body = egui::TextStyle::Body.resolve(ui.style());
+                    let small = egui::TextStyle::Small.resolve(ui.style());
+                    let format = |font, color| egui::TextFormat::simple(font, color);
+                    text.append(title, 0.0, format(body, ui.visuals().strong_text_color()));
+                    text.append(
+                        &format!("\n{about}"),
+                        0.0,
+                        format(small, ui.visuals().text_color()),
+                    );
+                    let card = egui::Button::new(text)
+                        .right_text("")
+                        .wrap()
+                        .min_size(egui::vec2(width, 52.0));
+                    if ui.add_sized([width, 52.0], card).clicked() {
+                        chosen = Some(key);
+                    }
+                }
+            });
+        }
+        ui.weak(tr("wizard.mission.templates_or"));
+        if let Some(key) = chosen {
+            self.start_template(key, app);
+        }
+    }
+
+    /// The same templates in the row of buttons over a draft.
+    pub(super) fn template_menu(&mut self, ui: &mut egui::Ui, app: &BrowserApp) {
+        ui.menu_button(tr("wizard.mission.templates"), |ui| {
+            for key in CARDS {
+                if ui
+                    .button(tr(&format!("wizard.mission.{key}")))
+                    .on_hover_text(tr(&format!("wizard.mission.about_{key}")))
+                    .clicked()
+                {
+                    self.start_template(key, app);
+                    ui.close();
+                }
+            }
+        });
+    }
+
+    fn start_template(&mut self, key: &'static str, app: &BrowserApp) {
+        self.timeline.bank = None;
+        self.timeline.sites = None;
+        match key {
+            "business" => {
                 let read = || -> Result<Map, String> {
                     let game = app.game.as_ref().ok_or(tr("edits.no_game"))?;
                     let reader = app
@@ -214,14 +272,13 @@ impl NewMission {
                     Err(e) => Some(e),
                 };
             }
-            if ui
-                .button(tr("wizard.mission.bank"))
-                .on_hover_text(tr("wizard.mission.bank_open"))
-                .clicked()
-                && let Some(path) = rfd::FileDialog::new()
+            "bank" => {
+                let Some(path) = rfd::FileDialog::new()
                     .add_filter("JSON", &["json"])
                     .pick_file()
-            {
+                else {
+                    return;
+                };
                 self.timeline = Timeline::default();
                 self.message = match block::load(&path) {
                     Ok(plan) if plan.lots.iter().any(|l| l.usage().purpose == Purpose::Bank) => {
@@ -232,18 +289,13 @@ impl NewMission {
                     Err(e) => Some(e.to_string()),
                 };
             }
-            for key in TEMPLATES {
-                if ui.button(tr(&format!("wizard.mission.{key}"))).clicked() {
-                    self.timeline.bank = None;
-                    self.timeline.sites = None;
-                    if self.spec == blank() && !self.own_stream {
-                        self.template(key);
-                    } else {
-                        self.timeline.replace = Some(key);
-                    }
-                }
-            }
-        });
+            _ if self.spec == blank() && !self.own_stream => self.template(key),
+            _ => self.timeline.replace = Some(key),
+        }
+    }
+
+    /// What a chosen template still has to be told.
+    pub(super) fn templates_ui(&mut self, ui: &mut egui::Ui, app: &BrowserApp) {
         if let Some((stamp, map)) = &self.timeline.sites {
             let mut selected = None;
             if *stamp != app.history_place() {
@@ -335,7 +387,6 @@ impl NewMission {
                 }
             });
         }
-        ui.weak(tr("wizard.mission.template_note"));
     }
 }
 
@@ -588,7 +639,14 @@ fn graph(ui: &mut egui::Ui, spec: &MissionSpec) {
                 continue;
             };
             let finish = at(to);
-            let stroke = egui::Stroke::new(1.7, if alt { ORANGE } else { normal });
+            let stroke = egui::Stroke::new(
+                1.7,
+                if alt {
+                    ui.visuals().warn_fg_color
+                } else {
+                    normal
+                },
+            );
             if !alt && to == n + 1 {
                 let point = start + egui::vec2(13., 0.);
                 painter.arrow(point, finish - point - egui::vec2(13., 0.), stroke);

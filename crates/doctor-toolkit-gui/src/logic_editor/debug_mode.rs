@@ -26,10 +26,9 @@ use super::LogicEditor;
 use super::scenario::{self, Quality};
 use crate::node_graph::{Badge, Graph};
 
-const PARTLY_COLOR: Color32 = Color32::from_rgb(220, 190, 90);
+const PARTLY_COLOR: Color32 = doctor_toolkit_mods::WARN;
 const SKIPPED_COLOR: Color32 = Color32::from_rgb(150, 150, 150);
-const DIFFERS_COLOR: Color32 = Color32::from_rgb(235, 90, 80);
-const NEVER_COLOR: Color32 = Color32::from_rgb(235, 90, 80);
+const DIFFERS_COLOR: Color32 = doctor_toolkit_mods::BAD;
 
 /// What the right half of the panel shows.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -603,14 +602,14 @@ fn goals(ui: &mut egui::Ui, d: &mut DebugTools) -> Option<Asked> {
                 let state = tr(&format!("logic_debug.goal_{}", g.state.name()));
                 let mut head = RichText::new(format!("{title}: {state}")).strong();
                 if never {
-                    head = head.color(NEVER_COLOR);
+                    head = head.color(ui.visuals().error_fg_color);
                 }
                 egui::CollapsingHeader::new(head)
                     .id_salt(("goal", n))
                     .default_open(matches!(g.state, GoalState::Shown | GoalState::Checkpoint))
                     .show(ui, |ui| {
                         if never {
-                            ui.colored_label(NEVER_COLOR, tr("logic_debug.never"));
+                            ui.colored_label(ui.visuals().error_fg_color, tr("logic_debug.never"));
                         }
                         if let Some(i) = g.actor
                             && ui.small_button(tr("logic_debug.show")).clicked()
@@ -648,7 +647,7 @@ fn wait(ui: &mut egui::Ui, w: &Wait, asked: &mut Option<Asked>) {
             let holds: Vec<String> = s.holds.iter().map(hold_text).collect();
             let mut text = RichText::new(format!("{}: {}", s.label, holds.join("; "))).small();
             if !s.holds.iter().all(Hold::possible) {
-                text = text.color(NEVER_COLOR);
+                text = text.color(ui.visuals().error_fg_color);
             }
             if ui
                 .add(egui::Label::new(text).sense(egui::Sense::click()))
@@ -760,7 +759,7 @@ fn game(ui: &mut egui::Ui, d: &mut DebugTools) -> Option<Asked> {
             for (n, x) in v.differences.iter().enumerate() {
                 let mut text = RichText::new(difference_text(x)).small();
                 if v.first == Some(n) {
-                    text = text.strong().color(DIFFERS_COLOR);
+                    text = text.strong().color(ui.visuals().error_fg_color);
                 } else if x.follows || x.unsure {
                     text = text.weak();
                 }
@@ -791,7 +790,7 @@ fn game(ui: &mut egui::Ui, d: &mut DebugTools) -> Option<Asked> {
                     }
                 });
             for e in &v.lua_errors {
-                ui.label(RichText::new(e).small().color(DIFFERS_COLOR));
+                ui.label(RichText::new(e).small().color(ui.visuals().error_fg_color));
             }
         });
     asked

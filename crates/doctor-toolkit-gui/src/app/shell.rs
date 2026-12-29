@@ -101,9 +101,13 @@ pub struct Notes {
     toasts: Vec<Toast>,
     /// Status texts already recorded, to notice new ones.
     last_status: String,
+    /// How serious the last status is.
+    last_level: Option<Level>,
     last_nav: Option<String>,
     /// Warnings and errors since the Log panel was last looked at.
     unseen: usize,
+    /// Top of the buttons of a wizard in this frame: messages stay above it.
+    pub keep_clear: Option<f32>,
     filter: String,
     pub show_info: bool,
     /// Write warnings and errors to the log file (not in tests).
@@ -160,8 +164,16 @@ impl Notes {
     }
 
     /// Marks a status text as recorded.
-    pub fn seen_status(&mut self, text: &str) {
+    pub fn seen_status(&mut self, text: &str, level: Level) {
         text.clone_into(&mut self.last_status);
+        self.last_level = Some(level);
+    }
+
+    /// How serious a status is: as it was told, or as it reads.
+    fn level_of(&self, status: &str) -> Level {
+        self.last_level
+            .filter(|_| status == self.last_status)
+            .unwrap_or_else(|| Level::of(status))
     }
 
     /// Whether `status` is a status text not recorded yet that reads as an
@@ -173,7 +185,7 @@ impl Notes {
     /// Records status texts set since the last frame.
     pub fn track(&mut self, status: &str, nav: Option<&str>) {
         if status != self.last_status {
-            self.seen_status(status);
+            self.seen_status(status, Level::of(status));
             self.push(Level::of(status), status);
         }
         if nav != self.last_nav.as_deref() {
@@ -208,13 +220,15 @@ impl Notes {
 
     /// Pop-ups for warnings and errors, above the status bar.
     pub fn toasts(&mut self, ctx: &egui::Context) {
+        let clear = self.keep_clear.take();
         self.expire(Instant::now());
         if self.toasts.is_empty() {
             return;
         }
+        let up = clear.map_or(36.0, |top| ctx.content_rect().bottom() - top + 4.0);
         let mut dismissed = None;
         egui::Area::new(egui::Id::unique("toasts"))
-            .anchor(egui::Align2::RIGHT_BOTTOM, [-12.0, -36.0])
+            .anchor(egui::Align2::RIGHT_BOTTOM, [-12.0, -up.max(36.0)])
             .order(egui::Order::Foreground)
             .show(ctx, |ui| {
                 ui.set_max_width(420.0);
@@ -635,10 +649,10 @@ impl BrowserApp {
                 if shown.external {
                     self.external_status(ui);
                 }
-                if let Some(status) = self.nav.status.as_ref().filter(|_| shown.nav) {
+                if let Some(status) = self.nav.notable().filter(|_| shown.nav) {
                     ui.add(egui::Label::new(RichText::new(status).weak()).truncate());
                 }
-                let level = Level::of(&self.status);
+                let level = self.notes.level_of(&self.status);
                 let text = if self.status.is_empty() && self.game.is_none() {
                     tr("status.start")
                 } else {
@@ -684,7 +698,7 @@ impl BrowserApp {
             external: fits((links > 0).then(|| trf("external.status", &[("count", &links)]))),
             document: fits(self.document.as_ref().map(|d| d.name.clone())),
             edition: fits(edition),
-            nav: fits(self.nav.status.clone()),
+            nav: fits(self.nav.notable().cloned()),
         }
     }
 
@@ -850,6 +864,8 @@ impl BrowserApp {
             .auto_shrink(false)
             .show(ui, |ui| {
                 egui::Frame::NONE.inner_margin(16).show(ui, |ui| {
+                    // A large window does not stretch the buttons.
+                    ui.set_max_width(ui.available_width().min(920.));
                     ui.horizontal(|ui| {
                         let icon = self.icon_texture(ui.ctx());
                         ui.add(egui::Image::new(&icon).fit_to_exact_size(egui::vec2(44.0, 44.0)));
@@ -864,6 +880,10 @@ impl BrowserApp {
                     let columns = if ui.available_width() < 500. { 1 } else { 2 };
                     ui.columns(columns, |cols| {
                         let ui = &mut cols[0];
+                        if !self.settings.recent_projects.is_empty() {
+                            open_project = self.welcome_projects(ui);
+                            ui.add_space(12.);
+                        }
                         ui.heading(tr("welcome.start"));
                         if let Some(game) = self.game.clone() {
                             ui.label(trf("welcome.game_open", &[("name", &game.profile().name)]));
@@ -910,36 +930,6 @@ impl BrowserApp {
                             ui.add_space(12.);
                         }
                         self.welcome_lessons(ui);
-                        ui.heading(tr("ux.continue_project"));
-                        if self.settings.recent_projects.is_empty() {
-                            ui.label(RichText::new(tr("document.no_recent")).weak());
-                        }
-                        let mut forget = None;
-                        for (i, dir) in self.settings.recent_projects.iter().enumerate() {
-                            ui.horizontal(|ui| {
-                                let name = dir.file_name().map_or_else(
-                                    || dir.display().to_string(),
-                                    |n| n.to_string_lossy().into_owned(),
-                                );
-                                let response = ui
-                                    .add_enabled(dir.is_dir(), egui::Link::new(name))
-                                    .on_hover_text(dir.display().to_string())
-                                    .on_disabled_hover_text(tr("welcome.missing"));
-                                if response.clicked() {
-                                    open_project = Some(dir.clone());
-                                }
-                                if ui
-                                    .small_button("×")
-                                    .on_hover_text(tr("welcome.forget"))
-                                    .clicked()
-                                {
-                                    forget = Some(i);
-                                }
-                            });
-                        }
-                        if let Some(i) = forget {
-                            self.settings.recent_projects.remove(i);
-                        }
                         ui.add_space(12.);
                         ui.heading(tr("menu.recent"));
                         if self.settings.recent_games.is_empty() {
@@ -989,6 +979,38 @@ impl BrowserApp {
         if let Some(dir) = open_project {
             self.open_document(dir, ui.ctx());
         }
+    }
+
+    /// The projects worked on last, to go on with.
+    fn welcome_projects(&mut self, ui: &mut egui::Ui) -> Option<std::path::PathBuf> {
+        let (mut open, mut forget) = (None, None);
+        ui.heading(tr("ux.continue_project"));
+        for (i, dir) in self.settings.recent_projects.iter().enumerate() {
+            ui.horizontal(|ui| {
+                let name = dir.file_name().map_or_else(
+                    || dir.display().to_string(),
+                    |n| n.to_string_lossy().into_owned(),
+                );
+                let response = ui
+                    .add_enabled(dir.is_dir(), egui::Link::new(name))
+                    .on_hover_text(dir.display().to_string())
+                    .on_disabled_hover_text(tr("welcome.missing"));
+                if response.clicked() {
+                    open = Some(dir.clone());
+                }
+                if ui
+                    .small_button("×")
+                    .on_hover_text(tr("welcome.forget"))
+                    .clicked()
+                {
+                    forget = Some(i);
+                }
+            });
+        }
+        if let Some(i) = forget {
+            self.settings.recent_projects.remove(i);
+        }
+        open
     }
 
     /// The first lesson, or the one under way, and the way to the others.
@@ -1344,7 +1366,7 @@ impl BrowserApp {
                                     let keys: Vec<String> = spec
                                         .shortcuts
                                         .iter()
-                                        .map(|s| ctx.format_shortcut(s))
+                                        .map(|s| super::theme::shortcut(ctx, s))
                                         .collect();
                                     let mut text = keys.join(", ");
                                     if spec.scope == Scope::NotInText {

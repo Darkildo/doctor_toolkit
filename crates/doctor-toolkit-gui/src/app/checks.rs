@@ -539,11 +539,11 @@ impl BrowserApp {
             .show(ui, |ui| {
                 for (i, row) in self.findings.rows.iter().enumerate() {
                     let (tag, color) = if row.error {
-                        (tr("log.error"), doctor_toolkit_mods::BAD)
+                        (tr("log.error"), visuals.error_fg_color)
                     } else if row.advice {
                         (tr("release.advice"), visuals.weak_text_color())
                     } else {
-                        (tr("log.warning"), doctor_toolkit_mods::WARN)
+                        (tr("log.warning"), visuals.warn_fg_color)
                     };
                     ui.horizontal_wrapped(|ui| {
                         ui.label(RichText::new(tag).color(color).strong());

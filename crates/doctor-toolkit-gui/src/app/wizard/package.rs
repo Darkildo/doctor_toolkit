@@ -10,7 +10,7 @@ use doctor_toolkit::validate::Report;
 use doctor_toolkit::workspace::ResourceKey;
 use doctor_toolkit_mods::RelationsForm;
 use doctor_toolkit_mods::i18n::{tr, trf, trn};
-use egui::{Color32, RichText};
+use egui::RichText;
 
 use super::{Start, Task, Tx};
 use crate::app::tasks::{Ended, Later};
@@ -477,7 +477,10 @@ impl Package {
             );
         }
         for w in &c.warnings {
-            ui.colored_label(Color32::YELLOW, trf("wizard.warning", &[("text", w)]));
+            ui.colored_label(
+                ui.visuals().warn_fg_color,
+                trf("wizard.warning", &[("text", w)]),
+            );
         }
         for n in &c.notes {
             ui.label(n);
@@ -516,7 +519,7 @@ impl Package {
             ],
         ));
         for note in &self.build_notes {
-            ui.colored_label(egui::Color32::YELLOW, note);
+            ui.colored_label(ui.visuals().warn_fg_color, note);
         }
         ui.horizontal_wrapped(|ui| {
             if let Some(dir) = path.parent()

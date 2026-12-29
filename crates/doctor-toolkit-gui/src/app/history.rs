@@ -11,7 +11,6 @@ use egui::{Button, RichText, ScrollArea, Ui};
 use super::{
     BrowserApp, Level,
     tasks::{Ended, Touches},
-    theme,
 };
 
 #[derive(Clone, Copy)]
@@ -99,7 +98,9 @@ fn list(ui: &mut Ui, ws: &Workspace, selected: &mut usize, height: f32) {
                 let text = if at > ws.head() {
                     RichText::new(&label).weak().italics()
                 } else if at == ws.head() {
-                    RichText::new(&label).strong().color(theme::ACCENT)
+                    RichText::new(&label)
+                        .strong()
+                        .color(ui.visuals().hyperlink_color)
                 } else {
                     RichText::new(&label)
                 };

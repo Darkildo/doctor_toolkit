@@ -5613,6 +5613,7 @@ msg_bridge_foreman_success_play	TriggerAuto.0:1	PlayAudioStream.0:1,TrinityGameS
 msg_bridgelower_success_fadein	TrinityGameSequence.1:1	EnableDisableStreams.0:1,MultiManager.0:1,SetAudioMix.1:1,UIHudMiniMapMarker.11:1,UIHudObjective.1:1	gf2/miami	4	-
 msg_burn_crane_fire	MultiManager.15:1	ExecuteVFX.0:10,PlaySound.1:1	gf2/miami/local/apollo/medium/zone1	1	-
 msg_burn_crane_fire2	MultiManager.17:1	ExecuteVFX.0:4,PlaySound.2:4	gf2/miami/local/apollo/medium/zone1	1	-
+msg_chase_raise_bridges	ChaseConfig.5:3	-	gf2/globals_global	1	-
 msg_crane_arson_start1_vfx	MultiManager.3:1	ExecuteVFX.0:1	gf2/miami/local/apollo/medium/zone1	1	-
 msg_crane_arson_start2_vfx	MultiManager.5:1	ExecuteVFX.0:2,PlaySound.1:1	gf2/miami/local/apollo/medium/zone1	1	-
 msg_crane_arson_start3_vfx	MultiManager.7:1	ExecuteVFX.0:2	gf2/miami/local/apollo/medium/zone1	1	-

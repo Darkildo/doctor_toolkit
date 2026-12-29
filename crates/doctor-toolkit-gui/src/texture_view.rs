@@ -267,7 +267,7 @@ impl TexturePreview {
             ));
             ui.label(RichText::new(&h.package).weak());
             if self.original.is_some() {
-                ui.label(RichText::new(tr("texture.edited")).color(crate::changes_view::PENDING))
+                ui.label(RichText::new(tr("texture.edited")).color(crate::app::theme::edited(ui)))
                     .on_hover_text(tr("texture.edited_hint"));
             }
         });

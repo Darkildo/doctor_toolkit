@@ -632,7 +632,7 @@ fn draw(
     );
     let origin = at(0.0, 0.0);
     painter.hline(rect.x_range(), origin.y, egui::Stroke::new(0.5, old_color));
-    painter.circle_filled(origin, 2.5, Color32::from_rgb(230, 160, 60));
+    painter.circle_filled(origin, 2.5, crate::app::theme::FOCUS);
 }
 
 /// Axes, scale, turn and origin of a model file; whether they changed.

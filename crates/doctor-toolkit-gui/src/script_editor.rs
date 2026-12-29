@@ -513,8 +513,8 @@ impl ScriptEditor {
             }
             for d in self.compiled.for_node(n.id) {
                 let (text, color) = match d.severity {
-                    Severity::Error => ("!", Color32::from_rgb(230, 60, 60)),
-                    Severity::Warning => ("!", Color32::from_rgb(230, 180, 60)),
+                    Severity::Error => ("!", doctor_toolkit_mods::BAD),
+                    Severity::Warning => ("!", doctor_toolkit_mods::WARN),
                 };
                 node.badges.push(Badge {
                     text: text.into(),
@@ -1006,10 +1006,10 @@ impl ScriptEditor {
             });
             let errors = self.compiled.errors().count();
             let text = if errors == 0 {
-                RichText::new(tr("script.compiles")).color(Color32::from_rgb(110, 200, 110))
+                RichText::new(tr("script.compiles")).color(crate::app::theme::good(ui))
             } else {
                 RichText::new(trn("count.errors", errors as u64, &[]))
-                    .color(Color32::from_rgb(230, 80, 80))
+                    .color(ui.visuals().error_fg_color)
             };
             ui.label(text);
             if !self.status.is_empty() {
@@ -1109,8 +1109,8 @@ impl ScriptEditor {
         }
         for d in self.compiled.for_node(id) {
             let color = match d.severity {
-                Severity::Error => Color32::from_rgb(230, 80, 80),
-                Severity::Warning => Color32::from_rgb(230, 180, 60),
+                Severity::Error => ui.visuals().error_fg_color,
+                Severity::Warning => ui.visuals().warn_fg_color,
             };
             let pin = d
                 .pin
@@ -1376,8 +1376,8 @@ impl ScriptEditor {
                         let mut select = None;
                         for d in &self.compiled.diagnostics {
                             let color = match d.severity {
-                                Severity::Error => Color32::from_rgb(230, 80, 80),
-                                Severity::Warning => Color32::from_rgb(230, 180, 60),
+                                Severity::Error => ui.visuals().error_fg_color,
+                                Severity::Warning => ui.visuals().warn_fg_color,
                             };
                             if ui
                                 .add(

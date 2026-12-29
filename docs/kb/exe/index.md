@@ -6,7 +6,7 @@ editions: ["1.0.789.0"]
 stages: [72]
 sources: ["docs/kb/exe"]
 tags: [index]
-updated: 2026-12-25
+updated: 2026-12-29
 ---
 # Исполняемый файл: функции и адреса
 
@@ -14,7 +14,7 @@ updated: 2026-12-25
 
 Функции и данные `godfather2.exe` по темам. Адреса — виртуальные, издание PC 1.0.789.0.
 
-Заметок: 69 (`known` — 49, `partial` — 20).
+Заметок: 71 (`known` — 49, `partial` — 22).
 
 | Заметка | Статус | Уверенность | Этапы |
 |---|---|---|---|
@@ -36,8 +36,9 @@ updated: 2026-12-25
 | [Экономика: доход, охрана, кольца, цены](economy.md) | partial | exe | 85 |
 | [Проверка издания: что сверяется](edition-check.md) | known | exe | 72, 34, 46, 58, 59, 99 |
 | [Entity: матрица, видимость, экземпляр модели](entity-matrix.md) | known | exe | 72, 47, 34 |
-| [Семьи: люди, вендетта, заведения, услуги](family-members.md) | known | exe | 114, 123, 124 |
+| [Семьи: люди, вендетта, заведения, услуги](family-members.md) | known | exe | 114, 123, 124, 86 |
 | [Семьи и деньги](family-money.md) | known | exe | 72, 48, 114 |
+| [Семьи: ходы, цели, бои без игрока](family-war.md) | partial | bench | 86 |
 | [Файловое устройство игры: чтение, переход, размер, закрытие](file-device.md) | known | bench | 100 |
 | [Перехват открытия файлов: CreateFile и GetFileAttributes](file-open-hooks.md) | known | exe | 72, 46 |
 | [Перехват чтения файлов: ReadFile](file-read-hooks.md) | known | exe | 72, 58 |
@@ -66,6 +67,7 @@ updated: 2026-12-25
 | [Урон и здоровье: компонент урона, неуязвимость](player-damage.md) | partial | exe | 114, 120 |
 | [Точка появления игрока: глобальный GUID](player-spawn-guid.md) | known | exe | 72, 32 |
 | [Игрок: список, матрица, телепорт](player-teleport.md) | known | exe | 72, 34, 24, 114 |
+| [Полиция: преступления, погоня, заслоны](police.md) | partial | exe | 87 |
 | [Профиль: где стоят потоки](profile-hotspots.md) | partial | bench | 72, 58 |
 | [Поток рендера и буферы команд кадра](render-thread.md) | known | exe | 72, 58, 35 |
 | [Загрузчик ресурсов и таблица загруженных по GUID](resource-loader.md) | known | exe | 72, 5, 32, 100 |

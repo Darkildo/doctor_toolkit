@@ -363,7 +363,7 @@ impl LiveOverlay {
         if self.frozen && !self.waiting.is_empty() {
             ui.label(
                 RichText::new(trf("debug.waiting", &[("count", &self.waiting.len())]))
-                    .color(Color32::YELLOW),
+                    .color(ui.visuals().warn_fg_color),
             );
         }
         if self.link.can_break {

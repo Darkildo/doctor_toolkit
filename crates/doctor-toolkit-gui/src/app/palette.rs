@@ -170,7 +170,7 @@ impl BrowserApp {
                     let detail = spec
                         .shortcuts
                         .first()
-                        .map(|s| ctx.format_shortcut(s))
+                        .map(|s| super::theme::shortcut(ctx, s))
                         .unwrap_or_default();
                     commands.push(Entry {
                         item: Item::Command(command),

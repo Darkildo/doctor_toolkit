@@ -476,7 +476,7 @@ impl CharacterView {
                             self.rebuild();
                         }
                         if !self.status.is_empty() {
-                            ui.colored_label(Color32::YELLOW, &self.status);
+                            ui.colored_label(ui.visuals().warn_fg_color, &self.status);
                         }
                         if self.loaded.is_some() {
                             self.part_list(ui, !details);
@@ -716,7 +716,7 @@ impl CharacterView {
             }
         });
         if !self.status.is_empty() {
-            ui.colored_label(Color32::YELLOW, &self.status);
+            ui.colored_label(ui.visuals().warn_fg_color, &self.status);
         }
         changed
     }
@@ -919,7 +919,7 @@ impl CharacterView {
                 }
                 for (name, id) in &character.missing {
                     ui.colored_label(
-                        Color32::YELLOW,
+                        ui.visuals().warn_fg_color,
                         trf(
                             "character.mesh_missing",
                             &[("name", name), ("id", &format!("{id:08x}"))],

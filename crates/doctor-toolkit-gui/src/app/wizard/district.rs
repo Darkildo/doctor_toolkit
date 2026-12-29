@@ -574,7 +574,7 @@ impl NewDistrict {
             }
         }
         for w in &self.plan.walks {
-            draw(&w.points, w.closed, Stroke::new(2.0, Color32::YELLOW));
+            draw(&w.points, w.closed, Stroke::new(2.0, Color32::LIGHT_GRAY));
         }
         for piece in &self.plan.land {
             if let Some(s) = piece.slope {
@@ -717,7 +717,7 @@ impl NewDistrict {
             ui.label(format!("• {note}"));
         }
         if let Some(error) = &self.error {
-            ui.colored_label(Color32::YELLOW, error);
+            ui.colored_label(ui.visuals().warn_fg_color, error);
         }
         if let Some(checked) = &self.checked {
             items_ui(ui, &checked.items);

@@ -1,24 +1,36 @@
 ---
 type: research
-status: planned
-confidence: guess
+status: known
+confidence: bench
 editions: ["1.0.789.0"]
 stages: [86]
-sources: ["план исследований: решение владельца от 2026-11-16"]
-tags: [research, planned]
-updated: 2026-11-16
+sources: ["docs/analysis/families.md", "docs/analysis/game-bench.md §102", "docs/formats/trb.md §4, §10"]
+tags: [research, families]
+updated: 2026-12-29
 ---
 # Этап 86: Семьи и война
 
-- Состояние: запланировано.
+- Состояние: сделано 2026-12-29.
 - Целевое издание: только PC 1.0.789.0.
 
-## Открытые вопросы этапа
+## Что выяснено
 
-- [Какой атрибут `Family` 18–21 какой таймер хода](../questions/family-turn-timers.md)
-- [`Family` 8 — урон пуль семьи по игроку](../questions/family-strength.md)
+- Когда и куда семьи ходят, чем кончается бой без игрока, как ставится охрана: формулы и адреса — [families.md](../../analysis/families.md). Выбор цели повторён программой и совпал с игрой.
+- Как управлять семьями из мода: готовые сообщения и действия [ChangeFamilySettings](../classes/ChangeFamilySettings.md).
+- Имена типов и состояний заведений: [building_type](../enums/building_type.md), [venue_state](../enums/venue_state.md).
+- Каким способом люди чести гибнут насовсем: [HitMission](../classes/HitMission.md).
+- Девять классов вокруг семей и заведений названы по коду: [Family](../classes/Family.md), [Building](../classes/Building.md), [City](../classes/City.md) и команды к ним.
 
-## Подробнее
+## Вопросы этапа
 
-- [Карта исследований](../maps/research.md)
-- [Как обновлять базу](../README.md)
+- [Таймеры хода семьи](../questions/family-turn-timers.md) — решён
+- [Имена типов зданий](../questions/building-type-names.md) — решён
+- [Капо `crosato_0051`](../questions/capo-crosato-0051-missing.md) — решён
+- [`Family` 8 — урон пуль](../questions/family-strength.md) — решён раньше
+
+## Не сделано
+
+- Новая семья в новом городе.
+- Смысл нескольких битов флагов `Family` и атрибутов 9, 17, 23.
+
+Проверки в игре — [опыт](../experiments/family-moves.md).

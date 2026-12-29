@@ -360,7 +360,7 @@ def economy_tables(g, tables, out):
           ["PLAYER_DEATH_GANGSTER_MONEY_LOSS", "PLAYER_DEATH_LAW_MONEY_LOSS", "PLAYER_DEATH_MONEY_LOSS"],
           ["Gangsters", "Law", "Other"], 0, 1000000)
     score("economy.loss.share", "Money lost: largest share", "The largest part of his money the player loses on arrest or death "
-          "(0.5). Read from the code of the game (0x007E7780), not tried in the game.", ["PLAYER_MONEY_LOSS_FRACTION"],
+          "(0.5). Read from the code of the game (0x007E7780) and seen in it: 150 of 300 were left after an arrest.", ["PLAYER_MONEY_LOSS_FRACTION"],
           ["Share"], 0.0, 1.0, "float")
 
 
@@ -512,12 +512,38 @@ def spec(g, models, tables):
     # --- police ---
     for lvl, v in ((2, 75.0), (3, 150.0), (4, 225.0)):
         add("police.wanted_%d.heat_threshold" % lvl, "police", "Wanted level %d: heat threshold" % lvl,
-            "Heat at which the police chase escalates to level %d, probably; the three cities' ChaseConfig objects all hold %g, "
-            "and attribute 11 of the level below holds the same boundary." % (lvl, v),
+            "Heat at which the police chase escalates to level %d; the three cities' ChaseConfig objects all hold %g, "
+            "and attribute 11 of the level below holds the same boundary. Read from the code of the game (0x008F78B0)." % (lvl, v),
             "ChaseConfig", 10, "float", g.chase_configs(lvl), 0.0, 100000.0)
     add("police.wanted_4.heat_max", "police", "Wanted level 4: heat cap",
-        "Upper heat bound of the highest chase level (1000), probably the most heat the player can have.",
+        "Upper heat bound of the highest chase level (1000). Read from the code of the game (0x008F78B0).",
         "ChaseConfig", 11, "float", g.chase_configs(4), 0.0, 100000.0)
+    for lvl, sec, cars in ((1, 20.0, 1), (2, 40.0, 2), (3, 60.0, 3), (4, 80.0, 3)):
+        add("police.wanted_%d.chase_time" % lvl, "police", "Wanted level %d: length of the chase" % lvl,
+            "Seconds a police chase lasts when it starts at level %d (%g); it runs four times slower while the player is in the "
+            "zone of the crime. A chase that rises to this level gets no more time. Tried in the game on level 1: 60 "
+            "instead of 20." % (lvl, sec),
+            "ChaseConfig", 2, "float", g.chase_configs(lvl), 1.0, 3600.0)
+        add("police.wanted_%d.cars" % lvl, "police", "Wanted level %d: police cars in the chase" % lvl,
+            "Police cars that chase the player at once at level %d (%d). Tried in the game on level 1: 3 instead of 1; more "
+            "than 3 was not tried." % (lvl, cars),
+            "ChaseConfig", 3, "int", g.chase_configs(lvl), 0, 9)
+    crimes = g.of_class("CrimeDefinitions")
+    assert len(crimes) == 3
+    for pid, lab, text, i, kind, lo, hi in (
+        ("response_delay", "Police: time to arrive",
+         "Seconds between the crime that calls the police and the police coming (20). Tried in the game: 5 instead of 20.",
+         10, "float", 0.0, 600.0),
+        ("called_cars", "Police: cars called to a crime",
+         "Most police cars called to the place of a crime (3); the cars of a chase are counted apart. Tried in the game: "
+         "1 instead of 3.", 8, "int", 0, 9),
+        ("bribe_time", "Police: how long a bribe works",
+         "Seconds after a bribe during which the crimes of the player's family are not counted (180). Tried in the game: "
+         "30 instead of 180.", 11, "float", 0.0, 86400.0),
+        ("robbery_memory", "Police: how long a robbery is remembered",
+         "Seconds the police remember a safe robbery or an alarm (60); 0 turns this crime off. Tried in the game: 25 "
+         "instead of 60.", 57, "float", 0.0, 3600.0)):
+        add("police.%s" % pid, "police", lab, text, "CrimeDefinitions", i, kind, crimes, lo, hi)
     add("police.officers.health", "police", "Police officers: health",
         "Initial health of the Miami and New York police officer and Cuban police sergeant templates (2200, CMD_SetInitialHealth).",
         "StandardDamageComponent", 0, "float",
@@ -552,17 +578,29 @@ def spec(g, models, tables):
             "game (0x00800401), not measured in the game.",
             "Family", 8, "float", g.named("Family", "Family", 1, fam), 0.0, 10.0)
     fams, labels = [f for f, _ in RIVALS], [l for _, l in RIVALS]
+    saved = " A save keeps the numbers: for a new game."
     for slug, attr, lab, desc in [
-        ("turn_max", 0x40, "longest wait between moves", "Longest time between two moves of a rival family on the map, seconds (600 to 1200)"),
-        ("turn_min", 0x44, "shortest wait between moves", "Shortest time between two moves of a rival family on the map, seconds (45 to 150)"),
-        ("response", 0x48, "wait before striking back", "Time before a rival family answers an attack, seconds (600 to 1200)"),
+        ("turn_max", 0x40, "longest wait between moves",
+         "A rival family makes a move on the map by itself when this many seconds have passed since its last one (600 to "
+         "1200). Tried in the game with the numbers of a save: with 60 the family moved after 60 seconds." + saved),
+        ("turn_min", 0x44, "shortest wait between moves",
+         "A rival family does not answer an attack sooner than this many seconds after its last move (45 to 150). Read "
+         "from the code of the game (0x008C6800)." + saved),
+        ("response", 0x48, "wait before striking back",
+         "Seconds from the end of a battle for its venue, or from a bombing, to the answer of a rival family (600 to "
+         "1200, as long as the longest wait). The answer is an ordinary move, not always against the attacker. Tried in "
+         "the game with the numbers of a save: with 20 the family moved 20 seconds after a bombing." + saved),
+        ("battle_strength", 0x4C, "strength in battles without the player",
+         "Strength of the people of a rival family in battles the game works out by itself (0.85 for Carmine to 2.3 for "
+         "Almeida); it also makes the family pick stronger targets. Read from the code of the game (0x008BE980, "
+         "0x008C3730), not measured in the game. A save does not keep it."),
     ]:
         for f in fams:
             tables.field("family", f, attr, "float")
+        low, high = (0.0, 100.0) if attr == 0x4C else (1.0, 100000.0)
         out.append(dict(source="trb", id="world.rivals.%s" % slug, category="world", label="Rival families: %s" % lab,
-                        description=desc + ". Read from the code of the game (0x008BE980), not tried in the game. A save "
-                        "keeps the numbers: for a new game.", section="family", attr=attr, kind="float", objs=fams,
-                        names=labels, min=1.0, max=100000.0))
+                        description=desc, section="family", attr=attr, kind="float", objs=fams, names=labels, min=low,
+                        max=high))
     return out
 
 

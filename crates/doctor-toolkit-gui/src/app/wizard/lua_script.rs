@@ -11,7 +11,7 @@ use doctor_toolkit::script::trial::{self, TrialSource};
 use doctor_toolkit::script::{deploy, source};
 use doctor_toolkit::workspace::key::normalize_stream;
 use doctor_toolkit_mods::i18n::{tr, trf};
-use egui::{Color32, RichText};
+use egui::RichText;
 
 use super::{Start, Task, Tx};
 use crate::app::BrowserApp;
@@ -295,7 +295,7 @@ impl LuaScript {
                 ui.colored_label(ui.visuals().error_fg_color, text);
             }
             None => {
-                ui.colored_label(Color32::LIGHT_GREEN, tr("wizard.script.compiles"));
+                ui.colored_label(crate::app::theme::good(ui), tr("wizard.script.compiles"));
             }
         }
         let line = error.map(|(line, _)| *line);

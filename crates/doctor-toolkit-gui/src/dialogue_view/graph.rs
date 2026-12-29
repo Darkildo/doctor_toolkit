@@ -216,8 +216,8 @@ impl DialogueView {
         let mut issues = self.issues.iter().filter(|x| x.node == Some(i)).peekable();
         if let Some(first) = issues.peek() {
             let color = match first.level {
-                Level::Error => Color32::from_rgb(220, 80, 70),
-                Level::Warning => Color32::from_rgb(225, 170, 60),
+                Level::Error => doctor_toolkit_mods::BAD,
+                Level::Warning => doctor_toolkit_mods::WARN,
                 Level::Note => Color32::from_rgb(120, 150, 190),
             };
             node.badges.push(Badge {

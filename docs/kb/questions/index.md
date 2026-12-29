@@ -6,7 +6,7 @@ editions: ["1.0.789.0"]
 stages: [72]
 sources: ["docs/kb/questions"]
 tags: [index]
-updated: 2026-12-27
+updated: 2026-12-29
 ---
 # Открытые вопросы
 
@@ -14,7 +14,7 @@ updated: 2026-12-27
 
 Каждая заметка — один вопрос, на который пока нет ответа, со следующим шагом. Вопрос, на который ответ найден, получает статус `known`, `partial` или `hypothesis` и остаётся в списке.
 
-Заметок: 137 (`known` — 43, `partial` — 43, `hypothesis` — 6, `unknown` — 45).
+Заметок: 137 (`known` — 50, `partial` — 40, `hypothesis` — 5, `unknown` — 42).
 
 | Заметка | Статус | Уверенность | Этапы |
 |---|---|---|---|
@@ -24,10 +24,10 @@ updated: 2026-12-27
 | [Типы `Bool` и `Money` у атрибутов — догадки](attr-bool-and-money-types.md) | partial | exe | 73, 79 |
 | [Имена атрибутов и классов SimGroup не восстановлены](attribute-and-class-names.md) | partial | exe | 72, 79 |
 | [Ссылки на звук в атрибутах: как GUID находит звук](audio-reference-ids.md) | known | exe | 73, 83 |
-| [Когда срабатывает автосохранение и кто шлёт сообщение объектам AutoSave](autosave-trigger.md) | unknown | data | 76, 77 |
+| [Когда срабатывает автосохранение и кто шлёт сообщение объектам AutoSave](autosave-trigger.md) | known | bench | 76, 77 |
 | [Предел палитры костей меша](bone-palette-limit.md) | unknown | data | 72, 96 |
-| [Имена типов зданий (`Building` 1)](building-type-names.md) | partial | exe | 73, 79, 85 |
-| [Почему не появился капо `crosato_0051`](capo-crosato-0051-missing.md) | hypothesis | data | 72, 60, 82 |
+| [Имена типов зданий (`Building` 1)](building-type-names.md) | known | exe | 73, 79, 85, 86 |
+| [Почему не появился капо `crosato_0051`](capo-crosato-0051-missing.md) | known | bench | 72, 60, 82, 86 |
 | [Как игра играет клип, сделанный для других пропорций](clip-for-other-proportions.md) | unknown | guess | 72, 93 |
 | [Точки `covernodetable`: виды, углы и группы](covernodetable-meaning.md) | partial | exe | 72, 88 |
 | [Падение `0x6E756F7B` при входе в старт Миссии 3](crash-6e756f7b.md) | known | bench | 72, 63, 77, 99 |
@@ -54,7 +54,7 @@ updated: 2026-12-27
 | [Кто посылает `ExecuteVFX` 2–5 (`show`, `hide`, `shadow_on`, `shadow_off`)](executevfx-show-hide-senders.md) | known | exe | 72, 78 |
 | [Чем на стенде выбрать вариант в меню разговора](f2f-choice-input-on-bench.md) | known | bench | 75 |
 | [`Family` 8 — урон пуль семьи по игроку](family-strength.md) | known | exe | 72, 86, 90 |
-| [Таймеры хода семьи: где они и какой атрибут `Family` 18–21 какой](family-turn-timers.md) | partial | exe | 72, 85, 86 |
+| [Таймеры хода семьи: где они и какой атрибут `Family` 18–21 какой](family-turn-timers.md) | known | bench | 72, 85, 86 |
 | [Шрифты `ffn`: раскладка кернинга и метрики](ffn-kerning-and-metrics.md) | unknown | data | 72, 94 |
 | [Вертикальный угол обзора: 36,0° в покое и 41,2° на бегу?](fov-run-camera-angle.md) | hypothesis | bench | 72, 58, 59 |
 | [Абсолютная частота кадров на свободной машине и на Windows](frame-rate-on-free-machine.md) | unknown | bench | 72, 58, 101 |
@@ -68,7 +68,7 @@ updated: 2026-12-27
 | [Откуда скрипту Lua брать объекты игры (группы, функция `Base`)](lua-groups-and-objects.md) | partial | bench | 72, 74, 75 |
 | [Что лежит в данных сообщения (`data`) и как читать их из Lua](lua-message-data.md) | partial | bench | 72, 73, 74, 78 |
 | [`PlayEarsAudioStream` из своего скрипта не проверен в игре](lua-play-ears-audio-stream.md) | known | bench | 72, 74 |
-| [Какие показания Lua ещё нужно проверить в погоне](lua-police-and-cars.md) | partial | exe | 72, 74, 87 |
+| [Что функции полиции и транспорта Lua дают в погоне](lua-police-and-cars.md) | known | bench | 72, 74, 87 |
 | [`SetTimeOfDay` и `UIFanfare` из скрипта в кадре не сверялись](lua-settimeofday-uifanfare-in-frame.md) | partial | bench | 72, 45, 74 |
 | [Стоповое сообщение скрипта (`shutdown`) в игре не проверялось](lua-shutdown-message.md) | known | bench | 72, 74 |
 | [Как таймеры вызывают функцию Lua по имени](lua-timer-function-by-name.md) | known | bench | 72, 28, 74 |
@@ -87,7 +87,7 @@ updated: 2026-12-27
 | [Как из логики проверить, хватает ли игроку денег](money-check-in-logic.md) | unknown | exe | 75 |
 | [Смысл атрибутов 1 и 2 `MultiManager`](multimanager-attrs-1-2.md) | known | exe | 72, 27, 79 |
 | [Функции хэшей имён текстур, переменных и id ресурсов](name-hash-functions.md) | unknown | data | 72 |
-| [Как объекту класса мода хранить состояние в сохранении](native-class-saved-state.md) | unknown | exe | 80 |
+| [Как объекту класса мода хранить состояние в сохранении](native-class-saved-state.md) | partial | bench | 80 |
 | [Класс-сущность мира из DLL](native-entity-classes.md) | unknown | exe | 80 |
 | [Как игроку доверять автору кода мода](native-mod-author-trust.md) | unknown | guess | 81 |
 | [Код модов и загрузчик тулкита на Windows](native-mods-on-windows.md) | unknown | guess | 81 |
@@ -102,7 +102,7 @@ updated: 2026-12-27
 | [Порядок пакетов после удаления и возврата атрибута](packet-order-after-attribute-removal.md) | known | data | 72 |
 | [Поиск пути по навигационному графу](pathfinding-on-navigation-graph.md) | partial | data | 72, 88 |
 | [Капсула игрока из кода игры (прокси Havok) и её параметры](player-capsule.md) | unknown | guess | 72, 96 |
-| [Параметры полиции: `CrimeDefinitions`, `RoadblockManager`, `ChaseConfig`, `ChaseManager`, `WitnessCrime`](police-parameters.md) | unknown | data | 72, 87 |
+| [Параметры полиции: `CrimeDefinitions`, `RoadblockManager`, `ChaseConfig`, `ChaseManager`, `WitnessCrime`](police-parameters.md) | partial | bench | 72, 87 |
 | [Проект мода: открытые вопросы](project-open-items.md) | known | data | 72 |
 | [Привязки Python: открытые вопросы](python-open-items.md) | known | data | 72 |
 | [Смысл ids контейнеров (`0x44/0x48`) и «поворота» локаторов в `rcb`](rcb-container-ids-and-locators.md) | unknown | data | 72, 93 |
@@ -125,7 +125,7 @@ updated: 2026-12-27
 | [По какому правилу ресурс лежит в нескольких потоках](resource-placement-rule.md) | partial | data | 84 |
 | [Подмена ресурсов в памяти на Windows и с большими модами](resources-in-memory-on-windows.md) | unknown | bench | 100 |
 | [Входы хэшей рига и наборов костей; 82 неизвестных имени костей](rig-hash-inputs-and-bone-names.md) | unknown | data | 72, 93 |
-| [Какую точку возврата игрока хранит сохранение](save-player-position.md) | partial | bench | 76, 24, 63 |
+| [Какую точку возврата игрока хранит сохранение](save-player-position.md) | known | bench | 76, 24, 63 |
 | [Что лежит в неразобранных блоках сохранения](save-undecoded-chunks.md) | partial | exe | 76, 82, 85, 86, 90 |
 | [Смещённые коллизии реквизита заведений и террейна](shifted-prop-collisions.md) | unknown | data | 72, 96 |
 | [Из чего считается хэш группы SimGroup (поле 0x10)](simgroup-group-hash.md) | known | data | 72, 84 |
@@ -133,7 +133,7 @@ updated: 2026-12-27
 | [Смысл байта 0x1D объекта SimGroup и бита 1 флагов](simgroup-object-byte-1d.md) | known | exe | 72, 79 |
 | [Точное деление значений атрибутов на int, float, hash и bool](simgroup-value-kinds.md) | partial | exe | 72, 73, 79 |
 | [Смысл параметров записи `smb` и полей записи `get`](speech-bank-and-event-fields.md) | partial | exe | 83 |
-| [Хранилище состояния объектов: что попадает в сохранение](state-store-records.md) | partial | exe | 79 |
+| [Хранилище состояния объектов: что попадает в сохранение](state-store-records.md) | known | bench | 79 |
 | [Что осталось открытым в сюжете и заданиях](story-open-items.md) | partial | exe | 77 |
 | [GUID потоков кадров роликов и банков диалогов](stream-guid-cutscenes-dialogue-banks.md) | partial | exe | 72, 84 |
 | [Смысл u16 со значением 3 в заголовке потока](stream-header-u16-3.md) | unknown | data | 72, 84 |

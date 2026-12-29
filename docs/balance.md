@@ -24,6 +24,7 @@
 | `prices` | взятки, услуги, потери, паузы между нападениями | `score` |
 | `vehicles` | модель машины | `VehicleDamageComponent`, `DefaultEngine`, … |
 | `police` | ступень погони в городе | `ChaseConfig` |
+| `police_rules` | город: вызов полиции, память, взятка | `CrimeDefinitions` |
 
 Все они читают четыре ресурса: `gf2/globals_global:simgroup:00000000`,
 `…:trb:391d7b47`, `…:score:84b33acd` и копию цен `gf2/frontend:score:84b33acd`.
@@ -45,20 +46,19 @@
 **Уверенность** (`confidence`) — у столбца, а где смысл зависит от строки
 (действие навыка) — у строки:
 
-| Значение | Что это | Столбцов из 95 |
+| Значение | Что это | Столбцов из 101 |
 |---|---|---:|
-| `game` | меняли и видели в игре (`docs/analysis/game-bench.md`) | 21 |
-| `code` | прочитано в `godfather2.exe` 1.0.789.0 | 56 |
-| `data` | следует из имён и значений в файлах | 10 |
-| `guess` | предположение | 8 |
+| `game` | меняли и видели в игре (`docs/analysis/game-bench.md`) | 27 |
+| `code` | прочитано в `godfather2.exe` 1.0.789.0 | 60 |
+| `data` | следует из имён и значений в файлах | 8 |
+| `guess` | предположение | 6 |
 
 `data` и `guess` таблица помечает как неподтверждённые: знак «?» в заголовке
 окна, `not confirmed` в командной строке, `"meaning": "not confirmed"` в MCP.
 Неподтверждённые столбцы: `weapons.range_a/range_b`,
 `equipment.melee_factor/amount`, `skills.effect/effect_2` (часть строк
 проверена), `skills.molotovs/dynamite/bombs`, `crew.health`,
-`families.post_time_a/post_time_b`, `rings.rebuild`,
-`vehicles.damage_factor/brake/brake_rear`, `police.heat_from/heat_to`.
+`rings.rebuild`, `vehicles.damage_factor/brake/brake_rear`.
 
 Доказательства — [weapons-gun](kb/exe/weapons-gun.md),
 [Gun](kb/classes/Gun.md), [Family](kb/classes/Family.md),

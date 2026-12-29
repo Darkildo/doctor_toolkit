@@ -6,7 +6,7 @@ editions: ["1.0.789.0"]
 stages: [72]
 sources: ["data/gf2/sim_classes.txt", "data/gf2/simgroup_schema.txt", "data/gf2/logic_schema.toml"]
 tags: [index, simgroup]
-updated: 2026-12-25
+updated: 2026-12-29
 ---
 # Классы SimGroup
 
@@ -27,7 +27,7 @@ updated: 2026-12-25
 | [Animated](Animated.md) | `0xae986323` | object | 3 |
 | [AnimateLight](AnimateLight.md) | `0x30754d75` | action | 32 |
 | [AttributeRelay](AttributeRelay.md) | `0x5f43e2b5` | — | 3 |
-| [AutoSave](AutoSave.md) | `0x41b65f6c` | action | 1 |
+| [AutoSave](AutoSave.md) | `0x41b65f6c` | action | 2 |
 | [Bank](Bank.md) | `0xffcde47c` | action | 6 |
 | [Base](Base.md) | `0xffd2e5b1` | — | 1 |
 | [BaseNodeController](BaseNodeController.md) | `0x56caf04f` | — | 2 |
@@ -35,7 +35,7 @@ updated: 2026-12-25
 | [BindStreams](BindStreams.md) | `0x771643b6` | action | 1 |
 | [BloomTODMessage](BloomTODMessage.md) | `0x679dc961` | object | 10 |
 | [BoomOperator](BoomOperator.md) | `0x883fb8ef` | action | 4 |
-| [Building](Building.md) | `0x6f1d0554` | object | 34 |
+| [Building](Building.md) | `0x6f1d0554` | object | 37 |
 | [BuildingAggroBox](BuildingAggroBox.md) | `0x3782a961` | object | 1 |
 | [BuildingArea](BuildingArea.md) | `0xf3244a61` | object | 2 |
 | [BuildingFilter](BuildingFilter.md) | `0x9c61ae2c` | — | 5 |
@@ -47,7 +47,7 @@ updated: 2026-12-25
 | [CarTrafficManager](CarTrafficManager.md) | `0xfe84b724` | action | 0 |
 | [CAttributeHandler](CAttributeHandler.md) | `0x8a157691` | — | 1 |
 | [ChangeBuildingOwnership](ChangeBuildingOwnership.md) | `0x6c8152cb` | relay | 5 |
-| [ChangeBuildingSettings](ChangeBuildingSettings.md) | `0xc1ae9ce7` | relay | 12 |
+| [ChangeBuildingSettings](ChangeBuildingSettings.md) | `0xc1ae9ce7` | relay | 13 |
 | [ChangeCitySettings](ChangeCitySettings.md) | `0x69db6c5e` | relay | 3 |
 | [ChangeDialog](ChangeDialog.md) | `0x1db6c9d8` | relay | 6 |
 | [ChangeFamilySettings](ChangeFamilySettings.md) | `0x129f7657` | relay | 4 |
@@ -56,8 +56,8 @@ updated: 2026-12-25
 | [ChangePressure](ChangePressure.md) | `0x29306bd5` | relay | 4 |
 | [ChaseCameraInfo](ChaseCameraInfo.md) | `0x057b9741` | object | 73 |
 | [ChaseConfig](ChaseConfig.md) | `0xac321910` | action | 17 |
-| [ChaseConfigList](ChaseConfigList.md) | `0x6346924e` | action | 4 |
-| [ChaseManager](ChaseManager.md) | `0xb703f7bf` | action | 112 |
+| [ChaseConfigList](ChaseConfigList.md) | `0x6346924e` | action | 8 |
+| [ChaseManager](ChaseManager.md) | `0xb703f7bf` | action | 146 |
 | [ChatterComponent](ChatterComponent.md) | `0xea432ab4` | — | 7 |
 | [Checkpoint](Checkpoint.md) | `0xdc24db08` | logic | 14 |
 | [CheckpointFailure](CheckpointFailure.md) | `0xd1460da2` | logic | 4 |
@@ -70,7 +70,7 @@ updated: 2026-12-25
 | [CombatRelay](CombatRelay.md) | `0xe2d45fbd` | relay | 3 |
 | [CommonNPC](CommonNPC.md) | `0xa0d329d6` | object | 3 |
 | [ConversationExchange](ConversationExchange.md) | `0xbbf02f26` | action | 9 |
-| [CrimeDefinitions](CrimeDefinitions.md) | `0x3379aa6e` | action | 125 |
+| [CrimeDefinitions](CrimeDefinitions.md) | `0x3379aa6e` | action | 205 |
 | [CrimeManager](CrimeManager.md) | `0x51179cbb` | action | 0 |
 | [CSABase](CSABase.md) | `0x84ecd042` | — | 2 |
 | [CSACrewComponent](CSACrewComponent.md) | `0x2a484ceb` | — | 26 |
@@ -112,7 +112,7 @@ updated: 2026-12-25
 | [F2FCameraGlobals](F2FCameraGlobals.md) | `0x5066d6b1` | action | 42 |
 | [F2FPressureSettings](F2FPressureSettings.md) | `0x06b1f4e2` | action | 44 |
 | [FadeScreenFx](FadeScreenFx.md) | `0xf941297a` | cinematic | 5 |
-| [Family](Family.md) | `0x95c616c4` | action | 27 |
+| [Family](Family.md) | `0x95c616c4` | action | 30 |
 | [FilteredNpcRequester](FilteredNpcRequester.md) | `0x91f69a72` | spawn | 9 |
 | [FixedCameraInfo](FixedCameraInfo.md) | `0xac728727` | object | 8 |
 | [FleeHintNode](FleeHintNode.md) | `0x5bc925cf` | object | 4 |
@@ -132,7 +132,7 @@ updated: 2026-12-25
 | [Gun](Gun.md) | `0x332d5a20` | object | 112 |
 | [HealthWatcher](HealthWatcher.md) | `0xc825af20` | action | 5 |
 | [HireCrewRelay](HireCrewRelay.md) | `0xfd4a5a3c` | relay | 3 |
-| [HitMission](HitMission.md) | `0x6b2fbd39` | job | 14 |
+| [HitMission](HitMission.md) | `0x6b2fbd39` | job | 16 |
 | [HonorAdaptor](HonorAdaptor.md) | `0x497a89bb` | action | 3 |
 | [HudIndicatorControl](HudIndicatorControl.md) | `0x4f5ece85` | ui | 7 |
 | [InGameVideoPlayer](InGameVideoPlayer.md) | `0x6701e7a5` | cinematic | 9 |
@@ -143,7 +143,7 @@ updated: 2026-12-25
 | [JobReward](JobReward.md) | `0x96a9da2c` | job | 20 |
 | [LadderSurface](LadderSurface.md) | `0xd22e242b` | object | 10 |
 | [LightingTODMessage](LightingTODMessage.md) | `0xda70156a` | object | 4 |
-| [LoadSpawnPoint](LoadSpawnPoint.md) | `0x042e409b` | spawn | 6 |
+| [LoadSpawnPoint](LoadSpawnPoint.md) | `0x042e409b` | spawn | 7 |
 | [LuaAudioScript](LuaAudioScript.md) | `0x07b6c269` | audio | 4 |
 | [LUTTODMessage](LUTTODMessage.md) | `0xe4599969` | object | 2 |
 | [Map3dEntity](Map3dEntity.md) | `0x99d00d70` | object | 1 |
@@ -201,8 +201,8 @@ updated: 2026-12-25
 | [RenderingParams](RenderingParams.md) | `0xc449d5d2` | action | 3 |
 | [RewardDestructible](RewardDestructible.md) | `0x3fb43b57` | object | 6 |
 | [RimLightingTODMessage](RimLightingTODMessage.md) | `0xd904c420` | object | 8 |
-| [Roadblock](Roadblock.md) | `0x5e254a6d` | object | 5 |
-| [RoadblockManager](RoadblockManager.md) | `0xf9608b20` | action | 6 |
+| [Roadblock](Roadblock.md) | `0x5e254a6d` | object | 9 |
+| [RoadblockManager](RoadblockManager.md) | `0xf9608b20` | action | 8 |
 | [SafeCrackerCSA](SafeCrackerCSA.md) | `0xcec4e017` | object | 12 |
 | [ScoreAdaptor](ScoreAdaptor.md) | `0xed3e2b73` | action | 3 |
 | [ScoreMutatorEntity](ScoreMutatorEntity.md) | `0x82610853` | — | 2 |

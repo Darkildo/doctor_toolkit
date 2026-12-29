@@ -1293,7 +1293,7 @@ fn top_bar(ui: &mut egui::Ui, state: &mut ContentState, tree: &FolderTree, acts:
             let name = crumb.rsplit('/').next().unwrap_or(crumb);
             let is_stream = i == last && matches!(state.place, Place::Stream(_));
             let text = if is_stream {
-                RichText::new(name).color(theme::ACCENT)
+                RichText::new(name).strong()
             } else {
                 RichText::new(name)
             };
@@ -1405,7 +1405,7 @@ fn filter_bar(
             ui.spinner();
         }
         if let Some((_, Err(error))) = &state.results {
-            ui.colored_label(Color32::from_rgb(0xe5, 0x53, 0x4b), error);
+            ui.colored_label(ui.visuals().error_fg_color, error);
         }
         if !matches!(state.place, Place::Stream(_)) || !state.search.trim().is_empty() {
             ui.checkbox(&mut state.copies, tr("content.copies"))
@@ -1574,7 +1574,7 @@ fn node(
             rect,
             Icon::Folder,
             if selected {
-                theme::ACCENT
+                ui.visuals().hyperlink_color
             } else {
                 ui.visuals().weak_text_color()
             },
@@ -1610,7 +1610,7 @@ fn node(
             let response = ui
                 .horizontal(|ui| {
                     let (rect, _) = ui.allocate_exact_size(vec2(14.0, 14.0), Sense::hover());
-                    stream_icon(ui.painter(), rect);
+                    stream_icon(ui.painter(), rect, STREAM);
                     ui.selectable_label(on, text)
                 })
                 .inner
@@ -1626,17 +1626,19 @@ fn node(
 }
 
 /// A stream: a box of assets.
-fn stream_icon(painter: &egui::Painter, rect: Rect) {
+fn stream_icon(painter: &egui::Painter, rect: Rect, color: Color32) {
     let r = rect.shrink(rect.width() * 0.14);
-    let stroke = Stroke::new((rect.width() / 14.0).max(1.3), theme::ACCENT);
+    let stroke = Stroke::new((rect.width() / 14.0).max(1.3), color);
     painter.rect_stroke(r, 2.0, stroke, egui::StrokeKind::Inside);
     painter.hline(r.x_range(), r.top() + r.height() * 0.35, stroke);
     painter.vline(r.center().x, r.top()..=r.top() + r.height() * 0.35, stroke);
 }
 
+/// A stream has no state: a quiet slate.
+const STREAM: Color32 = Color32::from_rgb(0x8a, 0x97, 0xa8);
 /// Green of new assets, amber of changed ones.
 const NEW: Color32 = Color32::from_rgb(0x57, 0xab, 0x5a);
-const CHANGED: Color32 = theme::ACCENT;
+const CHANGED: Color32 = theme::EDITED;
 
 /// The tiles.
 fn grid(
@@ -1752,14 +1754,14 @@ fn list(
                     )
                 }
                 Item::Stream(s) => {
-                    stream_icon(ui.painter(), icon);
+                    stream_icon(ui.painter(), icon, STREAM);
                     (
                         s.name.clone(),
                         tr("content.stream").to_owned(),
                         s.path.clone(),
                         size_text(s.size),
                         if s.new { Mark::New } else { Mark::None },
-                        theme::ACCENT,
+                        STREAM,
                     )
                 }
                 Item::Asset(a) => {
@@ -1945,11 +1947,11 @@ fn tile_ui(
             )
         }
         Item::Stream(s) => {
-            stream_icon(&painter, image.shrink(image.width() * 0.12));
+            stream_icon(&painter, image.shrink(image.width() * 0.12), STREAM);
             (
                 s.name.clone(),
                 size_text(s.size),
-                theme::ACCENT,
+                STREAM,
                 if s.new { Mark::New } else { Mark::None },
             )
         }

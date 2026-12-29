@@ -78,11 +78,11 @@ pub enum CineAction {
 /// Colour of the paths of the other shots.
 const OTHER_PATH: [u8; 4] = [60, 110, 140, 255];
 /// Colour of a selected item.
-const SELECTED: [u8; 4] = [235, 170, 60, 255];
+const SELECTED: [u8; 4] = [61, 139, 253, 255];
 /// Colour of the keys; the key at the play head is white.
 const KEY: [u8; 4] = [120, 220, 255, 255];
 /// Colour of the path of the selected actor.
-const ACTOR_PATH: [u8; 4] = [235, 200, 90, 255];
+const ACTOR_PATH: [u8; 4] = [130, 175, 245, 255];
 /// How near (points) a click must be to pick a camera or an actor.
 const PICK_RADIUS: f32 = 14.0;
 
@@ -451,7 +451,7 @@ impl Layer {
                     .clicked();
             }
             Some(Err(e)) => {
-                ui.colored_label(Color32::YELLOW, tr("cine.no_characters"))
+                ui.colored_label(ui.visuals().warn_fg_color, tr("cine.no_characters"))
                     .on_hover_text(e);
             }
             Some(Ok(_)) => {}

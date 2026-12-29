@@ -67,6 +67,9 @@ pub struct GameLook {
     /// The colour grading: colour tables ([`register_tables`]) and weights.
     pub grading: [(u32, f32); 2],
     pub grading_count: usize,
+    /// Presses bright light together so that white cloth keeps its folds; for
+    /// the viewers only, the game cuts it off.
+    pub soft: bool,
 }
 
 /// Brightness of the sun's light at noon in the light buffer, and the
@@ -121,6 +124,7 @@ impl GameLook {
             shadow: (1.0 - look.lighting.shadow).clamp(0.0, 1.0),
             grading: look.grading.tables,
             grading_count: look.grading.count,
+            soft: false,
         }
     }
 
@@ -151,6 +155,7 @@ impl GameLook {
             shadow: 1.0,
             grading: [(0, 0.0); 2],
             grading_count: 0,
+            soft: true,
         }
     }
 
@@ -178,7 +183,7 @@ pub(super) struct GameUniform {
     pub fog_near: [f32; 4],
     /// rgb: fog colour at the end (linear), w: amount at the end.
     pub fog_far: [f32; 4],
-    /// x: start, y: 1 / (end − start).
+    /// x: start, y: 1 / (end − start), w: 1 when bright light is pressed together.
     pub fog_range: [f32; 4],
     pub sky_low: [f32; 4],
     pub sky_high: [f32; 4],
@@ -230,6 +235,7 @@ impl GameUniform {
             out.fog_far = rgba(linear(f.far_color), f.far_amount);
             out.fog_range = [f.start, 1.0 / (f.end - f.start).max(1e-3), 0.0, 0.0];
         }
+        out.fog_range[3] = look.soft as u32 as f32;
         if let Some(s) = look.sky {
             out.sky_low = rgba(s.low, 1.0);
             out.sky_high = rgba(s.high, 1.0);

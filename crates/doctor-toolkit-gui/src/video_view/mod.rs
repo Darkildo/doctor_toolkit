@@ -487,7 +487,7 @@ impl MoviesWindow {
                 };
             }
             Err(e) => {
-                ui.colored_label(egui::Color32::LIGHT_RED, e);
+                ui.colored_label(ui.visuals().error_fg_color, e);
             }
         }
     }

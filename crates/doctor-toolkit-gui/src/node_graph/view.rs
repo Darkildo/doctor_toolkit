@@ -646,7 +646,7 @@ impl GraphView {
                 1.6 * self.zoom.clamp(0.5, 1.5)
             };
             let color = if self.selected_wire == Some(i) {
-                Color32::from_rgb(255, 200, 80)
+                crate::app::theme::FOCUS
             } else if route.is_some() && self.zoom < TITLES {
                 w.color.gamma_multiply(0.25)
             } else if a.ghost || b.ghost {
@@ -902,7 +902,7 @@ impl GraphView {
         let alpha = if n.ghost { 0.45 } else { 1.0 };
         let body = Color32::from_gray(44).gamma_multiply(alpha);
         let outline = if selected {
-            Stroke::new(2.0, Color32::from_rgb(255, 200, 80))
+            Stroke::new(2.0, crate::app::theme::FOCUS)
         } else if hovered {
             Stroke::new(1.5, Color32::from_gray(160))
         } else {
@@ -1067,7 +1067,7 @@ impl GraphView {
         for n in &graph.nodes {
             let nr = Rect::from_min_max(map(n.rect().min), map(n.rect().max));
             let color = if self.selected.contains(&n.id) {
-                Color32::from_rgb(255, 200, 80)
+                crate::app::theme::FOCUS
             } else {
                 n.header_color
             };

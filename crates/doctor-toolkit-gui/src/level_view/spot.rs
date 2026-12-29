@@ -59,7 +59,7 @@ impl LevelView {
                 .map(|(uv, _)| rect.min + egui::vec2(uv[0], uv[1]) * rect.size())
         };
         let painter = ui.painter_at(rect);
-        let accent = crate::app::theme::ACCENT;
+        let accent = crate::app::theme::FOCUS;
         let stroke = Stroke::new(2.0, accent);
         let around = |radius: f32, turn: f32| {
             let (sin, cos) = turn.sin_cos();

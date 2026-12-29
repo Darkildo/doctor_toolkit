@@ -133,7 +133,7 @@ impl ModsPanel {
         let Some(manager) = &self.manager else {
             ui.add_space(16.0);
             if self.running.is_none() {
-                ui.label(RichText::new(tr("mods.unreadable")).color(skin::BLOOD));
+                ui.label(RichText::new(tr("mods.unreadable")).color(ui.visuals().error_fg_color));
             }
             self.notes(ui.ctx());
             return;

@@ -306,7 +306,7 @@ impl SoundPlayer {
         if let Some(problem) = &self.problem {
             ui.label(
                 RichText::new(trf("cutscene.sound_unavailable", &[("error", problem)]))
-                    .color(egui::Color32::YELLOW)
+                    .color(ui.visuals().warn_fg_color)
                     .small(),
             );
         }

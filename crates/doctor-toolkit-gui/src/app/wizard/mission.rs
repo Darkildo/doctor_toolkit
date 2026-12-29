@@ -22,7 +22,7 @@ use doctor_toolkit::mission::{
 use doctor_toolkit::resource::simgroup::Guid;
 use doctor_toolkit::workspace::key::normalize_stream;
 use doctor_toolkit_mods::i18n::{tr, trf, trn};
-use egui::{Color32, RichText};
+use egui::RichText;
 
 use super::{Start, Task, Tx};
 use crate::app::BrowserApp;
@@ -261,7 +261,11 @@ impl NewMission {
 
     fn mission_step(&mut self, ui: &mut egui::Ui, app: &mut BrowserApp) {
         ui.label(tr("wizard.mission.intro"));
-        self.file_buttons(ui);
+        let empty = self.spec == blank() && !self.own_stream;
+        self.file_buttons(ui, app, !empty);
+        if empty {
+            self.template_cards(ui, app);
+        }
         self.templates_ui(ui, app);
         ui.add_space(6.0);
         egui::Grid::new("mission-name")
@@ -338,8 +342,11 @@ impl NewMission {
         self.known_ui(ui, app);
     }
 
-    fn file_buttons(&mut self, ui: &mut egui::Ui) {
+    fn file_buttons(&mut self, ui: &mut egui::Ui, app: &BrowserApp, templates: bool) {
         ui.horizontal_wrapped(|ui| {
+            if templates {
+                self.template_menu(ui, app);
+            }
             let filter = || rfd::FileDialog::new().add_filter("JSON", &["json"]);
             if ui
                 .button(tr("wizard.mission.open_file"))
@@ -596,7 +603,7 @@ impl NewMission {
                     ui.selectable_value(&mut self.spot, spot, label);
                     if self.position(spot).is_none() {
                         let (key, color) = if self.needed(spot) {
-                            ("wizard.mission.not_placed", ORANGE)
+                            ("wizard.mission.not_placed", ui.visuals().warn_fg_color)
                         } else {
                             ("wizard.mission.no_marker", ui.visuals().weak_text_color())
                         };
@@ -850,8 +857,6 @@ impl NewMission {
         }
     }
 }
-
-const ORANGE: Color32 = Color32::from_rgb(230, 160, 70);
 
 /// The text of a finding in the language of the interface.
 pub fn finding_text(f: &Finding) -> String {

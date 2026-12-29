@@ -1296,22 +1296,13 @@ fn prepare_tocs(
                         original.files[index].data_size = table.files[found].data_size;
                     }
                 }
-                for record in records.values() {
-                    let Some(stream) = &record.new_stream else {
-                        continue;
-                    };
-                    if !stream
-                        .tocs
-                        .iter()
-                        .any(|t| t.eq_ignore_ascii_case(&toc_file.rel_path))
-                    {
-                        continue;
-                    }
+                let created = records.values().filter_map(|r| r.new_stream.as_ref());
+                for stream in parents_first(created, &toc_file.rel_path) {
                     let parent = stream.parent_in(&toc_file.rel_path);
-                    add_stream_entry(&mut original, stream, parent, record.data_size.unwrap_or(0))
-                        .map_err(|e| {
-                            Error::InvalidArgument(format!("{}: {e}", toc_file.rel_path))
-                        })?;
+                    let size = records.get(&stream.name).and_then(|r| r.data_size);
+                    add_stream_entry(&mut original, stream, parent, size.unwrap_or(0)).map_err(
+                        |e| Error::InvalidArgument(format!("{}: {e}", toc_file.rel_path)),
+                    )?;
                 }
                 table = original;
                 changed = true;
@@ -1329,6 +1320,33 @@ fn prepare_tocs(
         }
     }
     Ok(())
+}
+
+/// Those of `streams` that table of contents `toc` lists, a stream after
+/// the new stream it depends on, otherwise in their order. Streams that
+/// depend on each other in a circle come last: their entries are refused.
+pub fn parents_first<'a>(
+    streams: impl Iterator<Item = &'a NewStream>,
+    toc: &str,
+) -> Vec<&'a NewStream> {
+    let mut left: Vec<&NewStream> = streams
+        .filter(|s| s.tocs.iter().any(|t| t.eq_ignore_ascii_case(toc)))
+        .collect();
+    let mut out = Vec::with_capacity(left.len());
+    while !left.is_empty() {
+        let waiting: BTreeSet<&str> = left.iter().map(|s| s.name.as_str()).collect();
+        let (ready, rest): (Vec<_>, Vec<_>) = left
+            .iter()
+            .copied()
+            .partition(|s| !waiting.contains(s.parent_in(toc)));
+        if ready.is_empty() {
+            out.append(&mut left);
+            break;
+        }
+        out.extend(ready);
+        left = rest;
+    }
+    out
 }
 
 /// Adds the entry of a created stream to a table of contents: a name record

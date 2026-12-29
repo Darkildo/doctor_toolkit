@@ -10,7 +10,6 @@ use doctor_toolkit::dialogue::edit::{
 use doctor_toolkit::dialogue::variables;
 use doctor_toolkit::resource::dlg::PLAYER_OPTIONS;
 use doctor_toolkit_mods::i18n::{tr, trf, trn};
-use egui::Color32;
 
 use super::{DialogueView, Edit, variable_combo};
 
@@ -390,7 +389,7 @@ impl Form {
                         ui.label(format!("“{text}”"));
                     }
                     None if view.catalog.lines(hash).is_empty() => {
-                        ui.colored_label(Color32::YELLOW, tr("dialogue.event_unknown"));
+                        ui.colored_label(ui.visuals().warn_fg_color, tr("dialogue.event_unknown"));
                     }
                     None => {}
                 }

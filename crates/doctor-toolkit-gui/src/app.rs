@@ -274,6 +274,8 @@ pub struct BrowserApp {
     files: StreamCache,
     file_filter: String,
     file_rows: Vec<FileSel>,
+    /// The .toc files are in the list too.
+    show_tocs: bool,
     selected_file: Option<FileSel>,
     streams: HashMap<u64, StreamTab>,
     /// The stream tab used last; the file list and links open files in it.
@@ -510,6 +512,7 @@ impl BrowserApp {
             files: StreamCache::default(),
             file_filter: String::new(),
             file_rows: Vec::new(),
+            show_tocs: false,
             selected_file: None,
             streams: HashMap::new(),
             focus_stream: None,
@@ -969,7 +972,7 @@ impl BrowserApp {
         }
         self.notes.push(level, &text);
         self.status = text.clone();
-        self.notes.seen_status(&text);
+        self.notes.seen_status(&text, level);
     }
 
     /// An action failed: in a run without input (`DOCTOR_TOOLKIT_GUI_…`

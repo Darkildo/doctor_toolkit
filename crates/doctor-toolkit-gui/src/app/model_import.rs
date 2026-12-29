@@ -15,7 +15,7 @@ use doctor_toolkit::scene::{self, ModelFormat};
 use doctor_toolkit::work::{self, Stage};
 use doctor_toolkit::workspace::Workspace;
 use doctor_toolkit_mods::i18n::{tr, trf, trn};
-use egui::{Color32, RichText};
+use egui::RichText;
 
 use super::BrowserApp;
 use super::model_options::{ModelOptions, collision_combo, object_lines};
@@ -845,7 +845,7 @@ fn import_choices(ui: &mut egui::Ui, state: &mut ModelImport, new_streams: &[Str
             ui.colored_label(ui.visuals().error_fg_color, message);
         }
         if state.new_name.trim().is_empty() {
-            ui.colored_label(Color32::YELLOW, tr("import.need_name"));
+            ui.colored_label(ui.visuals().warn_fg_color, tr("import.need_name"));
         }
         ui.horizontal(|ui| {
             ui.label(tr("import.into"));
@@ -995,7 +995,7 @@ pub(super) fn summary(ui: &mut egui::Ui, plan: &model::ImportPlan) {
             .on_hover_text(s.shared.join("\n"));
     }
     for w in &s.warnings {
-        ui.colored_label(Color32::YELLOW, format!("! {w}"));
+        ui.colored_label(ui.visuals().warn_fg_color, format!("! {w}"));
     }
 }
 
@@ -1020,7 +1020,7 @@ fn parts_table(ui: &mut egui::Ui, s: &model::ImportSummary) {
                 ui.label(p.vertices.to_string());
                 ui.label(p.triangles.to_string());
                 if p.new_material {
-                    ui.colored_label(Color32::LIGHT_BLUE, &p.material);
+                    ui.colored_label(ui.visuals().hyperlink_color, &p.material);
                 } else {
                     ui.label(&p.material);
                 }

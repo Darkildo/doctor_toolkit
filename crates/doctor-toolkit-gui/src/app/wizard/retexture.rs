@@ -15,7 +15,7 @@ use doctor_toolkit::resource::picture;
 use doctor_toolkit::resource::texture::{self, Texture};
 use doctor_toolkit::retexture::{self as lib, TextureUse};
 use doctor_toolkit_mods::i18n::{tr, trf, trn};
-use egui::{Color32, RichText};
+use egui::RichText;
 
 use super::{Picker, Start, Task, Tx, Watched};
 use crate::app::BrowserApp;
@@ -303,7 +303,7 @@ impl Retexture {
             }
         }
         if let Some(message) = &self.message {
-            ui.colored_label(Color32::YELLOW, message);
+            ui.colored_label(ui.visuals().warn_fg_color, message);
         } else if self.target.is_some() {
             ui.label(trn(
                 "wizard.retexture.found_n",
@@ -478,7 +478,7 @@ impl Retexture {
                                         );
                                     }
                                     Some(Err(e)) => {
-                                        ui.colored_label(Color32::YELLOW, e);
+                                        ui.colored_label(ui.visuals().warn_fg_color, e);
                                     }
                                     None => {}
                                 }

@@ -396,7 +396,7 @@ impl Default for Filter {
     }
 }
 
-const SELECTED_TINT: [f32; 4] = [1.5, 1.25, 0.45, 1.0];
+const SELECTED_TINT: [f32; 4] = [0.6, 1.0, 1.75, 1.0];
 const HOVERED_TINT: [f32; 4] = [1.25, 1.25, 1.4, 1.0];
 
 /// Centre and radius of a mesh in its own space.

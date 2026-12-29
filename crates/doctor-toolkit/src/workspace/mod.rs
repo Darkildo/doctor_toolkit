@@ -1737,7 +1737,13 @@ impl Workspace {
                 .ok_or_else(|| Error::InvalidArgument(format!("no table of contents {rel}")))?;
             let table = game.load_toc(index)?;
             let parent = stream.parent_in(rel);
-            if table.find_file(parent).is_none() {
+            // A stream of the workspace may depend on another new one.
+            let new_parent = parent != stream.name
+                && self
+                    .new_streams
+                    .get(parent)
+                    .is_some_and(|p| p.tocs.iter().any(|t| t.eq_ignore_ascii_case(rel)));
+            if table.find_file(parent).is_none() && !new_parent {
                 return Err(Error::InvalidArgument(format!(
                     "{rel} does not list {parent}"
                 )));
@@ -1764,6 +1770,17 @@ impl Workspace {
         let Some(stream) = self.new_streams.get(&name).cloned() else {
             return Ok(false);
         };
+        if let Some(child) = self.new_streams.values().find(|s| {
+            s.name != name
+                && s.tocs
+                    .iter()
+                    .any(|toc| s.parent_in(toc).eq_ignore_ascii_case(&name))
+        }) {
+            return Err(Error::InvalidArgument(format!(
+                "the new stream {} depends on {name}: remove it first",
+                child.name
+            )));
+        }
         let edits = self
             .state
             .values()

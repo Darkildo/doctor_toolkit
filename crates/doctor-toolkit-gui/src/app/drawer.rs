@@ -195,7 +195,7 @@ impl BrowserApp {
                 ui.painter().hline(
                     rect.x_range(),
                     rect.top() + 1.0,
-                    Stroke::new(2.0, theme::ACCENT),
+                    Stroke::new(2.0, theme::FOCUS),
                 );
                 // The top edge resizes.
                 let edge = Rect::from_x_y_ranges(rect.x_range(), rect.top()..=rect.top() + 5.0);

@@ -87,7 +87,7 @@ impl ResourceViewer for ExternalBar {
                 ui.add(
                     egui::Label::new(
                         RichText::new(trf("external.linked", &[("file", &name)]))
-                            .color(crate::changes_view::PENDING),
+                            .color(crate::app::theme::edited(ui)),
                     )
                     .truncate(),
                 )
@@ -159,7 +159,7 @@ impl ResourceViewer for ExternalBar {
                 .unwrap_or_default();
             ui.label(
                 RichText::new(trf("external.linked", &[("file", &name)]))
-                    .color(crate::changes_view::PENDING),
+                    .color(crate::app::theme::edited(ui)),
             )
             .on_hover_text(format!("{}\n{}", link.path.display(), link.state));
             if ui

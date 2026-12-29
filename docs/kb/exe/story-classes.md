@@ -50,7 +50,8 @@ updated: 2026-12-24
 | `0x008F0F40` | читатель атрибутов `AutoSave` | analysis/story.md §2 |
 | `0x008F1230`, `0x008F1160` | обработчик `AutoSave` (`0x008F1230` → `0x008F1160`): автосохранение по сообщению | analysis/story.md §5 |
 | `0x008FD7C0` | читатель атрибутов `HitMission` | analysis/story.md §2 |
-| `0x008FEC30` | обработчик `HitMission` (не разобран) | analysis/story.md §7 |
+| `0x008FEC30` | обработчик `HitMission`: подсказки 1–3, метка цели, связь с человеком (`0x008FDFF0`) | analysis/families.md §7 |
+| `0x008FE9C0` | `HitMission`: человек убит — нужным способом (`on_complete`) или нет (`on_fail`, счётчик) | analysis/families.md §7 |
 | `0x008E1FF0` | читатель атрибутов `DynamicJob` | analysis/story.md §2 |
 | `0x008E5140` | обработчик `DynamicJob` (не разобран) | analysis/story.md §2 |
 | `0x008E6CD0` | читатель атрибутов `DynamicJobInvoker` | analysis/story.md §2 |
@@ -64,7 +65,7 @@ updated: 2026-12-24
 
 ## Что неизвестно
 
-Поведение `HitMission`, `DynamicJob`, `DynamicJobInvoker`, `TestScore`, `UnlockCheck`, `UIHudTutorial`; формат базы очков — см. [вопрос](../questions/story-open-items.md).
+Поведение `DynamicJob`, `DynamicJobInvoker`, `TestScore`, `UnlockCheck`, `UIHudTutorial`; формат базы очков — см. [вопрос](../questions/story-open-items.md).
 
 ## Подробнее
 

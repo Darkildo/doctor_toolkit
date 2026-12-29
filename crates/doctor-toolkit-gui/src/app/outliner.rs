@@ -104,7 +104,7 @@ impl Outline {
         &mut self,
         groups: &[LevelGroup],
         zone_name: &dyn Fn(usize) -> String,
-        mut model_name: impl FnMut(u32) -> String,
+        mut model_name: impl FnMut(u32) -> Option<String>,
     ) {
         let mut zones: Vec<ZoneNode> = Vec::new();
         let mut zone_of: HashMap<usize, usize> = HashMap::new();
@@ -132,21 +132,27 @@ impl Outline {
                     zones[z].classes.len() - 1
                 });
                 let class = &mut zones[z].classes[c];
-                let mut label = if o.name.is_empty() {
-                    format!("{} #{}", class.name, o.index)
-                } else {
-                    o.name.clone()
-                };
-                if let Some(model) = o.model {
-                    let name = model_name(model);
-                    if name != label {
-                        label.push_str(" · ");
-                        label.push_str(&name);
+                // The model says what the object is; its hash only when no
+                // name is known.
+                let model = o.model.map(&mut model_name);
+                let label = match (o.name.is_empty(), model, o.model) {
+                    (true, Some(Some(name)), _) => format!("{name} · #{}", o.index),
+                    (true, _, Some(id)) => format!("{} #{} · {id:08x}", class.name, o.index),
+                    (true, _, None) => format!("{} #{}", class.name, o.index),
+                    (false, Some(Some(name)), _) if name != o.name => {
+                        format!("{} · {name}", o.name)
                     }
-                }
+                    (false, Some(None), Some(id)) => format!("{} · {id:08x}", o.name),
+                    _ => o.name.clone(),
+                };
                 let search = format!(
-                    "{} {} {:08x} {} #{}",
-                    label, class.name, o.class, o.guid, o.index
+                    "{} {} {:08x} {} #{} {}",
+                    label,
+                    class.name,
+                    o.class,
+                    o.guid,
+                    o.index,
+                    o.model.map(|m| format!("{m:08x}")).unwrap_or_default()
                 )
                 .to_lowercase();
                 class.objects.push(ObjEntry {
@@ -455,13 +461,10 @@ fn outliner_ui(
                         return None;
                     };
                     let index = index?;
-                    index
-                        .record(index.locate(loc.stream, loc.resource)?)
-                        .name()
-                        .map(str::to_owned)
+                    let id = index.locate(loc.stream, loc.resource)?;
+                    super::content::catalog::known_name(index, id)
                 })
                 .clone()
-                .unwrap_or_else(|| format!("{model:08x}"))
         });
         outline.built = Some(level.revision());
         outline.seen = None;
@@ -679,7 +682,10 @@ fn row_ui(ui: &mut egui::Ui, outline: &Outline, level: &LevelView, row: Row, ops
     let tail = match (&count, mark) {
         (Some(count), _) => Some((count.clone(), visuals.weak_text_color())),
         (None, Some(Mark::New)) => Some((tr("outliner.new").to_owned(), theme::AXIS_Y)),
-        (None, Some(Mark::Edited)) => Some((tr("outliner.edited").to_owned(), theme::ACCENT)),
+        (None, Some(Mark::Edited)) => Some((
+            tr("outliner.edited").to_owned(),
+            theme::status_in(&visuals, theme::EDITED),
+        )),
         (None, None) => None,
     };
     if let Some((text, tail_color)) = tail {
@@ -933,9 +939,7 @@ mod tests {
             ),
         ];
         let mut o = Outline::default();
-        o.build(&groups, &|s| ["gf2/a", "gf2/b"][s].to_owned(), |id| {
-            format!("{id:08x}")
-        });
+        o.build(&groups, &|s| ["gf2/a", "gf2/b"][s].to_owned(), |_| None);
         o
     }
 
@@ -959,6 +963,34 @@ mod tests {
         assert_eq!(o.objects_of(Node::Class(1, 2)), [r(0, 0), r(0, 2)]);
         o.toggle(Node::Zone(1));
         assert_eq!(o.rows().len(), 2, "folded again");
+    }
+
+    #[test]
+    fn an_object_is_called_by_its_model_and_found_by_the_hash() {
+        let at = Location {
+            stream: 0,
+            resource: 0,
+        };
+        let mut level = LevelGroup::new(at, group(&[1, 1, 1], 0xc0));
+        level.objects[0].model = Some(0xa637_9114);
+        level.objects[1].model = Some(0xfd71_6b4c);
+        let mut o = Outline::default();
+        o.build(&[level], &|_| "a".to_owned(), |id| {
+            (id == 0xa637_9114).then(|| "airplane_small".to_owned())
+        });
+        let labels: Vec<_> = o.zones[0].classes[0]
+            .objects
+            .iter()
+            .map(|e| e.label.as_str())
+            .collect();
+        assert_eq!(labels[0], "airplane_small · #0");
+        assert!(labels[1].ends_with("#1 · fd716b4c"), "{labels:?}");
+        assert!(labels[2].ends_with("#2"), "{labels:?}");
+        for text in ["airplane", "a6379114"] {
+            o.search = text.into();
+            let found = o.rows().iter().filter(|r| matches!(r, Row::Object(..)));
+            assert_eq!(found.count(), 1, "{text}");
+        }
     }
 
     #[test]

@@ -176,7 +176,7 @@ fn object_ui(
         });
         match level.mark(r) {
             Some(Mark::New) => badge(ui, tr("outliner.new"), theme::AXIS_Y),
-            Some(Mark::Edited) => badge(ui, tr("outliner.edited"), theme::ACCENT),
+            Some(Mark::Edited) => badge(ui, tr("outliner.edited"), theme::edited(ui)),
             None => {}
         }
         if locked {
@@ -260,7 +260,7 @@ fn object_ui(
         ui.disable();
     }
     if !state.problem.is_empty() {
-        ui.colored_label(Color32::from_rgb(230, 120, 80), &state.problem);
+        ui.colored_label(ui.visuals().error_fg_color, &state.problem);
     }
 
     let add_open = std::mem::take(&mut level.add.open);

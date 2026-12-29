@@ -15,9 +15,9 @@ use egui::{Color32, RichText, Sense};
 use egui_extras::{Column, TableBuilder};
 
 const ROW_HEIGHT: f32 = 18.0;
-pub const PENDING: Color32 = Color32::from_rgb(0xe0, 0xa0, 0x30);
-pub const APPLIED: Color32 = Color32::from_rgb(0x60, 0xc0, 0x60);
-pub const CONFLICT: Color32 = Color32::from_rgb(0xe0, 0x50, 0x50);
+pub const PENDING: Color32 = crate::app::theme::EDITED;
+pub const APPLIED: Color32 = doctor_toolkit_mods::GOOD;
+pub const CONFLICT: Color32 = doctor_toolkit_mods::BAD;
 
 /// What the user asked the changes window to do.
 pub enum ChangesAction {

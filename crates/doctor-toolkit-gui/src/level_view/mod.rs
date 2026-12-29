@@ -3288,6 +3288,9 @@ impl LevelView {
         }
         self.scene.overlay_lines.extend(self.nav.lines());
         self.scene.overlay_lines.extend(self.cover_lines());
+        if !self.walk.active {
+            self.draw_selection();
+        }
         self.draw_layers(ws);
         let collision = self
             .filter

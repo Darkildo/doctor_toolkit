@@ -1,12 +1,12 @@
 ---
 type: class
-status: partial
-confidence: data
+status: known
+confidence: exe
 editions: ["1.0.789.0"]
-stages: [72, 73]
-sources: ["data/gf2/sim_classes.txt", "data/gf2/simgroup_schema.txt", "data/gf2/logic_schema.toml", "data/gf2/attr_types.toml"]
+stages: [72, 73, 79]
+sources: ["data/gf2/sim_classes.txt", "data/gf2/simgroup_schema.txt", "data/gf2/logic_schema.toml", "data/gf2/attr_types.toml", "data/gf2/class_behavior.toml"]
 tags: [simgroup, class, action]
-updated: 2026-11-16
+updated: 2026-12-29
 ---
 # Класс `ChaseConfigList`
 
@@ -15,7 +15,16 @@ updated: 2026-11-16
 - Хэш класса: `0x6346924e` — SDBM имени `ChaseConfigList` в нижнем регистре.
 - Класс объектов; категория в графе логики: `action`.
 - Пакеты нового объекта, базовый класс первым (в скобках — число атрибутов): [CAttributeHandler](CAttributeHandler.md) (1), [Base](Base.md) (1), [ChaseConfigList](ChaseConfigList.md) (8).
-- Поведение класса (обработчики сообщений, обновление) здесь не описано: см. ручной раздел и карту [логики](../maps/logic.md).
+- Поведение прочитано в коде `godfather2.exe`: раздел «Поведение» ниже.
+
+## Поведение
+
+Уровни погони семьи: до восьми ссылок на ChaseConfig. На список указывает Family.7; уровень выбирается первым, чей интервал жара подходит (0x008FA220).
+
+- Код класса прочитан полностью: конструктор, читатель атрибутов, обработчик сообщений и обновление (`data/gf2/class_behavior.toml`; адреса — издание 1.0.789.0).
+- Код: читатель атрибутов `0x008F7410`.
+- Обновление: нет
+- Когда срабатывает: Не срабатывает.
 
 ## Атрибуты
 
@@ -23,10 +32,29 @@ updated: 2026-11-16
 
 | № | Вид | Роль | Имя | Смысл | Уверенность | Значений |
 |---:|---|---|---|---|---|---:|
-| 0 | guid | ссылка на объект (GUID) | — | [`Ref<ChaseConfig>`](ChaseConfig.md) | роль: data, смысл: data | 7 |
-| 1 | guid | ссылка на объект (GUID) | — | [`Ref<ChaseConfig>`](ChaseConfig.md) | роль: data, смысл: data | 3 |
-| 2 | guid | ссылка на объект (GUID) | — | [`Ref<ChaseConfig>`](ChaseConfig.md) | роль: data, смысл: data | 3 |
-| 3 | guid | ссылка на объект (GUID) | — | [`Ref<ChaseConfig>`](ChaseConfig.md) | роль: data, смысл: data | 3 |
+| 0 | guid | ссылка на объект (GUID) | `config_0` | [`Ref<ChaseConfig>`](ChaseConfig.md) | роль: data, имя: exe, смысл: data | 7 |
+| 1 | guid | ссылка на объект (GUID) | `config_1` | [`Ref<ChaseConfig>`](ChaseConfig.md) | роль: data, имя: exe, смысл: data | 3 |
+| 2 | guid | ссылка на объект (GUID) | `config_2` | [`Ref<ChaseConfig>`](ChaseConfig.md) | роль: data, имя: exe, смысл: data | 3 |
+| 3 | guid | ссылка на объект (GUID) | `config_3` | [`Ref<ChaseConfig>`](ChaseConfig.md) | роль: data, имя: exe, смысл: data | 3 |
+| 4 | — | параметр | `config_4` | — | имя: exe | — |
+| 5 | — | параметр | `config_5` | — | имя: exe | — |
+| 6 | — | параметр | `config_6` | — | имя: exe | — |
+| 7 | — | параметр | `config_7` | — | имя: exe | — |
+
+## Атрибуты по коду
+
+Как значение использует код читателя класса (`data/gf2/class_behavior.toml`): вид — `int`, `float`, `bool` (важно только «ноль или нет»), `flags` (проверяются отдельные биты), `enum`, `hash`, `string`, `guid`, `vec3`, `matrix`, `msg_in` (сообщение, которое объект слушает), `msg_out` (сообщение, которое он шлёт); поле — куда читатель кладёт значение в объекте. Атрибут, которого в пакете объекта нет, читатель получает как 0 или пустую строку. Уверенность `guess` — имя условное.
+
+| № | Имя | Вид по коду | Поле | Что делает | Код | Уверенность |
+|---:|---|---|---|---|---|---|
+| 0 | `config_0` | guid | — | Уровень погони (ChaseConfig). Игра берёт первый по порядку, у которого жар лежит между атрибутами 10 и 11. | `0x008FA220` | exe |
+| 1 | `config_1` | guid | — | Уровень погони (ChaseConfig). Игра берёт первый по порядку, у которого жар лежит между атрибутами 10 и 11. | `0x008FA220` | exe |
+| 2 | `config_2` | guid | — | Уровень погони (ChaseConfig). Игра берёт первый по порядку, у которого жар лежит между атрибутами 10 и 11. | `0x008FA220` | exe |
+| 3 | `config_3` | guid | — | Уровень погони (ChaseConfig). Игра берёт первый по порядку, у которого жар лежит между атрибутами 10 и 11. | `0x008FA220` | exe |
+| 4 | `config_4` | guid | — | Уровень погони (ChaseConfig). Игра берёт первый по порядку, у которого жар лежит между атрибутами 10 и 11. | `0x008FA220` | exe |
+| 5 | `config_5` | guid | — | Уровень погони (ChaseConfig). Игра берёт первый по порядку, у которого жар лежит между атрибутами 10 и 11. | `0x008FA220` | exe |
+| 6 | `config_6` | guid | — | Уровень погони (ChaseConfig). Игра берёт первый по порядку, у которого жар лежит между атрибутами 10 и 11. | `0x008FA220` | exe |
+| 7 | `config_7` | guid | — | Уровень погони (ChaseConfig). Игра берёт первый по порядку, у которого жар лежит между атрибутами 10 и 11. | `0x008FA220` | exe |
 
 ## Подробнее
 
@@ -37,5 +65,5 @@ updated: 2026-11-16
 <!-- kb:manual:begin -->
 ## Заметки
 
-_Пока пусто._
+На список указывает `Family` 7. Разбор — [Полиция](../../analysis/police.md) §3.
 <!-- kb:manual:end -->

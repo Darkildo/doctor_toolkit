@@ -131,9 +131,9 @@ pub fn add_stream(
         return Err(bad("a new stream needs a name, e.g. gf2/doctor/yard"));
     }
     let parent = normalize_stream(p.parent.trim());
-    if game.find_stream(&parent).is_none() {
+    if game.find_stream(&parent).is_none() && ws.new_stream(&parent).is_none() {
         return Err(bad(format!(
-            "parent stream `{parent}` is not a stream of the game"
+            "parent stream `{parent}` is neither in the game nor new"
         )));
     }
     let mut stream = create::new_stream(

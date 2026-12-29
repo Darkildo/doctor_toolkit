@@ -1,12 +1,12 @@
 ---
 type: class
 status: partial
-confidence: data
+confidence: exe
 editions: ["1.0.789.0"]
-stages: [72, 73]
-sources: ["data/gf2/sim_classes.txt", "data/gf2/simgroup_schema.txt", "data/gf2/logic_schema.toml", "data/gf2/attr_types.toml"]
+stages: [72, 73, 79]
+sources: ["data/gf2/sim_classes.txt", "data/gf2/simgroup_schema.txt", "data/gf2/logic_schema.toml", "data/gf2/attr_types.toml", "data/gf2/class_behavior.toml", "data/gf2/tunables.toml"]
 tags: [simgroup, class, action]
-updated: 2026-11-16
+updated: 2026-12-29
 ---
 # Класс `CrimeDefinitions`
 
@@ -15,7 +15,28 @@ updated: 2026-11-16
 - Хэш класса: `0x3379aa6e` — SDBM имени `CrimeDefinitions` в нижнем регистре.
 - Класс объектов; категория в графе логики: `action`.
 - Пакеты нового объекта, базовый класс первым (в скобках — число атрибутов): [CAttributeHandler](CAttributeHandler.md) (1), [Base](Base.md) (1), [CrimeDefinitions](CrimeDefinitions.md) (205).
-- Поведение класса (обработчики сообщений, обновление) здесь не описано: см. ручной раздел и карту [логики](../maps/logic.md).
+- Поведение прочитано в коде `godfather2.exe`: раздел «Поведение» ниже.
+
+## Поведение
+
+Правила полиции одного города: пороги вызова, взятка, значки зон и 22 вида преступлений по восемь чисел. Сам объект ничего не решает: числа читает CrimeManager (*0x0112AA1C). Объект на город, у трёх городов игры отличаются город, семья, машина и преступление 5 (включено только в Майами). Для каждого вида код держит ещё два флага в таблице 0x00E52478: бит 0 (1) — нужен свидетель, бит 1 (2) — свидетель должен видеть место.
+
+- Код класса прочитан полностью: конструктор, читатель атрибутов, обработчик сообщений и обновление (`data/gf2/class_behavior.toml`; адреса — издание 1.0.789.0).
+- Код: конструктор `0x00784980`, читатель атрибутов `0x00784FC0`, обработчик сообщений `0x00784DD0`.
+- Обновление: нет: сроки преступлений и зон считает CrimeManager в 0x00787B20
+- Когда срабатывает: Не срабатывает: это таблица.
+
+Реакции обработчика сообщений:
+
+| Сообщение | Что делает | Шлёт | Код |
+|---|---|---|---|
+| `iMsgStoreEntity` | 0x00784D10: запись 0x8A259734 хранилища состояния (8 байт, бит сохранения 0x0043D5C0(1)): сколько секунд ещё действует взятка (+0x7C минус время игры, не меньше 0) и полный срок (+0x80). Запись есть и без взятки — тогда в ней нули. | — | `0x00784D10` |
+| `iMsgRestoreEntity` | 0x00784D80: если запись 0x8A259734 есть — +0x7C = остаток плюс время игры, +0x80 = полный срок. | — | `0x00784D80` |
+
+Что не выяснено:
+
+- Кто сообщает о преступлениях 7, 12, 14 и 18, не найдено: в коде нет вызова 0x00787700 с этими числами и в файлах нет таких WitnessCrime.
+- Что значит бит 0 слова +0x1F54 у NPC (отличает преступление 6 от 5), не прочитано.
 
 ## Атрибуты
 
@@ -23,131 +44,434 @@ updated: 2026-11-16
 
 | № | Вид | Роль | Имя | Смысл | Уверенность | Значений |
 |---:|---|---|---|---|---|---:|
-| 0 | hash | — | — | [`Enum<city>`](../enums/city.md) | смысл: data | 3 |
-| 1 | hash | — | — | [`Enum<family>`](../enums/family.md) | смысл: data | 3 |
-| 2 | float | — | — | — | — | 3 |
-| 3 | float | — | — | — | — | 3 |
-| 4 | float | — | — | — | — | 3 |
-| 5 | float | — | — | — | — | 3 |
-| 7 | int | — | — | — | — | 3 |
-| 8 | int | — | — | — | — | 3 |
-| 9 | int | — | — | — | — | 3 |
-| 10 | float | — | — | — | — | 3 |
-| 11 | float | — | — | — | — | 3 |
-| 12 | float | — | — | — | — | 3 |
-| 13 | float | — | — | — | — | 3 |
-| 14 | float | — | — | — | — | 3 |
-| 15 | guid | ссылка на объект (GUID) | — | [`Ref<AICarBehavior>`](AICarBehavior.md) | роль: data, смысл: data | 3 |
-| 16 | float | — | — | — | — | 3 |
-| 17 | guid | ссылка на ресурс | — | [`Res<vfx>`](../resources/vfx.md) | роль: data, смысл: data | 3 |
-| 18 | float | — | — | — | — | 3 |
-| 19 | guid | ссылка на ресурс | — | [`Res<vfx>`](../resources/vfx.md) | роль: data, смысл: data | 3 |
-| 20 | float | — | — | — | — | 3 |
-| 21 | guid | ссылка на ресурс | — | [`Res<vfx>`](../resources/vfx.md) | роль: data, смысл: data | 3 |
-| 22 | guid | ссылка на ресурс | — | [`Res<vfx>`](../resources/vfx.md) | роль: data, смысл: data | 3 |
-| 23 | float | — | — | — | — | 3 |
-| 24 | guid | ссылка на ресурс | — | [`Res<vfx>`](../resources/vfx.md) | роль: data, смысл: data | 3 |
-| 25 | float | — | — | — | — | 3 |
-| 26 | guid | ссылка на ресурс | — | [`Res<vfx>`](../resources/vfx.md) | роль: data, смысл: data | 3 |
-| 36 | float | — | — | — | — | 3 |
-| 44 | float | — | — | — | — | 3 |
-| 45 | float | — | — | — | — | 3 |
-| 46 | float | — | — | — | — | 3 |
-| 47 | float | — | — | — | — | 3 |
-| 48 | float | — | — | — | — | 3 |
-| 49 | float | — | — | — | — | 3 |
-| 50 | float | — | — | — | — | 3 |
-| 51 | float | — | — | — | — | 3 |
-| 52 | float | — | — | — | — | 3 |
-| 53 | float | — | — | — | — | 3 |
-| 54 | float | — | — | — | — | 3 |
-| 56 | float | — | — | — | — | 3 |
-| 57 | float | — | — | — | — | 3 |
-| 58 | float | — | — | — | — | 3 |
-| 60 | float | — | — | — | — | 3 |
-| 67 | float | — | — | — | — | 1 |
-| 68 | float | — | — | — | — | 3 |
-| 70 | float | — | — | — | — | 1 |
-| 71 | float | — | — | — | — | 1 |
-| 72 | float | — | — | — | — | 1 |
-| 73 | float | — | — | — | — | 1 |
-| 74 | float | — | — | — | — | 1 |
-| 76 | float | — | — | — | — | 3 |
-| 84 | float | — | — | — | — | 3 |
-| 92 | float | — | — | — | — | 3 |
-| 93 | float | — | — | — | — | 3 |
-| 94 | float | — | — | — | — | 3 |
-| 95 | float | — | — | — | — | 3 |
-| 96 | float | — | — | — | — | 3 |
-| 97 | float | — | — | — | — | 3 |
-| 100 | float | — | — | — | — | 3 |
-| 102 | float | — | — | — | — | 3 |
-| 103 | float | — | — | — | — | 3 |
-| 104 | float | — | — | — | — | 3 |
-| 105 | float | — | — | — | — | 3 |
-| 108 | float | — | — | — | — | 3 |
-| 109 | float | — | — | — | — | 3 |
-| 110 | float | — | — | — | — | 3 |
-| 111 | float | — | — | — | — | 3 |
-| 112 | float | — | — | — | — | 3 |
-| 113 | float | — | — | — | — | 3 |
-| 116 | float | — | — | — | — | 3 |
-| 117 | float | — | — | — | — | 3 |
-| 118 | float | — | — | — | — | 3 |
-| 119 | float | — | — | — | — | 3 |
-| 120 | float | — | — | — | — | 3 |
-| 121 | float | — | — | — | — | 3 |
-| 124 | float | — | — | — | — | 3 |
-| 126 | float | — | — | — | — | 3 |
-| 127 | float | — | — | — | — | 3 |
-| 128 | float | — | — | — | — | 3 |
-| 129 | float | — | — | — | — | 3 |
-| 130 | float | — | — | — | — | 3 |
-| 131 | float | — | — | — | — | 3 |
-| 132 | float | — | — | — | — | 3 |
-| 133 | float | — | — | — | — | 3 |
-| 134 | float | — | — | — | — | 3 |
-| 135 | float | — | — | — | — | 3 |
-| 136 | float | — | — | — | — | 3 |
-| 137 | float | — | — | — | — | 3 |
-| 140 | float | — | — | — | — | 3 |
-| 141 | float | — | — | — | — | 3 |
-| 142 | float | — | — | — | — | 3 |
-| 143 | float | — | — | — | — | 3 |
-| 144 | float | — | — | — | — | 3 |
-| 145 | float | — | — | — | — | 3 |
-| 146 | float | — | — | — | — | 3 |
-| 148 | float | — | — | — | — | 3 |
-| 149 | float | — | — | — | — | 3 |
-| 150 | float | — | — | — | — | 3 |
-| 151 | float | — | — | — | — | 3 |
-| 152 | float | — | — | — | — | 3 |
-| 153 | float | — | — | — | — | 3 |
-| 156 | float | — | — | — | — | 3 |
-| 157 | float | — | — | — | — | 3 |
-| 158 | float | — | — | — | — | 3 |
-| 159 | float | — | — | — | — | 3 |
-| 160 | float | — | — | — | — | 3 |
-| 161 | float | — | — | — | — | 3 |
-| 164 | float | — | — | — | — | 3 |
-| 165 | float | — | — | — | — | 3 |
-| 166 | float | — | — | — | — | 3 |
-| 167 | float | — | — | — | — | 3 |
-| 168 | float | — | — | — | — | 3 |
-| 169 | float | — | — | — | — | 3 |
-| 170 | float | — | — | — | — | 3 |
-| 171 | float | — | — | — | — | 3 |
-| 172 | float | — | — | — | — | 3 |
-| 180 | float | — | — | — | — | 3 |
-| 188 | float | — | — | — | — | 3 |
-| 196 | float | — | — | — | — | 3 |
-| 198 | float | — | — | — | — | 3 |
-| 199 | float | — | — | — | — | 3 |
-| 200 | float | — | — | — | — | 3 |
-| 201 | float | — | — | — | — | 3 |
-| 202 | float | — | — | — | — | 3 |
-| 203 | float | — | — | — | — | 3 |
-| 204 | float | — | — | — | — | 3 |
+| 0 | hash | параметр | `city` | [`Enum<city>`](../enums/city.md) | имя: exe, смысл: data | 3 |
+| 1 | hash | параметр | `law_family` | [`Enum<family>`](../enums/family.md) | имя: exe, смысл: data | 3 |
+| 2 | float | параметр | `foot_heat_min` | — | имя: exe | 3 |
+| 3 | float | параметр | `car_heat_min` | — | имя: exe | 3 |
+| 4 | float | параметр | `foot_heat_max` | — | имя: exe | 3 |
+| 5 | float | параметр | `car_heat_max` | — | имя: exe | 3 |
+| 6 | — | параметр | `marker_heat_min` | — | имя: exe | — |
+| 7 | int | параметр | `max_officers` | — | имя: exe | 3 |
+| 8 | int | параметр | `max_cars` | — | имя: exe | 3 |
+| 9 | int | параметр | `max_witnesses` | — | имя: exe | 3 |
+| 10 | float | параметр | `response_delay` | `Seconds` | имя: exe, смысл: exe | 3 |
+| 11 | float | параметр | `bribe_duration` | `Seconds` | имя: exe, смысл: exe | 3 |
+| 12 | float | параметр | `bribe_total_message` | `Seconds` | имя: exe, смысл: exe | 3 |
+| 13 | float | параметр | `unsafe_heat` | — | имя: exe | 3 |
+| 14 | float | параметр | `zone_leave_margin` | — | имя: exe | 3 |
+| 15 | guid | ссылка на объект (GUID) | `police_car` | [`Ref<AICarBehavior>`](AICarBehavior.md) | роль: data, имя: exe, смысл: data | 3 |
+| 16 | float | параметр | `own_venue_distance` | — | имя: exe | 3 |
+| 17 | guid | ссылка на ресурс | `zone_vfx_unseen_low` | [`Res<vfx>`](../resources/vfx.md) | роль: data, имя: exe, смысл: data | 3 |
+| 18 | float | параметр | `zone_percent_unseen_low` | — | имя: exe | 3 |
+| 19 | guid | ссылка на ресурс | `zone_vfx_unseen_mid` | [`Res<vfx>`](../resources/vfx.md) | роль: data, имя: exe, смысл: data | 3 |
+| 20 | float | параметр | `zone_percent_unseen_mid` | — | имя: exe | 3 |
+| 21 | guid | ссылка на ресурс | `zone_vfx_unseen_high` | [`Res<vfx>`](../resources/vfx.md) | роль: data, имя: exe, смысл: data | 3 |
+| 22 | guid | ссылка на ресурс | `zone_vfx_seen_low` | [`Res<vfx>`](../resources/vfx.md) | роль: data, имя: exe, смысл: data | 3 |
+| 23 | float | параметр | `zone_percent_seen_low` | — | имя: exe | 3 |
+| 24 | guid | ссылка на ресурс | `zone_vfx_seen_mid` | [`Res<vfx>`](../resources/vfx.md) | роль: data, имя: exe, смысл: data | 3 |
+| 25 | float | параметр | `zone_percent_seen_mid` | — | имя: exe | 3 |
+| 26 | guid | ссылка на ресурс | `zone_vfx_seen_high` | [`Res<vfx>`](../resources/vfx.md) | роль: data, имя: exe, смысл: data | 3 |
+| 27 | — | параметр | `map_vfx_unseen` | — | имя: exe | — |
+| 28 | — | параметр | `map_vfx_seen` | — | имя: exe | — |
+| 29 | — | параметр | `see_flee_witnesses` | — | имя: exe | — |
+| 30 | — | параметр | `see_flee_radius` | — | имя: exe | — |
+| 31 | — | параметр | `see_flee_radius_add` | — | имя: exe | — |
+| 32 | — | параметр | `see_flee_heat` | — | имя: exe | — |
+| 33 | — | параметр | `see_flee_lifetime` | — | имя: exe | — |
+| 34 | — | параметр | `see_flee_repeat_time` | — | имя: exe | — |
+| 35 | — | параметр | `see_flee_repeat_distance` | — | имя: exe | — |
+| 36 | float | параметр | `see_flee_witness_distance` | — | имя: exe | 3 |
+| 37 | — | параметр | `gunshot_witnesses` | — | имя: exe | — |
+| 38 | — | параметр | `gunshot_radius` | — | имя: exe | — |
+| 39 | — | параметр | `gunshot_radius_add` | — | имя: exe | — |
+| 40 | — | параметр | `gunshot_heat` | — | имя: exe | — |
+| 41 | — | параметр | `gunshot_lifetime` | — | имя: exe | — |
+| 42 | — | параметр | `gunshot_repeat_time` | — | имя: exe | — |
+| 43 | — | параметр | `gunshot_repeat_distance` | — | имя: exe | — |
+| 44 | float | параметр | `gunshot_witness_distance` | — | имя: exe | 3 |
+| 45 | float | параметр | `explosion_witnesses` | — | имя: exe | 3 |
+| 46 | float | параметр | `explosion_radius` | — | имя: exe | 3 |
+| 47 | float | параметр | `explosion_radius_add` | — | имя: exe | 3 |
+| 48 | float | параметр | `explosion_heat` | — | имя: exe | 3 |
+| 49 | float | параметр | `explosion_lifetime` | `Seconds` | имя: exe, смысл: exe | 3 |
+| 50 | float | параметр | `explosion_repeat_time` | `Seconds` | имя: exe, смысл: exe | 3 |
+| 51 | float | параметр | `explosion_repeat_distance` | — | имя: exe | 3 |
+| 52 | float | параметр | `explosion_witness_distance` | — | имя: exe | 3 |
+| 53 | float | параметр | `robbery_witnesses` | — | имя: exe | 3 |
+| 54 | float | параметр | `robbery_radius` | — | имя: exe | 3 |
+| 55 | — | параметр | `robbery_radius_add` | — | имя: exe | — |
+| 56 | float | параметр | `robbery_heat` | — | имя: exe | 3 |
+| 57 | float | параметр | `robbery_lifetime` | `Seconds` | имя: exe, смысл: exe | 3 |
+| 58 | float | параметр | `robbery_repeat_time` | `Seconds` | имя: exe, смысл: exe | 3 |
+| 59 | — | параметр | `robbery_repeat_distance` | — | имя: exe | — |
+| 60 | float | параметр | `robbery_witness_distance` | — | имя: exe | 3 |
+| 61 | — | параметр | `weapon_witnesses` | — | имя: exe | — |
+| 62 | — | параметр | `weapon_radius` | — | имя: exe | — |
+| 63 | — | параметр | `weapon_radius_add` | — | имя: exe | — |
+| 64 | — | параметр | `weapon_heat` | — | имя: exe | — |
+| 65 | — | параметр | `weapon_lifetime` | — | имя: exe | — |
+| 66 | — | параметр | `weapon_repeat_time` | — | имя: exe | — |
+| 67 | float | параметр | `weapon_repeat_distance` | — | имя: exe | 1 |
+| 68 | float | параметр | `weapon_witness_distance` | — | имя: exe | 3 |
+| 69 | — | параметр | `fight_witnesses` | — | имя: exe | — |
+| 70 | float | параметр | `fight_radius` | — | имя: exe | 1 |
+| 71 | float | параметр | `fight_radius_add` | — | имя: exe | 1 |
+| 72 | float | параметр | `fight_heat` | — | имя: exe | 1 |
+| 73 | float | параметр | `fight_lifetime` | `Seconds` | имя: exe, смысл: exe | 1 |
+| 74 | float | параметр | `fight_repeat_time` | `Seconds` | имя: exe, смысл: exe | 1 |
+| 75 | — | параметр | `fight_repeat_distance` | — | имя: exe | — |
+| 76 | float | параметр | `fight_witness_distance` | — | имя: exe | 3 |
+| 77 | — | параметр | `fight_flagged_witnesses` | — | имя: exe | — |
+| 78 | — | параметр | `fight_flagged_radius` | — | имя: exe | — |
+| 79 | — | параметр | `fight_flagged_radius_add` | — | имя: exe | — |
+| 80 | — | параметр | `fight_flagged_heat` | — | имя: exe | — |
+| 81 | — | параметр | `fight_flagged_lifetime` | — | имя: exe | — |
+| 82 | — | параметр | `fight_flagged_repeat_time` | — | имя: exe | — |
+| 83 | — | параметр | `fight_flagged_repeat_distance` | — | имя: exe | — |
+| 84 | float | параметр | `fight_flagged_witness_distance` | — | имя: exe | 3 |
+| 85 | — | параметр | `crime_7_witnesses` | — | имя: exe | — |
+| 86 | — | параметр | `crime_7_radius` | — | имя: exe | — |
+| 87 | — | параметр | `crime_7_radius_add` | — | имя: exe | — |
+| 88 | — | параметр | `crime_7_heat` | — | имя: exe | — |
+| 89 | — | параметр | `crime_7_lifetime` | — | имя: exe | — |
+| 90 | — | параметр | `crime_7_repeat_time` | — | имя: exe | — |
+| 91 | — | параметр | `crime_7_repeat_distance` | — | имя: exe | — |
+| 92 | float | параметр | `crime_7_witness_distance` | — | имя: exe | 3 |
+| 93 | float | параметр | `death_witnesses` | — | имя: exe | 3 |
+| 94 | float | параметр | `death_radius` | — | имя: exe | 3 |
+| 95 | float | параметр | `death_radius_add` | — | имя: exe | 3 |
+| 96 | float | параметр | `death_heat` | — | имя: exe | 3 |
+| 97 | float | параметр | `death_lifetime` | `Seconds` | имя: exe, смысл: exe | 3 |
+| 98 | — | параметр | `death_repeat_time` | — | имя: exe | — |
+| 99 | — | параметр | `death_repeat_distance` | — | имя: exe | — |
+| 100 | float | параметр | `death_witness_distance` | — | имя: exe | 3 |
+| 101 | — | параметр | `death_gangster_witnesses` | — | имя: exe | — |
+| 102 | float | параметр | `death_gangster_radius` | — | имя: exe | 3 |
+| 103 | float | параметр | `death_gangster_radius_add` | — | имя: exe | 3 |
+| 104 | float | параметр | `death_gangster_heat` | — | имя: exe | 3 |
+| 105 | float | параметр | `death_gangster_lifetime` | `Seconds` | имя: exe, смысл: exe | 3 |
+| 106 | — | параметр | `death_gangster_repeat_time` | — | имя: exe | — |
+| 107 | — | параметр | `death_gangster_repeat_distance` | — | имя: exe | — |
+| 108 | float | параметр | `death_gangster_witness_distance` | — | имя: exe | 3 |
+| 109 | float | параметр | `death_law_witnesses` | — | имя: exe | 3 |
+| 110 | float | параметр | `death_law_radius` | — | имя: exe | 3 |
+| 111 | float | параметр | `death_law_radius_add` | — | имя: exe | 3 |
+| 112 | float | параметр | `death_law_heat` | — | имя: exe | 3 |
+| 113 | float | параметр | `death_law_lifetime` | `Seconds` | имя: exe, смысл: exe | 3 |
+| 114 | — | параметр | `death_law_repeat_time` | — | имя: exe | — |
+| 115 | — | параметр | `death_law_repeat_distance` | — | имя: exe | — |
+| 116 | float | параметр | `death_law_witness_distance` | — | имя: exe | 3 |
+| 117 | float | параметр | `death_flagged_witnesses` | — | имя: exe | 3 |
+| 118 | float | параметр | `death_flagged_radius` | — | имя: exe | 3 |
+| 119 | float | параметр | `death_flagged_radius_add` | — | имя: exe | 3 |
+| 120 | float | параметр | `death_flagged_heat` | — | имя: exe | 3 |
+| 121 | float | параметр | `death_flagged_lifetime` | `Seconds` | имя: exe, смысл: exe | 3 |
+| 122 | — | параметр | `death_flagged_repeat_time` | — | имя: exe | — |
+| 123 | — | параметр | `death_flagged_repeat_distance` | — | имя: exe | — |
+| 124 | float | параметр | `death_flagged_witness_distance` | — | имя: exe | 3 |
+| 125 | — | параметр | `crime_12_witnesses` | — | имя: exe | — |
+| 126 | float | параметр | `crime_12_radius` | — | имя: exe | 3 |
+| 127 | float | параметр | `crime_12_radius_add` | — | имя: exe | 3 |
+| 128 | float | параметр | `crime_12_heat` | — | имя: exe | 3 |
+| 129 | float | параметр | `crime_12_lifetime` | `Seconds` | имя: exe, смысл: exe | 3 |
+| 130 | float | параметр | `crime_12_repeat_time` | `Seconds` | имя: exe, смысл: exe | 3 |
+| 131 | float | параметр | `crime_12_repeat_distance` | — | имя: exe | 3 |
+| 132 | float | параметр | `crime_12_witness_distance` | — | имя: exe | 3 |
+| 133 | float | параметр | `mission_witnesses` | — | имя: exe | 3 |
+| 134 | float | параметр | `mission_radius` | — | имя: exe | 3 |
+| 135 | float | параметр | `mission_radius_add` | — | имя: exe | 3 |
+| 136 | float | параметр | `mission_heat` | — | имя: exe | 3 |
+| 137 | float | параметр | `mission_lifetime` | `Seconds` | имя: exe, смысл: exe | 3 |
+| 138 | — | параметр | `mission_repeat_time` | — | имя: exe | — |
+| 139 | — | параметр | `mission_repeat_distance` | — | имя: exe | — |
+| 140 | float | параметр | `mission_witness_distance` | — | имя: exe | 3 |
+| 141 | float | параметр | `crime_14_witnesses` | — | имя: exe | 3 |
+| 142 | float | параметр | `crime_14_radius` | — | имя: exe | 3 |
+| 143 | float | параметр | `crime_14_radius_add` | — | имя: exe | 3 |
+| 144 | float | параметр | `crime_14_heat` | — | имя: exe | 3 |
+| 145 | float | параметр | `crime_14_lifetime` | `Seconds` | имя: exe, смысл: exe | 3 |
+| 146 | float | параметр | `crime_14_repeat_time` | `Seconds` | имя: exe, смысл: exe | 3 |
+| 147 | — | параметр | `crime_14_repeat_distance` | — | имя: exe | — |
+| 148 | float | параметр | `crime_14_witness_distance` | — | имя: exe | 3 |
+| 149 | float | параметр | `death_damage3_witnesses` | — | имя: exe | 3 |
+| 150 | float | параметр | `death_damage3_radius` | — | имя: exe | 3 |
+| 151 | float | параметр | `death_damage3_radius_add` | — | имя: exe | 3 |
+| 152 | float | параметр | `death_damage3_heat` | — | имя: exe | 3 |
+| 153 | float | параметр | `death_damage3_lifetime` | `Seconds` | имя: exe, смысл: exe | 3 |
+| 154 | — | параметр | `death_damage3_repeat_time` | — | имя: exe | — |
+| 155 | — | параметр | `death_damage3_repeat_distance` | — | имя: exe | — |
+| 156 | float | параметр | `death_damage3_witness_distance` | — | имя: exe | 3 |
+| 157 | float | параметр | `death_damage3_flagged_witnesses` | — | имя: exe | 3 |
+| 158 | float | параметр | `death_damage3_flagged_radius` | — | имя: exe | 3 |
+| 159 | float | параметр | `death_damage3_flagged_radius_add` | — | имя: exe | 3 |
+| 160 | float | параметр | `death_damage3_flagged_heat` | — | имя: exe | 3 |
+| 161 | float | параметр | `death_damage3_flagged_lifetime` | `Seconds` | имя: exe, смысл: exe | 3 |
+| 162 | — | параметр | `death_damage3_flagged_repeat_time` | — | имя: exe | — |
+| 163 | — | параметр | `death_damage3_flagged_repeat_distance` | — | имя: exe | — |
+| 164 | float | параметр | `death_damage3_flagged_witness_distance` | — | имя: exe | 3 |
+| 165 | float | параметр | `hijack_witnesses` | — | имя: exe | 3 |
+| 166 | float | параметр | `hijack_radius` | — | имя: exe | 3 |
+| 167 | float | параметр | `hijack_radius_add` | — | имя: exe | 3 |
+| 168 | float | параметр | `hijack_heat` | — | имя: exe | 3 |
+| 169 | float | параметр | `hijack_lifetime` | `Seconds` | имя: exe, смысл: exe | 3 |
+| 170 | float | параметр | `hijack_repeat_time` | `Seconds` | имя: exe, смысл: exe | 3 |
+| 171 | float | параметр | `hijack_repeat_distance` | — | имя: exe | 3 |
+| 172 | float | параметр | `hijack_witness_distance` | — | имя: exe | 3 |
+| 173 | — | параметр | `crime_18_witnesses` | — | имя: exe | — |
+| 174 | — | параметр | `crime_18_radius` | — | имя: exe | — |
+| 175 | — | параметр | `crime_18_radius_add` | — | имя: exe | — |
+| 176 | — | параметр | `crime_18_heat` | — | имя: exe | — |
+| 177 | — | параметр | `crime_18_lifetime` | — | имя: exe | — |
+| 178 | — | параметр | `crime_18_repeat_time` | — | имя: exe | — |
+| 179 | — | параметр | `crime_18_repeat_distance` | — | имя: exe | — |
+| 180 | float | параметр | `crime_18_witness_distance` | — | имя: exe | 3 |
+| 181 | — | параметр | `crime_19_witnesses` | — | имя: exe | — |
+| 182 | — | параметр | `crime_19_radius` | — | имя: exe | — |
+| 183 | — | параметр | `crime_19_radius_add` | — | имя: exe | — |
+| 184 | — | параметр | `crime_19_heat` | — | имя: exe | — |
+| 185 | — | параметр | `crime_19_lifetime` | — | имя: exe | — |
+| 186 | — | параметр | `crime_19_repeat_time` | — | имя: exe | — |
+| 187 | — | параметр | `crime_19_repeat_distance` | — | имя: exe | — |
+| 188 | float | параметр | `crime_19_witness_distance` | — | имя: exe | 3 |
+| 189 | — | параметр | `police_car_hit_witnesses` | — | имя: exe | — |
+| 190 | — | параметр | `police_car_hit_radius` | — | имя: exe | — |
+| 191 | — | параметр | `police_car_hit_radius_add` | — | имя: exe | — |
+| 192 | — | параметр | `police_car_hit_heat` | — | имя: exe | — |
+| 193 | — | параметр | `police_car_hit_lifetime` | — | имя: exe | — |
+| 194 | — | параметр | `police_car_hit_repeat_time` | — | имя: exe | — |
+| 195 | — | параметр | `police_car_hit_repeat_distance` | — | имя: exe | — |
+| 196 | float | параметр | `police_car_hit_witness_distance` | — | имя: exe | 3 |
+| 197 | — | параметр | `police_attacked_witnesses` | — | имя: exe | — |
+| 198 | float | параметр | `police_attacked_radius` | — | имя: exe | 3 |
+| 199 | float | параметр | `police_attacked_radius_add` | — | имя: exe | 3 |
+| 200 | float | параметр | `police_attacked_heat` | — | имя: exe | 3 |
+| 201 | float | параметр | `police_attacked_lifetime` | `Seconds` | имя: exe, смысл: exe | 3 |
+| 202 | float | параметр | `police_attacked_repeat_time` | `Seconds` | имя: exe, смысл: exe | 3 |
+| 203 | float | параметр | `police_attacked_repeat_distance` | — | имя: exe | 3 |
+| 204 | float | параметр | `police_attacked_witness_distance` | — | имя: exe | 3 |
+
+## Атрибуты по коду
+
+Как значение использует код читателя класса (`data/gf2/class_behavior.toml`): вид — `int`, `float`, `bool` (важно только «ноль или нет»), `flags` (проверяются отдельные биты), `enum`, `hash`, `string`, `guid`, `vec3`, `matrix`, `msg_in` (сообщение, которое объект слушает), `msg_out` (сообщение, которое он шлёт); поле — куда читатель кладёт значение в объекте. Атрибут, которого в пакете объекта нет, читатель получает как 0 или пустую строку. Уверенность `guess` — имя условное.
+
+| № | Имя | Вид по коду | Поле | Что делает | Код | Уверенность |
+|---:|---|---|---|---|---|---|
+| 0 | `city` | hash | `+0x84` | Город, для которого действует объект. По сообщению о смене города CrimeManager ищет объект с этим хэшем (0x00786690); без него преступления в городе не учитываются вовсе. | `0x00786690` | exe |
+| 1 | `law_family` | hash | `+0x88` | Семья закона города (Family.1). Её атрибут 7 даёт ChaseConfigList — уровни погони; по ней же подбираются офицеры (0x0078EC90). | `0x00782C90` | exe |
+| 2 | `foot_heat_min` | float | `+0x50` | Жар зоны, с которого по её вызову появляются полицейские на улице. Меньшее из атрибутов 2 и 3 — порог, с которого зона считается активной (0x00786660). | `0x00785F20` | exe |
+| 3 | `car_heat_min` | float | `+0x54` | То же для полицейских машин. | `0x00785F20` | exe |
+| 4 | `foot_heat_max` | float | `+0x58` | Жар, при котором пеших полицейских столько, сколько в атрибуте 7. Между порогами число растёт по прямой: доля предела, округлённая вниз, плюс один. Большее из атрибутов 4 и 5 — 100 % для значков зоны. | `0x00785F20` | exe |
+| 5 | `car_heat_max` | float | `+0x5C` | То же для машин и атрибута 8. | `0x00785F20` | exe |
+| 6 | `marker_heat_min` | float | `+0x78` | Значок зоны показывается, пока жар больше этого числа (0x00788720). В файлах игры не записан — ноль. | `0x00785780` | exe |
+| 7 | `max_officers` | int | `+0x8C` | Наибольшее число пеших полицейских по вызову зоны. | `0x00786230` | exe |
+| 8 | `max_cars` | int | `+0x90` | Наибольшее число полицейских машин по вызову зоны. | `0x00786230` | exe |
+| 9 | `max_witnesses` | int | `+0x94` | Сколько свидетелей у зоны могут одновременно быть заняты преступлением. | `0x00785B70` | exe |
+| 10 | `response_delay` | float, секунды | `+0x60` | Секунды между преступлением, после которого жар зоны достиг порога, и приездом полиции: раньше зона не становится активной. | `0x007883E0` | exe |
+| 11 | `bribe_duration` | float, секунды | `+0x64` | Сколько секунд после взятки преступления семьи игрока не учитываются. Срок в +0x7C всегда берётся отсюда. | `0x00784720` | exe |
+| 12 | `bribe_total_message` | float, секунды | `+0x68` | Полная длина взятки в +0x80, когда её дают сообщением iMsgBribeCops (флаг 1); нужна только полосе на экране (0x00784790). Срок всё равно берётся из атрибута 11, поэтому 800 в файлах на деле не действует. | `0x00784720` | exe |
+| 13 | `unsafe_heat` | float | `+0x6C` | Жар зоны, с которого место считается опасным (0x00787260, спрашивает 0x00718C60). | `0x00787260` | exe |
+| 14 | `zone_leave_margin` | float | `+0x70` | Метры, на которые зона шире своего радиуса при проверке, в ней ли игрок. | `0x00785C70` | exe |
+| 15 | `police_car` | guid | `+0x98` | Полицейская машина города (AICarBehavior), которую вызывает зона. | `0x00786230` | exe |
+| 16 | `own_venue_distance` | float | `+0x74` | Метры до ближайшего заведения семьи игрока, ближе которых полиция по вызову не появляется; хранится квадрат, −1 выключает. В игре везде −1. | `0x00786E90` | exe |
+| 17 | `zone_vfx_unseen_low` | guid | — | Эффект значка зоны, пока полиция не знает, что игрок виновен, нижняя ступень. | `0x00784E10` | exe |
+| 18 | `zone_percent_unseen_low` | float | — | До какого процента жара (от большего из атрибутов 4 и 5) показывается нижняя ступень, пока полиция не знает, что игрок виновен. | `0x00784E10` | exe |
+| 19 | `zone_vfx_unseen_mid` | guid | — | Эффект значка зоны, пока полиция не знает, что игрок виновен, средняя ступень. | `0x00784E10` | exe |
+| 20 | `zone_percent_unseen_mid` | float | — | До какого процента жара показывается средняя ступень, пока полиция не знает, что игрок виновен. | `0x00784E10` | exe |
+| 21 | `zone_vfx_unseen_high` | guid | — | Эффект значка зоны, пока полиция не знает, что игрок виновен, верхняя ступень. | `0x00784E10` | exe |
+| 22 | `zone_vfx_seen_low` | guid | — | Эффект значка зоны, пока полиция видела игрока, нижняя ступень. | `0x00784E10` | exe |
+| 23 | `zone_percent_seen_low` | float | — | До какого процента жара (от большего из атрибутов 4 и 5) показывается нижняя ступень, пока полиция видела игрока. | `0x00784E10` | exe |
+| 24 | `zone_vfx_seen_mid` | guid | — | Эффект значка зоны, пока полиция видела игрока, средняя ступень. | `0x00784E10` | exe |
+| 25 | `zone_percent_seen_mid` | float | — | До какого процента жара показывается средняя ступень, пока полиция видела игрока. | `0x00784E10` | exe |
+| 26 | `zone_vfx_seen_high` | guid | — | Эффект значка зоны, пока полиция видела игрока, верхняя ступень. | `0x00784E10` | exe |
+| 27 | `map_vfx_unseen` | guid | `+0x120` | Второй эффект зоны, пока полиция не знает игрока; в файлах игры не записан. | `0x00784EC0` | exe |
+| 28 | `map_vfx_seen` | guid | `+0x130` | Второй эффект зоны, когда полиция видела игрока; в файлах игры не записан. | `0x00784EC0` | exe |
+| 29 | `see_flee_witnesses` | float | `+0x144` | Преступление 0 (драка: стимул SEE_FLEE): сколько свидетелей может быть у одного преступления. | `0x00785B70` | exe |
+| 30 | `see_flee_radius` | float | `+0x148` | Преступление 0 (драка: стимул SEE_FLEE): радиус зоны в метрах, если это преступление в ней первое. | `0x00788920` | exe |
+| 31 | `see_flee_radius_add` | float | `+0x14C` | Преступление 0 (драка: стимул SEE_FLEE): на сколько метров зону расширяет следующее преступление. | `0x00788920` | exe |
+| 32 | `see_flee_heat` | float | `+0x150` | Преступление 0 (драка: стимул SEE_FLEE): сколько жара преступление даёт зоне. | `0x00788920` | exe |
+| 33 | `see_flee_lifetime` | float, секунды | `+0x154` | Преступление 0 (драка: стимул SEE_FLEE): сколько секунд преступление помнят; по истечении его жар и радиус снимаются разом. 0 и меньше — преступление выключено. | `0x00788F30` | exe |
+| 34 | `see_flee_repeat_time` | float, секунды | `+0x158` | Преступление 0 (драка: стимул SEE_FLEE): секунды, в которые такое же преступление того же виновного рядом не считается новым; −1 — всегда. | `0x00788430` | exe |
+| 35 | `see_flee_repeat_distance` | float | `+0x15C` | Преступление 0 (драка: стимул SEE_FLEE): метры, ближе которых такое же преступление не считается новым (хранится квадрат); −1 — любые. | `0x00788430` | exe |
+| 36 | `see_flee_witness_distance` | float | `+0x160` | Преступление 0 (драка: стимул SEE_FLEE): наибольшее расстояние до свидетеля в метрах (хранится квадрат); −1 — любое. | `0x00786DA0` | exe |
+| 37 | `gunshot_witnesses` | float | `+0x168` | Преступление 1 (выстрел: стимул HEAR_GUNSHOT): сколько свидетелей может быть у одного преступления. | `0x00785B70` | exe |
+| 38 | `gunshot_radius` | float | `+0x16C` | Преступление 1 (выстрел: стимул HEAR_GUNSHOT): радиус зоны в метрах, если это преступление в ней первое. | `0x00788920` | exe |
+| 39 | `gunshot_radius_add` | float | `+0x170` | Преступление 1 (выстрел: стимул HEAR_GUNSHOT): на сколько метров зону расширяет следующее преступление. | `0x00788920` | exe |
+| 40 | `gunshot_heat` | float | `+0x174` | Преступление 1 (выстрел: стимул HEAR_GUNSHOT): сколько жара преступление даёт зоне. | `0x00788920` | exe |
+| 41 | `gunshot_lifetime` | float, секунды | `+0x178` | Преступление 1 (выстрел: стимул HEAR_GUNSHOT): сколько секунд преступление помнят; по истечении его жар и радиус снимаются разом. 0 и меньше — преступление выключено. | `0x00788F30` | exe |
+| 42 | `gunshot_repeat_time` | float, секунды | `+0x17C` | Преступление 1 (выстрел: стимул HEAR_GUNSHOT): секунды, в которые такое же преступление того же виновного рядом не считается новым; −1 — всегда. | `0x00788430` | exe |
+| 43 | `gunshot_repeat_distance` | float | `+0x180` | Преступление 1 (выстрел: стимул HEAR_GUNSHOT): метры, ближе которых такое же преступление не считается новым (хранится квадрат); −1 — любые. | `0x00788430` | exe |
+| 44 | `gunshot_witness_distance` | float | `+0x184` | Преступление 1 (выстрел: стимул HEAR_GUNSHOT): наибольшее расстояние до свидетеля в метрах (хранится квадрат); −1 — любое. | `0x00786DA0` | exe |
+| 45 | `explosion_witnesses` | float | `+0x18C` | Преступление 2 (взрыв: стимул HEAR_EXPLOSION): сколько свидетелей может быть у одного преступления. | `0x00785B70` | exe |
+| 46 | `explosion_radius` | float | `+0x190` | Преступление 2 (взрыв: стимул HEAR_EXPLOSION): радиус зоны в метрах, если это преступление в ней первое. | `0x00788920` | exe |
+| 47 | `explosion_radius_add` | float | `+0x194` | Преступление 2 (взрыв: стимул HEAR_EXPLOSION): на сколько метров зону расширяет следующее преступление. | `0x00788920` | exe |
+| 48 | `explosion_heat` | float | `+0x198` | Преступление 2 (взрыв: стимул HEAR_EXPLOSION): сколько жара преступление даёт зоне. | `0x00788920` | exe |
+| 49 | `explosion_lifetime` | float, секунды | `+0x19C` | Преступление 2 (взрыв: стимул HEAR_EXPLOSION): сколько секунд преступление помнят; по истечении его жар и радиус снимаются разом. 0 и меньше — преступление выключено. | `0x00788F30` | exe |
+| 50 | `explosion_repeat_time` | float, секунды | `+0x1A0` | Преступление 2 (взрыв: стимул HEAR_EXPLOSION): секунды, в которые такое же преступление того же виновного рядом не считается новым; −1 — всегда. | `0x00788430` | exe |
+| 51 | `explosion_repeat_distance` | float | `+0x1A4` | Преступление 2 (взрыв: стимул HEAR_EXPLOSION): метры, ближе которых такое же преступление не считается новым (хранится квадрат); −1 — любые. | `0x00788430` | exe |
+| 52 | `explosion_witness_distance` | float | `+0x1A8` | Преступление 2 (взрыв: стимул HEAR_EXPLOSION): наибольшее расстояние до свидетеля в метрах (хранится квадрат); −1 — любое. | `0x00786DA0` | exe |
+| 53 | `robbery_witnesses` | float | `+0x1B0` | Преступление 3 (ограбление сейфа и тревога: сообщают только объекты WitnessCrime (9 из 12)): сколько свидетелей может быть у одного преступления. | `0x00785B70` | exe |
+| 54 | `robbery_radius` | float | `+0x1B4` | Преступление 3 (ограбление сейфа и тревога: сообщают только объекты WitnessCrime (9 из 12)): радиус зоны в метрах, если это преступление в ней первое. | `0x00788920` | exe |
+| 55 | `robbery_radius_add` | float | `+0x1B8` | Преступление 3 (ограбление сейфа и тревога: сообщают только объекты WitnessCrime (9 из 12)): на сколько метров зону расширяет следующее преступление. | `0x00788920` | exe |
+| 56 | `robbery_heat` | float | `+0x1BC` | Преступление 3 (ограбление сейфа и тревога: сообщают только объекты WitnessCrime (9 из 12)): сколько жара преступление даёт зоне. | `0x00788920` | exe |
+| 57 | `robbery_lifetime` | float, секунды | `+0x1C0` | Преступление 3 (ограбление сейфа и тревога: сообщают только объекты WitnessCrime (9 из 12)): сколько секунд преступление помнят; по истечении его жар и радиус снимаются разом. 0 и меньше — преступление выключено. | `0x00788F30` | exe |
+| 58 | `robbery_repeat_time` | float, секунды | `+0x1C4` | Преступление 3 (ограбление сейфа и тревога: сообщают только объекты WitnessCrime (9 из 12)): секунды, в которые такое же преступление того же виновного рядом не считается новым; −1 — всегда. | `0x00788430` | exe |
+| 59 | `robbery_repeat_distance` | float | `+0x1C8` | Преступление 3 (ограбление сейфа и тревога: сообщают только объекты WitnessCrime (9 из 12)): метры, ближе которых такое же преступление не считается новым (хранится квадрат); −1 — любые. | `0x00788430` | exe |
+| 60 | `robbery_witness_distance` | float | `+0x1CC` | Преступление 3 (ограбление сейфа и тревога: сообщают только объекты WitnessCrime (9 из 12)): наибольшее расстояние до свидетеля в метрах (хранится квадрат); −1 — любое. | `0x00786DA0` | exe |
+| 61 | `weapon_witnesses` | float | `+0x1D4` | Преступление 4 (оружие на виду: стимулы SEE_WEAPON и SEE_WEAPON_EXPLOSIVE): сколько свидетелей может быть у одного преступления. | `0x00785B70` | exe |
+| 62 | `weapon_radius` | float | `+0x1D8` | Преступление 4 (оружие на виду: стимулы SEE_WEAPON и SEE_WEAPON_EXPLOSIVE): радиус зоны в метрах, если это преступление в ней первое. | `0x00788920` | exe |
+| 63 | `weapon_radius_add` | float | `+0x1DC` | Преступление 4 (оружие на виду: стимулы SEE_WEAPON и SEE_WEAPON_EXPLOSIVE): на сколько метров зону расширяет следующее преступление. | `0x00788920` | exe |
+| 64 | `weapon_heat` | float | `+0x1E0` | Преступление 4 (оружие на виду: стимулы SEE_WEAPON и SEE_WEAPON_EXPLOSIVE): сколько жара преступление даёт зоне. | `0x00788920` | exe |
+| 65 | `weapon_lifetime` | float, секунды | `+0x1E4` | Преступление 4 (оружие на виду: стимулы SEE_WEAPON и SEE_WEAPON_EXPLOSIVE): сколько секунд преступление помнят; по истечении его жар и радиус снимаются разом. 0 и меньше — преступление выключено. | `0x00788F30` | exe |
+| 66 | `weapon_repeat_time` | float, секунды | `+0x1E8` | Преступление 4 (оружие на виду: стимулы SEE_WEAPON и SEE_WEAPON_EXPLOSIVE): секунды, в которые такое же преступление того же виновного рядом не считается новым; −1 — всегда. | `0x00788430` | exe |
+| 67 | `weapon_repeat_distance` | float | `+0x1EC` | Преступление 4 (оружие на виду: стимулы SEE_WEAPON и SEE_WEAPON_EXPLOSIVE): метры, ближе которых такое же преступление не считается новым (хранится квадрат); −1 — любые. | `0x00788430` | exe |
+| 68 | `weapon_witness_distance` | float | `+0x1F0` | Преступление 4 (оружие на виду: стимулы SEE_WEAPON и SEE_WEAPON_EXPLOSIVE): наибольшее расстояние до свидетеля в метрах (хранится квадрат); −1 — любое. | `0x00786DA0` | exe |
+| 69 | `fight_witnesses` | float | `+0x1F8` | Преступление 5 (удачная драка на глазах: стимул SEE_FIGHTING_SUCCESS): сколько свидетелей может быть у одного преступления. | `0x00785B70` | exe |
+| 70 | `fight_radius` | float | `+0x1FC` | Преступление 5 (удачная драка на глазах: стимул SEE_FIGHTING_SUCCESS): радиус зоны в метрах, если это преступление в ней первое. | `0x00788920` | exe |
+| 71 | `fight_radius_add` | float | `+0x200` | Преступление 5 (удачная драка на глазах: стимул SEE_FIGHTING_SUCCESS): на сколько метров зону расширяет следующее преступление. | `0x00788920` | exe |
+| 72 | `fight_heat` | float | `+0x204` | Преступление 5 (удачная драка на глазах: стимул SEE_FIGHTING_SUCCESS): сколько жара преступление даёт зоне. | `0x00788920` | exe |
+| 73 | `fight_lifetime` | float, секунды | `+0x208` | Преступление 5 (удачная драка на глазах: стимул SEE_FIGHTING_SUCCESS): сколько секунд преступление помнят; по истечении его жар и радиус снимаются разом. 0 и меньше — преступление выключено. | `0x00788F30` | exe |
+| 74 | `fight_repeat_time` | float, секунды | `+0x20C` | Преступление 5 (удачная драка на глазах: стимул SEE_FIGHTING_SUCCESS): секунды, в которые такое же преступление того же виновного рядом не считается новым; −1 — всегда. | `0x00788430` | exe |
+| 75 | `fight_repeat_distance` | float | `+0x210` | Преступление 5 (удачная драка на глазах: стимул SEE_FIGHTING_SUCCESS): метры, ближе которых такое же преступление не считается новым (хранится квадрат); −1 — любые. | `0x00788430` | exe |
+| 76 | `fight_witness_distance` | float | `+0x214` | Преступление 5 (удачная драка на глазах: стимул SEE_FIGHTING_SUCCESS): наибольшее расстояние до свидетеля в метрах (хранится квадрат); −1 — любое. | `0x00786DA0` | exe |
+| 77 | `fight_flagged_witnesses` | float | `+0x21C` | Преступление 6 (то же, если у NPC стоит бит 0 слова +0x1F54): сколько свидетелей может быть у одного преступления. | `0x00785B70` | exe |
+| 78 | `fight_flagged_radius` | float | `+0x220` | Преступление 6 (то же, если у NPC стоит бит 0 слова +0x1F54): радиус зоны в метрах, если это преступление в ней первое. | `0x00788920` | exe |
+| 79 | `fight_flagged_radius_add` | float | `+0x224` | Преступление 6 (то же, если у NPC стоит бит 0 слова +0x1F54): на сколько метров зону расширяет следующее преступление. | `0x00788920` | exe |
+| 80 | `fight_flagged_heat` | float | `+0x228` | Преступление 6 (то же, если у NPC стоит бит 0 слова +0x1F54): сколько жара преступление даёт зоне. | `0x00788920` | exe |
+| 81 | `fight_flagged_lifetime` | float, секунды | `+0x22C` | Преступление 6 (то же, если у NPC стоит бит 0 слова +0x1F54): сколько секунд преступление помнят; по истечении его жар и радиус снимаются разом. 0 и меньше — преступление выключено. | `0x00788F30` | exe |
+| 82 | `fight_flagged_repeat_time` | float, секунды | `+0x230` | Преступление 6 (то же, если у NPC стоит бит 0 слова +0x1F54): секунды, в которые такое же преступление того же виновного рядом не считается новым; −1 — всегда. | `0x00788430` | exe |
+| 83 | `fight_flagged_repeat_distance` | float | `+0x234` | Преступление 6 (то же, если у NPC стоит бит 0 слова +0x1F54): метры, ближе которых такое же преступление не считается новым (хранится квадрат); −1 — любые. | `0x00788430` | exe |
+| 84 | `fight_flagged_witness_distance` | float | `+0x238` | Преступление 6 (то же, если у NPC стоит бит 0 слова +0x1F54): наибольшее расстояние до свидетеля в метрах (хранится квадрат); −1 — любое. | `0x00786DA0` | exe |
+| 85 | `crime_7_witnesses` | float | `+0x240` | Преступление 7 (кто сообщает о нём, не найдено): сколько свидетелей может быть у одного преступления. | `0x00785B70` | exe |
+| 86 | `crime_7_radius` | float | `+0x244` | Преступление 7 (кто сообщает о нём, не найдено): радиус зоны в метрах, если это преступление в ней первое. | `0x00788920` | exe |
+| 87 | `crime_7_radius_add` | float | `+0x248` | Преступление 7 (кто сообщает о нём, не найдено): на сколько метров зону расширяет следующее преступление. | `0x00788920` | exe |
+| 88 | `crime_7_heat` | float | `+0x24C` | Преступление 7 (кто сообщает о нём, не найдено): сколько жара преступление даёт зоне. | `0x00788920` | exe |
+| 89 | `crime_7_lifetime` | float, секунды | `+0x250` | Преступление 7 (кто сообщает о нём, не найдено): сколько секунд преступление помнят; по истечении его жар и радиус снимаются разом. 0 и меньше — преступление выключено. | `0x00788F30` | exe |
+| 90 | `crime_7_repeat_time` | float, секунды | `+0x254` | Преступление 7 (кто сообщает о нём, не найдено): секунды, в которые такое же преступление того же виновного рядом не считается новым; −1 — всегда. | `0x00788430` | exe |
+| 91 | `crime_7_repeat_distance` | float | `+0x258` | Преступление 7 (кто сообщает о нём, не найдено): метры, ближе которых такое же преступление не считается новым (хранится квадрат); −1 — любые. | `0x00788430` | exe |
+| 92 | `crime_7_witness_distance` | float | `+0x25C` | Преступление 7 (кто сообщает о нём, не найдено): наибольшее расстояние до свидетеля в метрах (хранится квадрат); −1 — любое. | `0x00786DA0` | exe |
+| 93 | `death_witnesses` | float | `+0x264` | Преступление 8 (убийство на глазах: стимул SEE_DEATH, прочие жертвы): сколько свидетелей может быть у одного преступления. | `0x00785B70` | exe |
+| 94 | `death_radius` | float | `+0x268` | Преступление 8 (убийство на глазах: стимул SEE_DEATH, прочие жертвы): радиус зоны в метрах, если это преступление в ней первое. | `0x00788920` | exe |
+| 95 | `death_radius_add` | float | `+0x26C` | Преступление 8 (убийство на глазах: стимул SEE_DEATH, прочие жертвы): на сколько метров зону расширяет следующее преступление. | `0x00788920` | exe |
+| 96 | `death_heat` | float | `+0x270` | Преступление 8 (убийство на глазах: стимул SEE_DEATH, прочие жертвы): сколько жара преступление даёт зоне. | `0x00788920` | exe |
+| 97 | `death_lifetime` | float, секунды | `+0x274` | Преступление 8 (убийство на глазах: стимул SEE_DEATH, прочие жертвы): сколько секунд преступление помнят; по истечении его жар и радиус снимаются разом. 0 и меньше — преступление выключено. | `0x00788F30` | exe |
+| 98 | `death_repeat_time` | float, секунды | `+0x278` | Преступление 8 (убийство на глазах: стимул SEE_DEATH, прочие жертвы): секунды, в которые такое же преступление того же виновного рядом не считается новым; −1 — всегда. | `0x00788430` | exe |
+| 99 | `death_repeat_distance` | float | `+0x27C` | Преступление 8 (убийство на глазах: стимул SEE_DEATH, прочие жертвы): метры, ближе которых такое же преступление не считается новым (хранится квадрат); −1 — любые. | `0x00788430` | exe |
+| 100 | `death_witness_distance` | float | `+0x280` | Преступление 8 (убийство на глазах: стимул SEE_DEATH, прочие жертвы): наибольшее расстояние до свидетеля в метрах (хранится квадрат); −1 — любое. | `0x00786DA0` | exe |
+| 101 | `death_gangster_witnesses` | float | `+0x288` | Преступление 9 (убийство: SEE_DEATH, род стороны жертвы 3 (бандит)): сколько свидетелей может быть у одного преступления. | `0x00785B70` | exe |
+| 102 | `death_gangster_radius` | float | `+0x28C` | Преступление 9 (убийство: SEE_DEATH, род стороны жертвы 3 (бандит)): радиус зоны в метрах, если это преступление в ней первое. | `0x00788920` | exe |
+| 103 | `death_gangster_radius_add` | float | `+0x290` | Преступление 9 (убийство: SEE_DEATH, род стороны жертвы 3 (бандит)): на сколько метров зону расширяет следующее преступление. | `0x00788920` | exe |
+| 104 | `death_gangster_heat` | float | `+0x294` | Преступление 9 (убийство: SEE_DEATH, род стороны жертвы 3 (бандит)): сколько жара преступление даёт зоне. | `0x00788920` | exe |
+| 105 | `death_gangster_lifetime` | float, секунды | `+0x298` | Преступление 9 (убийство: SEE_DEATH, род стороны жертвы 3 (бандит)): сколько секунд преступление помнят; по истечении его жар и радиус снимаются разом. 0 и меньше — преступление выключено. | `0x00788F30` | exe |
+| 106 | `death_gangster_repeat_time` | float, секунды | `+0x29C` | Преступление 9 (убийство: SEE_DEATH, род стороны жертвы 3 (бандит)): секунды, в которые такое же преступление того же виновного рядом не считается новым; −1 — всегда. | `0x00788430` | exe |
+| 107 | `death_gangster_repeat_distance` | float | `+0x2A0` | Преступление 9 (убийство: SEE_DEATH, род стороны жертвы 3 (бандит)): метры, ближе которых такое же преступление не считается новым (хранится квадрат); −1 — любые. | `0x00788430` | exe |
+| 108 | `death_gangster_witness_distance` | float | `+0x2A4` | Преступление 9 (убийство: SEE_DEATH, род стороны жертвы 3 (бандит)): наибольшее расстояние до свидетеля в метрах (хранится квадрат); −1 — любое. | `0x00786DA0` | exe |
+| 109 | `death_law_witnesses` | float | `+0x2AC` | Преступление 10 (убийство: SEE_DEATH, род стороны жертвы 2 (закон)): сколько свидетелей может быть у одного преступления. | `0x00785B70` | exe |
+| 110 | `death_law_radius` | float | `+0x2B0` | Преступление 10 (убийство: SEE_DEATH, род стороны жертвы 2 (закон)): радиус зоны в метрах, если это преступление в ней первое. | `0x00788920` | exe |
+| 111 | `death_law_radius_add` | float | `+0x2B4` | Преступление 10 (убийство: SEE_DEATH, род стороны жертвы 2 (закон)): на сколько метров зону расширяет следующее преступление. | `0x00788920` | exe |
+| 112 | `death_law_heat` | float | `+0x2B8` | Преступление 10 (убийство: SEE_DEATH, род стороны жертвы 2 (закон)): сколько жара преступление даёт зоне. | `0x00788920` | exe |
+| 113 | `death_law_lifetime` | float, секунды | `+0x2BC` | Преступление 10 (убийство: SEE_DEATH, род стороны жертвы 2 (закон)): сколько секунд преступление помнят; по истечении его жар и радиус снимаются разом. 0 и меньше — преступление выключено. | `0x00788F30` | exe |
+| 114 | `death_law_repeat_time` | float, секунды | `+0x2C0` | Преступление 10 (убийство: SEE_DEATH, род стороны жертвы 2 (закон)): секунды, в которые такое же преступление того же виновного рядом не считается новым; −1 — всегда. | `0x00788430` | exe |
+| 115 | `death_law_repeat_distance` | float | `+0x2C4` | Преступление 10 (убийство: SEE_DEATH, род стороны жертвы 2 (закон)): метры, ближе которых такое же преступление не считается новым (хранится квадрат); −1 — любые. | `0x00788430` | exe |
+| 116 | `death_law_witness_distance` | float | `+0x2C8` | Преступление 10 (убийство: SEE_DEATH, род стороны жертвы 2 (закон)): наибольшее расстояние до свидетеля в метрах (хранится квадрат); −1 — любое. | `0x00786DA0` | exe |
+| 117 | `death_flagged_witnesses` | float | `+0x2D0` | Преступление 11 (убийство: SEE_DEATH, у жертвы стоит флаг бит 0): сколько свидетелей может быть у одного преступления. | `0x00785B70` | exe |
+| 118 | `death_flagged_radius` | float | `+0x2D4` | Преступление 11 (убийство: SEE_DEATH, у жертвы стоит флаг бит 0): радиус зоны в метрах, если это преступление в ней первое. | `0x00788920` | exe |
+| 119 | `death_flagged_radius_add` | float | `+0x2D8` | Преступление 11 (убийство: SEE_DEATH, у жертвы стоит флаг бит 0): на сколько метров зону расширяет следующее преступление. | `0x00788920` | exe |
+| 120 | `death_flagged_heat` | float | `+0x2DC` | Преступление 11 (убийство: SEE_DEATH, у жертвы стоит флаг бит 0): сколько жара преступление даёт зоне. | `0x00788920` | exe |
+| 121 | `death_flagged_lifetime` | float, секунды | `+0x2E0` | Преступление 11 (убийство: SEE_DEATH, у жертвы стоит флаг бит 0): сколько секунд преступление помнят; по истечении его жар и радиус снимаются разом. 0 и меньше — преступление выключено. | `0x00788F30` | exe |
+| 122 | `death_flagged_repeat_time` | float, секунды | `+0x2E4` | Преступление 11 (убийство: SEE_DEATH, у жертвы стоит флаг бит 0): секунды, в которые такое же преступление того же виновного рядом не считается новым; −1 — всегда. | `0x00788430` | exe |
+| 123 | `death_flagged_repeat_distance` | float | `+0x2E8` | Преступление 11 (убийство: SEE_DEATH, у жертвы стоит флаг бит 0): метры, ближе которых такое же преступление не считается новым (хранится квадрат); −1 — любые. | `0x00788430` | exe |
+| 124 | `death_flagged_witness_distance` | float | `+0x2EC` | Преступление 11 (убийство: SEE_DEATH, у жертвы стоит флаг бит 0): наибольшее расстояние до свидетеля в метрах (хранится квадрат); −1 — любое. | `0x00786DA0` | exe |
+| 125 | `crime_12_witnesses` | float | `+0x2F4` | Преступление 12 (кто сообщает о нём, не найдено): сколько свидетелей может быть у одного преступления. | `0x00785B70` | exe |
+| 126 | `crime_12_radius` | float | `+0x2F8` | Преступление 12 (кто сообщает о нём, не найдено): радиус зоны в метрах, если это преступление в ней первое. | `0x00788920` | exe |
+| 127 | `crime_12_radius_add` | float | `+0x2FC` | Преступление 12 (кто сообщает о нём, не найдено): на сколько метров зону расширяет следующее преступление. | `0x00788920` | exe |
+| 128 | `crime_12_heat` | float | `+0x300` | Преступление 12 (кто сообщает о нём, не найдено): сколько жара преступление даёт зоне. | `0x00788920` | exe |
+| 129 | `crime_12_lifetime` | float, секунды | `+0x304` | Преступление 12 (кто сообщает о нём, не найдено): сколько секунд преступление помнят; по истечении его жар и радиус снимаются разом. 0 и меньше — преступление выключено. | `0x00788F30` | exe |
+| 130 | `crime_12_repeat_time` | float, секунды | `+0x308` | Преступление 12 (кто сообщает о нём, не найдено): секунды, в которые такое же преступление того же виновного рядом не считается новым; −1 — всегда. | `0x00788430` | exe |
+| 131 | `crime_12_repeat_distance` | float | `+0x30C` | Преступление 12 (кто сообщает о нём, не найдено): метры, ближе которых такое же преступление не считается новым (хранится квадрат); −1 — любые. | `0x00788430` | exe |
+| 132 | `crime_12_witness_distance` | float | `+0x310` | Преступление 12 (кто сообщает о нём, не найдено): наибольшее расстояние до свидетеля в метрах (хранится квадрат); −1 — любое. | `0x00786DA0` | exe |
+| 133 | `mission_witnesses` | float | `+0x318` | Преступление 13 (задание: сообщают два объекта WitnessCrime): сколько свидетелей может быть у одного преступления. | `0x00785B70` | exe |
+| 134 | `mission_radius` | float | `+0x31C` | Преступление 13 (задание: сообщают два объекта WitnessCrime): радиус зоны в метрах, если это преступление в ней первое. | `0x00788920` | exe |
+| 135 | `mission_radius_add` | float | `+0x320` | Преступление 13 (задание: сообщают два объекта WitnessCrime): на сколько метров зону расширяет следующее преступление. | `0x00788920` | exe |
+| 136 | `mission_heat` | float | `+0x324` | Преступление 13 (задание: сообщают два объекта WitnessCrime): сколько жара преступление даёт зоне. | `0x00788920` | exe |
+| 137 | `mission_lifetime` | float, секунды | `+0x328` | Преступление 13 (задание: сообщают два объекта WitnessCrime): сколько секунд преступление помнят; по истечении его жар и радиус снимаются разом. 0 и меньше — преступление выключено. | `0x00788F30` | exe |
+| 138 | `mission_repeat_time` | float, секунды | `+0x32C` | Преступление 13 (задание: сообщают два объекта WitnessCrime): секунды, в которые такое же преступление того же виновного рядом не считается новым; −1 — всегда. | `0x00788430` | exe |
+| 139 | `mission_repeat_distance` | float | `+0x330` | Преступление 13 (задание: сообщают два объекта WitnessCrime): метры, ближе которых такое же преступление не считается новым (хранится квадрат); −1 — любые. | `0x00788430` | exe |
+| 140 | `mission_witness_distance` | float | `+0x334` | Преступление 13 (задание: сообщают два объекта WitnessCrime): наибольшее расстояние до свидетеля в метрах (хранится квадрат); −1 — любое. | `0x00786DA0` | exe |
+| 141 | `crime_14_witnesses` | float | `+0x33C` | Преступление 14 (кто сообщает о нём, не найдено): сколько свидетелей может быть у одного преступления. | `0x00785B70` | exe |
+| 142 | `crime_14_radius` | float | `+0x340` | Преступление 14 (кто сообщает о нём, не найдено): радиус зоны в метрах, если это преступление в ней первое. | `0x00788920` | exe |
+| 143 | `crime_14_radius_add` | float | `+0x344` | Преступление 14 (кто сообщает о нём, не найдено): на сколько метров зону расширяет следующее преступление. | `0x00788920` | exe |
+| 144 | `crime_14_heat` | float | `+0x348` | Преступление 14 (кто сообщает о нём, не найдено): сколько жара преступление даёт зоне. | `0x00788920` | exe |
+| 145 | `crime_14_lifetime` | float, секунды | `+0x34C` | Преступление 14 (кто сообщает о нём, не найдено): сколько секунд преступление помнят; по истечении его жар и радиус снимаются разом. 0 и меньше — преступление выключено. | `0x00788F30` | exe |
+| 146 | `crime_14_repeat_time` | float, секунды | `+0x350` | Преступление 14 (кто сообщает о нём, не найдено): секунды, в которые такое же преступление того же виновного рядом не считается новым; −1 — всегда. | `0x00788430` | exe |
+| 147 | `crime_14_repeat_distance` | float | `+0x354` | Преступление 14 (кто сообщает о нём, не найдено): метры, ближе которых такое же преступление не считается новым (хранится квадрат); −1 — любые. | `0x00788430` | exe |
+| 148 | `crime_14_witness_distance` | float | `+0x358` | Преступление 14 (кто сообщает о нём, не найдено): наибольшее расстояние до свидетеля в метрах (хранится квадрат); −1 — любое. | `0x00786DA0` | exe |
+| 149 | `death_damage3_witnesses` | float | `+0x360` | Преступление 15 (убийство с видом урона 3 (вероятно, машиной)): сколько свидетелей может быть у одного преступления. | `0x00785B70` | exe |
+| 150 | `death_damage3_radius` | float | `+0x364` | Преступление 15 (убийство с видом урона 3 (вероятно, машиной)): радиус зоны в метрах, если это преступление в ней первое. | `0x00788920` | exe |
+| 151 | `death_damage3_radius_add` | float | `+0x368` | Преступление 15 (убийство с видом урона 3 (вероятно, машиной)): на сколько метров зону расширяет следующее преступление. | `0x00788920` | exe |
+| 152 | `death_damage3_heat` | float | `+0x36C` | Преступление 15 (убийство с видом урона 3 (вероятно, машиной)): сколько жара преступление даёт зоне. | `0x00788920` | exe |
+| 153 | `death_damage3_lifetime` | float, секунды | `+0x370` | Преступление 15 (убийство с видом урона 3 (вероятно, машиной)): сколько секунд преступление помнят; по истечении его жар и радиус снимаются разом. 0 и меньше — преступление выключено. | `0x00788F30` | exe |
+| 154 | `death_damage3_repeat_time` | float, секунды | `+0x374` | Преступление 15 (убийство с видом урона 3 (вероятно, машиной)): секунды, в которые такое же преступление того же виновного рядом не считается новым; −1 — всегда. | `0x00788430` | exe |
+| 155 | `death_damage3_repeat_distance` | float | `+0x378` | Преступление 15 (убийство с видом урона 3 (вероятно, машиной)): метры, ближе которых такое же преступление не считается новым (хранится квадрат); −1 — любые. | `0x00788430` | exe |
+| 156 | `death_damage3_witness_distance` | float | `+0x37C` | Преступление 15 (убийство с видом урона 3 (вероятно, машиной)): наибольшее расстояние до свидетеля в метрах (хранится квадрат); −1 — любое. | `0x00786DA0` | exe |
+| 157 | `death_damage3_flagged_witnesses` | float | `+0x384` | Преступление 16 (то же, если у жертвы стоит флаг): сколько свидетелей может быть у одного преступления. | `0x00785B70` | exe |
+| 158 | `death_damage3_flagged_radius` | float | `+0x388` | Преступление 16 (то же, если у жертвы стоит флаг): радиус зоны в метрах, если это преступление в ней первое. | `0x00788920` | exe |
+| 159 | `death_damage3_flagged_radius_add` | float | `+0x38C` | Преступление 16 (то же, если у жертвы стоит флаг): на сколько метров зону расширяет следующее преступление. | `0x00788920` | exe |
+| 160 | `death_damage3_flagged_heat` | float | `+0x390` | Преступление 16 (то же, если у жертвы стоит флаг): сколько жара преступление даёт зоне. | `0x00788920` | exe |
+| 161 | `death_damage3_flagged_lifetime` | float, секунды | `+0x394` | Преступление 16 (то же, если у жертвы стоит флаг): сколько секунд преступление помнят; по истечении его жар и радиус снимаются разом. 0 и меньше — преступление выключено. | `0x00788F30` | exe |
+| 162 | `death_damage3_flagged_repeat_time` | float, секунды | `+0x398` | Преступление 16 (то же, если у жертвы стоит флаг): секунды, в которые такое же преступление того же виновного рядом не считается новым; −1 — всегда. | `0x00788430` | exe |
+| 163 | `death_damage3_flagged_repeat_distance` | float | `+0x39C` | Преступление 16 (то же, если у жертвы стоит флаг): метры, ближе которых такое же преступление не считается новым (хранится квадрат); −1 — любые. | `0x00788430` | exe |
+| 164 | `death_damage3_flagged_witness_distance` | float | `+0x3A0` | Преступление 16 (то же, если у жертвы стоит флаг): наибольшее расстояние до свидетеля в метрах (хранится квадрат); −1 — любое. | `0x00786DA0` | exe |
+| 165 | `hijack_witnesses` | float | `+0x3A8` | Преступление 17 (угон машины: стимул HEAR_HIJACK): сколько свидетелей может быть у одного преступления. | `0x00785B70` | exe |
+| 166 | `hijack_radius` | float | `+0x3AC` | Преступление 17 (угон машины: стимул HEAR_HIJACK): радиус зоны в метрах, если это преступление в ней первое. | `0x00788920` | exe |
+| 167 | `hijack_radius_add` | float | `+0x3B0` | Преступление 17 (угон машины: стимул HEAR_HIJACK): на сколько метров зону расширяет следующее преступление. | `0x00788920` | exe |
+| 168 | `hijack_heat` | float | `+0x3B4` | Преступление 17 (угон машины: стимул HEAR_HIJACK): сколько жара преступление даёт зоне. | `0x00788920` | exe |
+| 169 | `hijack_lifetime` | float, секунды | `+0x3B8` | Преступление 17 (угон машины: стимул HEAR_HIJACK): сколько секунд преступление помнят; по истечении его жар и радиус снимаются разом. 0 и меньше — преступление выключено. | `0x00788F30` | exe |
+| 170 | `hijack_repeat_time` | float, секунды | `+0x3BC` | Преступление 17 (угон машины: стимул HEAR_HIJACK): секунды, в которые такое же преступление того же виновного рядом не считается новым; −1 — всегда. | `0x00788430` | exe |
+| 171 | `hijack_repeat_distance` | float | `+0x3C0` | Преступление 17 (угон машины: стимул HEAR_HIJACK): метры, ближе которых такое же преступление не считается новым (хранится квадрат); −1 — любые. | `0x00788430` | exe |
+| 172 | `hijack_witness_distance` | float | `+0x3C4` | Преступление 17 (угон машины: стимул HEAR_HIJACK): наибольшее расстояние до свидетеля в метрах (хранится квадрат); −1 — любое. | `0x00786DA0` | exe |
+| 173 | `crime_18_witnesses` | float | `+0x3CC` | Преступление 18 (кто сообщает о нём, не найдено): сколько свидетелей может быть у одного преступления. | `0x00785B70` | exe |
+| 174 | `crime_18_radius` | float | `+0x3D0` | Преступление 18 (кто сообщает о нём, не найдено): радиус зоны в метрах, если это преступление в ней первое. | `0x00788920` | exe |
+| 175 | `crime_18_radius_add` | float | `+0x3D4` | Преступление 18 (кто сообщает о нём, не найдено): на сколько метров зону расширяет следующее преступление. | `0x00788920` | exe |
+| 176 | `crime_18_heat` | float | `+0x3D8` | Преступление 18 (кто сообщает о нём, не найдено): сколько жара преступление даёт зоне. | `0x00788920` | exe |
+| 177 | `crime_18_lifetime` | float, секунды | `+0x3DC` | Преступление 18 (кто сообщает о нём, не найдено): сколько секунд преступление помнят; по истечении его жар и радиус снимаются разом. 0 и меньше — преступление выключено. | `0x00788F30` | exe |
+| 178 | `crime_18_repeat_time` | float, секунды | `+0x3E0` | Преступление 18 (кто сообщает о нём, не найдено): секунды, в которые такое же преступление того же виновного рядом не считается новым; −1 — всегда. | `0x00788430` | exe |
+| 179 | `crime_18_repeat_distance` | float | `+0x3E4` | Преступление 18 (кто сообщает о нём, не найдено): метры, ближе которых такое же преступление не считается новым (хранится квадрат); −1 — любые. | `0x00788430` | exe |
+| 180 | `crime_18_witness_distance` | float | `+0x3E8` | Преступление 18 (кто сообщает о нём, не найдено): наибольшее расстояние до свидетеля в метрах (хранится квадрат); −1 — любое. | `0x00786DA0` | exe |
+| 181 | `crime_19_witnesses` | float | `+0x3F0` | Преступление 19 (один объект WitnessCrime и код 0x0086D024 (машина погони)): сколько свидетелей может быть у одного преступления. | `0x00785B70` | exe |
+| 182 | `crime_19_radius` | float | `+0x3F4` | Преступление 19 (один объект WitnessCrime и код 0x0086D024 (машина погони)): радиус зоны в метрах, если это преступление в ней первое. | `0x00788920` | exe |
+| 183 | `crime_19_radius_add` | float | `+0x3F8` | Преступление 19 (один объект WitnessCrime и код 0x0086D024 (машина погони)): на сколько метров зону расширяет следующее преступление. | `0x00788920` | exe |
+| 184 | `crime_19_heat` | float | `+0x3FC` | Преступление 19 (один объект WitnessCrime и код 0x0086D024 (машина погони)): сколько жара преступление даёт зоне. | `0x00788920` | exe |
+| 185 | `crime_19_lifetime` | float, секунды | `+0x400` | Преступление 19 (один объект WitnessCrime и код 0x0086D024 (машина погони)): сколько секунд преступление помнят; по истечении его жар и радиус снимаются разом. 0 и меньше — преступление выключено. | `0x00788F30` | exe |
+| 186 | `crime_19_repeat_time` | float, секунды | `+0x404` | Преступление 19 (один объект WitnessCrime и код 0x0086D024 (машина погони)): секунды, в которые такое же преступление того же виновного рядом не считается новым; −1 — всегда. | `0x00788430` | exe |
+| 187 | `crime_19_repeat_distance` | float | `+0x408` | Преступление 19 (один объект WitnessCrime и код 0x0086D024 (машина погони)): метры, ближе которых такое же преступление не считается новым (хранится квадрат); −1 — любые. | `0x00788430` | exe |
+| 188 | `crime_19_witness_distance` | float | `+0x40C` | Преступление 19 (один объект WitnessCrime и код 0x0086D024 (машина погони)): наибольшее расстояние до свидетеля в метрах (хранится квадрат); −1 — любое. | `0x00786DA0` | exe |
+| 189 | `police_car_hit_witnesses` | float | `+0x414` | Преступление 20 (удар по полицейской машине: код 0x0085A65F): сколько свидетелей может быть у одного преступления. | `0x00785B70` | exe |
+| 190 | `police_car_hit_radius` | float | `+0x418` | Преступление 20 (удар по полицейской машине: код 0x0085A65F): радиус зоны в метрах, если это преступление в ней первое. | `0x00788920` | exe |
+| 191 | `police_car_hit_radius_add` | float | `+0x41C` | Преступление 20 (удар по полицейской машине: код 0x0085A65F): на сколько метров зону расширяет следующее преступление. | `0x00788920` | exe |
+| 192 | `police_car_hit_heat` | float | `+0x420` | Преступление 20 (удар по полицейской машине: код 0x0085A65F): сколько жара преступление даёт зоне. | `0x00788920` | exe |
+| 193 | `police_car_hit_lifetime` | float, секунды | `+0x424` | Преступление 20 (удар по полицейской машине: код 0x0085A65F): сколько секунд преступление помнят; по истечении его жар и радиус снимаются разом. 0 и меньше — преступление выключено. | `0x00788F30` | exe |
+| 194 | `police_car_hit_repeat_time` | float, секунды | `+0x428` | Преступление 20 (удар по полицейской машине: код 0x0085A65F): секунды, в которые такое же преступление того же виновного рядом не считается новым; −1 — всегда. | `0x00788430` | exe |
+| 195 | `police_car_hit_repeat_distance` | float | `+0x42C` | Преступление 20 (удар по полицейской машине: код 0x0085A65F): метры, ближе которых такое же преступление не считается новым (хранится квадрат); −1 — любые. | `0x00788430` | exe |
+| 196 | `police_car_hit_witness_distance` | float | `+0x430` | Преступление 20 (удар по полицейской машине: код 0x0085A65F): наибольшее расстояние до свидетеля в метрах (хранится квадрат); −1 — любое. | `0x00786DA0` | exe |
+| 197 | `police_attacked_witnesses` | float | `+0x438` | Преступление 21 (нападение на полицейского: стимулы PAIN, GRABBED, HEAR_PAIN, DODGED и другие у свидетеля-полицейского): сколько свидетелей может быть у одного преступления. | `0x00785B70` | exe |
+| 198 | `police_attacked_radius` | float | `+0x43C` | Преступление 21 (нападение на полицейского: стимулы PAIN, GRABBED, HEAR_PAIN, DODGED и другие у свидетеля-полицейского): радиус зоны в метрах, если это преступление в ней первое. | `0x00788920` | exe |
+| 199 | `police_attacked_radius_add` | float | `+0x440` | Преступление 21 (нападение на полицейского: стимулы PAIN, GRABBED, HEAR_PAIN, DODGED и другие у свидетеля-полицейского): на сколько метров зону расширяет следующее преступление. | `0x00788920` | exe |
+| 200 | `police_attacked_heat` | float | `+0x444` | Преступление 21 (нападение на полицейского: стимулы PAIN, GRABBED, HEAR_PAIN, DODGED и другие у свидетеля-полицейского): сколько жара преступление даёт зоне. | `0x00788920` | exe |
+| 201 | `police_attacked_lifetime` | float, секунды | `+0x448` | Преступление 21 (нападение на полицейского: стимулы PAIN, GRABBED, HEAR_PAIN, DODGED и другие у свидетеля-полицейского): сколько секунд преступление помнят; по истечении его жар и радиус снимаются разом. 0 и меньше — преступление выключено. | `0x00788F30` | exe |
+| 202 | `police_attacked_repeat_time` | float, секунды | `+0x44C` | Преступление 21 (нападение на полицейского: стимулы PAIN, GRABBED, HEAR_PAIN, DODGED и другие у свидетеля-полицейского): секунды, в которые такое же преступление того же виновного рядом не считается новым; −1 — всегда. | `0x00788430` | exe |
+| 203 | `police_attacked_repeat_distance` | float | `+0x450` | Преступление 21 (нападение на полицейского: стимулы PAIN, GRABBED, HEAR_PAIN, DODGED и другие у свидетеля-полицейского): метры, ближе которых такое же преступление не считается новым (хранится квадрат); −1 — любые. | `0x00788430` | exe |
+| 204 | `police_attacked_witness_distance` | float | `+0x454` | Преступление 21 (нападение на полицейского: стимулы PAIN, GRABBED, HEAR_PAIN, DODGED и другие у свидетеля-полицейского): наибольшее расстояние до свидетеля в метрах (хранится квадрат); −1 — любое. | `0x00786DA0` | exe |
+
+## Параметры игры
+
+Атрибуты этого класса в списке параметров мастера «Изменить параметры игры» (`data/gf2/tunables.toml`):
+
+| Параметр | Атрибут | Вид | Подпись |
+|---|---:|---|---|
+| `police.response_delay` | 10 | float | Police: time to arrive |
+| `police.called_cars` | 8 | int | Police: cars called to a crime |
+| `police.bribe_time` | 11 | float | Police: how long a bribe works |
+| `police.robbery_memory` | 57 | float | Police: how long a robbery is remembered |
 
 ## Подробнее
 
@@ -158,5 +482,7 @@ updated: 2026-11-16
 <!-- kb:manual:begin -->
 ## Заметки
 
-_Пока пусто._
+Как числа работают вместе — [Полиция](../../analysis/police.md) §2, §5, §6. Проверены в игре атрибуты 8, 10, 11 и 57 ([опыт](../experiments/police-chase-on-bench.md)).
+
+Номер атрибута преступления `k` — `29 + 8·k` и семь следующих. Новому городу нужен свой объект с атрибутами 0 и 1.
 <!-- kb:manual:end -->

@@ -25,6 +25,7 @@ attrs = [
 [packet.55645e11]
 hash = "55645e11"
 attrs = [
+  { i = 5, type = "seconds", conf = "exe", seen = "62/62", source = "data/gf2/class_behavior.toml: reader 0x0055BE50" },
   { i = 9, type = "res:vfx", conf = "data", seen = "62/62" },
   { i = 10, type = "res:vfx", conf = "data", seen = "62/62" },
 ]
@@ -86,6 +87,12 @@ attrs = [
   { i = 0, type = "ref:VehicleBrain", conf = "data", seen = "62/62" },
 ]
 
+[packet.beb24ad4]
+hash = "beb24ad4"
+attrs = [
+  { i = 0, type = "bool", conf = "exe", seen = "62/62", source = "data/gf2/class_behavior.toml: reader 0x00857C30" },
+]
+
 [packet.BoomOperator]
 hash = "883fb8ef"
 attrs = [
@@ -96,6 +103,7 @@ attrs = [
 hash = "6f1d0554"
 attrs = [
   { i = 0, type = "enum:venue", conf = "data", seen = "128/128" },
+  { i = 1, type = "enum:building_type", conf = "exe", seen = "119/119", source = "0x006AF820 of godfather2.exe names the types of a venue" },
   { i = 3, type = "enum:city", conf = "data", seen = "128/128" },
   { i = 4, type = "enum:family", conf = "data", seen = "99/99" },
   { i = 5, type = "ref:ZoneRenderLOD", conf = "data", seen = "102/102" },
@@ -187,8 +195,12 @@ attrs = [
 hash = "ac321910"
 attrs = [
   { i = 0, type = "enum:family", conf = "data", seen = "17/17" },
+  { i = 2, type = "seconds", conf = "exe", seen = "17/17", source = "data/gf2/class_behavior.toml: reader 0x008FA2B0" },
+  { i = 6, type = "seconds", conf = "exe", seen = "17/17", source = "data/gf2/class_behavior.toml: reader 0x0083B4F0" },
   { i = 9, type = "ref:VehicleList", conf = "data", seen = "16/16" },
   { i = 12, type = "ref:Gun", conf = "data", seen = "16/16" },
+  { i = 13, type = "seconds", conf = "exe", seen = "17/17", source = "data/gf2/class_behavior.toml: reader 0x008F8260" },
+  { i = 15, type = "seconds", conf = "exe", seen = "16/16", source = "data/gf2/class_behavior.toml: reader 0x008FB600" },
 ]
 
 [packet.ChaseConfigList]
@@ -198,6 +210,31 @@ attrs = [
   { i = 1, type = "ref:ChaseConfig", conf = "data", seen = "3/3" },
   { i = 2, type = "ref:ChaseConfig", conf = "data", seen = "3/3" },
   { i = 3, type = "ref:ChaseConfig", conf = "data", seen = "3/3" },
+]
+
+[packet.ChaseManager]
+hash = "b703f7bf"
+attrs = [
+  { i = 0, type = "seconds", conf = "exe", seen = "1/1", source = "data/gf2/class_behavior.toml: reader 0x008FB910" },
+  { i = 25, type = "seconds", conf = "exe", seen = "1/1", source = "data/gf2/class_behavior.toml: reader 0x008FB6D0" },
+  { i = 28, type = "seconds", conf = "exe", seen = "1/1", source = "data/gf2/class_behavior.toml: reader 0x0086FE50" },
+  { i = 40, type = "seconds", conf = "exe", seen = "1/1", source = "data/gf2/class_behavior.toml: reader 0x0086FE50" },
+  { i = 42, type = "seconds", conf = "exe", seen = "1/1", source = "data/gf2/class_behavior.toml: reader 0x0086FEF0" },
+  { i = 45, type = "seconds", conf = "exe", seen = "1/1", source = "data/gf2/class_behavior.toml: reader 0x0086FEF0" },
+  { i = 57, type = "seconds", conf = "exe", seen = "1/1", source = "data/gf2/class_behavior.toml: reader 0x0086E360" },
+  { i = 59, type = "seconds", conf = "exe", seen = "1/1", source = "data/gf2/class_behavior.toml: reader 0x0086FE50" },
+  { i = 69, type = "seconds", conf = "exe", seen = "1/1", source = "data/gf2/class_behavior.toml: reader 0x008FB2C0" },
+  { i = 72, type = "seconds", conf = "exe", seen = "1/1", source = "data/gf2/class_behavior.toml: reader 0x008FB2C0" },
+  { i = 75, type = "seconds", conf = "exe", seen = "1/1", source = "data/gf2/class_behavior.toml: reader 0x008FB2C0" },
+  { i = 78, type = "seconds", conf = "exe", seen = "1/1", source = "data/gf2/class_behavior.toml: reader 0x008FB2C0" },
+  { i = 81, type = "seconds", conf = "exe", seen = "1/1", source = "data/gf2/class_behavior.toml: reader 0x008FB2C0" },
+  { i = 84, type = "seconds", conf = "exe", seen = "1/1", source = "data/gf2/class_behavior.toml: reader 0x008FB2C0" },
+  { i = 87, type = "seconds", conf = "exe", seen = "1/1", source = "data/gf2/class_behavior.toml: reader 0x008FB2C0" },
+  { i = 90, type = "seconds", conf = "exe", seen = "1/1", source = "data/gf2/class_behavior.toml: reader 0x008FB2C0" },
+  { i = 93, type = "seconds", conf = "exe", seen = "1/1", source = "data/gf2/class_behavior.toml: reader 0x008FB2C0" },
+  { i = 96, type = "seconds", conf = "exe", seen = "1/1", source = "data/gf2/class_behavior.toml: reader 0x008FB2C0" },
+  { i = 99, type = "seconds", conf = "exe", seen = "1/1", source = "data/gf2/class_behavior.toml: reader 0x008FB2C0" },
+  { i = 102, type = "seconds", conf = "exe", seen = "1/1", source = "data/gf2/class_behavior.toml: reader 0x008FB2C0" },
 ]
 
 [packet.ChatterComponent]
@@ -261,6 +298,9 @@ hash = "3379aa6e"
 attrs = [
   { i = 0, type = "enum:city", conf = "data", seen = "3/3" },
   { i = 1, type = "enum:family", conf = "data", seen = "3/3" },
+  { i = 10, type = "seconds", conf = "exe", seen = "3/3", source = "data/gf2/class_behavior.toml: reader 0x007883E0" },
+  { i = 11, type = "seconds", conf = "exe", seen = "3/3", source = "data/gf2/class_behavior.toml: reader 0x00784720" },
+  { i = 12, type = "seconds", conf = "exe", seen = "3/3", source = "data/gf2/class_behavior.toml: reader 0x00784720" },
   { i = 15, type = "ref:AICarBehavior", conf = "data", seen = "3/3" },
   { i = 17, type = "res:vfx", conf = "data", seen = "3/3" },
   { i = 19, type = "res:vfx", conf = "data", seen = "3/3" },
@@ -268,6 +308,27 @@ attrs = [
   { i = 22, type = "res:vfx", conf = "data", seen = "3/3" },
   { i = 24, type = "res:vfx", conf = "data", seen = "3/3" },
   { i = 26, type = "res:vfx", conf = "data", seen = "3/3" },
+  { i = 49, type = "seconds", conf = "exe", seen = "3/3", source = "data/gf2/class_behavior.toml: reader 0x00788F30" },
+  { i = 50, type = "seconds", conf = "exe", seen = "3/3", source = "data/gf2/class_behavior.toml: reader 0x00788430" },
+  { i = 57, type = "seconds", conf = "exe", seen = "3/3", source = "data/gf2/class_behavior.toml: reader 0x00788F30" },
+  { i = 58, type = "seconds", conf = "exe", seen = "3/3", source = "data/gf2/class_behavior.toml: reader 0x00788430" },
+  { i = 73, type = "seconds", conf = "exe", seen = "1/1", source = "data/gf2/class_behavior.toml: reader 0x00788F30" },
+  { i = 74, type = "seconds", conf = "exe", seen = "1/1", source = "data/gf2/class_behavior.toml: reader 0x00788430" },
+  { i = 97, type = "seconds", conf = "exe", seen = "3/3", source = "data/gf2/class_behavior.toml: reader 0x00788F30" },
+  { i = 105, type = "seconds", conf = "exe", seen = "3/3", source = "data/gf2/class_behavior.toml: reader 0x00788F30" },
+  { i = 113, type = "seconds", conf = "exe", seen = "3/3", source = "data/gf2/class_behavior.toml: reader 0x00788F30" },
+  { i = 121, type = "seconds", conf = "exe", seen = "3/3", source = "data/gf2/class_behavior.toml: reader 0x00788F30" },
+  { i = 129, type = "seconds", conf = "exe", seen = "3/3", source = "data/gf2/class_behavior.toml: reader 0x00788F30" },
+  { i = 130, type = "seconds", conf = "exe", seen = "3/3", source = "data/gf2/class_behavior.toml: reader 0x00788430" },
+  { i = 137, type = "seconds", conf = "exe", seen = "3/3", source = "data/gf2/class_behavior.toml: reader 0x00788F30" },
+  { i = 145, type = "seconds", conf = "exe", seen = "3/3", source = "data/gf2/class_behavior.toml: reader 0x00788F30" },
+  { i = 146, type = "seconds", conf = "exe", seen = "3/3", source = "data/gf2/class_behavior.toml: reader 0x00788430" },
+  { i = 153, type = "seconds", conf = "exe", seen = "3/3", source = "data/gf2/class_behavior.toml: reader 0x00788F30" },
+  { i = 161, type = "seconds", conf = "exe", seen = "3/3", source = "data/gf2/class_behavior.toml: reader 0x00788F30" },
+  { i = 169, type = "seconds", conf = "exe", seen = "3/3", source = "data/gf2/class_behavior.toml: reader 0x00788F30" },
+  { i = 170, type = "seconds", conf = "exe", seen = "3/3", source = "data/gf2/class_behavior.toml: reader 0x00788430" },
+  { i = 201, type = "seconds", conf = "exe", seen = "3/3", source = "data/gf2/class_behavior.toml: reader 0x00788F30" },
+  { i = 202, type = "seconds", conf = "exe", seen = "3/3", source = "data/gf2/class_behavior.toml: reader 0x00788430" },
 ]
 
 [packet.CSACrewComponent]
@@ -376,6 +437,15 @@ attrs = [
   { i = 11, type = "res:vfx", conf = "data", seen = "5108/5108" },
 ]
 
+[packet.df0a26e8]
+hash = "df0a26e8"
+attrs = [
+  { i = 0, type = "bool", conf = "exe", seen = "62/62", source = "data/gf2/class_behavior.toml: reader 0x0055A540" },
+  { i = 3, type = "bool", conf = "exe", seen = "62/62", source = "data/gf2/class_behavior.toml: reader 0x0055A540" },
+  { i = 5, type = "bool", conf = "exe", seen = "62/62", source = "data/gf2/class_behavior.toml: reader 0x0055A540" },
+  { i = 7, type = "bool", conf = "exe", seen = "62/62", source = "data/gf2/class_behavior.toml: reader 0x0055A540" },
+]
+
 [packet.DonControlGadget]
 hash = "dee19f06"
 attrs = [
@@ -480,12 +550,13 @@ attrs = [
 [packet.Family]
 hash = "95c616c4"
 attrs = [
+  { i = 0, type = "enum:family_category", conf = "exe", seen = "21/21", source = "0x008C6C10 of godfather2.exe names the values of Family+0x50" },
   { i = 6, type = "ref:AICarBehavior", conf = "data", seen = "10/10" },
   { i = 7, type = "ref:ChaseConfigList", conf = "data", seen = "3/3" },
-  { i = 18, type = "seconds", conf = "guess", seen = "28/28", source = "docs/analysis/tunables.md §3: turn timers of a family, which one is not known" },
-  { i = 19, type = "seconds", conf = "guess", seen = "28/28", source = "docs/analysis/tunables.md §3: turn timers of a family, which one is not known" },
-  { i = 20, type = "seconds", conf = "guess", seen = "28/28", source = "docs/analysis/tunables.md §3: turn timers of a family, which one is not known" },
-  { i = 21, type = "seconds", conf = "guess", seen = "28/28", source = "docs/analysis/tunables.md §3: turn timers of a family, which one is not known" },
+  { i = 18, type = "seconds", conf = "exe", seen = "28/28", source = "data/gf2/class_behavior.toml: reader 0x008C0440" },
+  { i = 19, type = "seconds", conf = "exe", seen = "28/28", source = "data/gf2/class_behavior.toml: reader 0x008C0440" },
+  { i = 20, type = "seconds", conf = "exe", seen = "28/28", source = "data/gf2/class_behavior.toml: reader 0x008C0440" },
+  { i = 21, type = "seconds", conf = "exe", seen = "28/28", source = "data/gf2/class_behavior.toml: reader 0x008C8DC0" },
   { i = 24, type = "enum:family", conf = "data", seen = "9/9" },
   { i = 25, type = "enum:family", conf = "data", seen = "3/3" },
   { i = 26, type = "enum:family", conf = "guess", seen = "1/1" },
@@ -598,6 +669,7 @@ attrs = [
 [packet.LoadSpawnPoint]
 hash = "042e409b"
 attrs = [
+  { i = 0, type = "bool", conf = "exe", seen = "4/4", source = "data/gf2/class_behavior.toml: reader 0x008F1290" },
   { i = 3, type = "ref:WorldGraphPartition", conf = "data", seen = "7/7" },
   { i = 4, type = "ref:WorldGraphPartition", conf = "data", seen = "7/7" },
   { i = 5, type = "ref:WorldGraphPartition", conf = "data", seen = "7/7" },
@@ -829,6 +901,12 @@ attrs = [
   { i = 2, type = "ref:FuncSpawn", conf = "data", seen = "153/153" },
 ]
 
+[packet.RoadblockManager]
+hash = "f9608b20"
+attrs = [
+  { i = 5, type = "seconds", conf = "exe", seen = "1/1", source = "data/gf2/class_behavior.toml: reader 0x00909680" },
+]
+
 [packet.SafeCrackerCSA]
 hash = "cec4e017"
 attrs = [
@@ -955,6 +1033,7 @@ attrs = [
 hash = "34deb5cb"
 attrs = [
   { i = 0, type = "enum:venue", conf = "data", seen = "57/57" },
+  { i = 1, type = "enum:venue_state", conf = "exe", seen = "56/56", source = "0x006AF7D0 of godfather2.exe names the states of a venue" },
 ]
 
 [packet.TestEntityExists]
@@ -1052,6 +1131,15 @@ attrs = [
   { i = 18, type = "seconds", conf = "exe", seen = "1/1", source = "delay of out pin 17 (docs/logic-graph.md §2)" },
   { i = 21, type = "seconds", conf = "exe", seen = "0/0", source = "delay of out pin 20 (docs/logic-graph.md §2)" },
   { i = 24, type = "seconds", conf = "exe", seen = "0/0", source = "delay of out pin 23 (docs/logic-graph.md §2)" },
+]
+
+[packet.TrinityGameSequence]
+hash = "30431d5e"
+attrs = [
+  { i = 11, type = "bool", conf = "exe", seen = "9/9", source = "data/gf2/class_behavior.toml: reader 0x00848170" },
+  { i = 12, type = "bool", conf = "exe", seen = "1/1", source = "data/gf2/class_behavior.toml: reader 0x00848170" },
+  { i = 15, type = "bool", conf = "exe", seen = "12/12", source = "data/gf2/class_behavior.toml: reader 0x00848170" },
+  { i = 16, type = "bool", conf = "exe", seen = "7/7", source = "data/gf2/class_behavior.toml: reader 0x00848170" },
 ]
 
 [packet.UIHudMiniMapMarker]
@@ -1206,5 +1294,5 @@ attrs = [
 [packet.ZoneRenderLOD]
 hash = "f5d7aeff"
 attrs = [
-  { i = 1, type = "enum:venue", conf = "data", seen = "514/533", source = "the number is that of the stream (venue_NNN) at all 168 objects in streams of one venue; the copies of a venue show it in the game (docs/analysis/game-bench.md §56, §80)" },
+  { i = 1, type = "enum:venue", conf = "data", seen = "533/533", source = "the number is that of the stream (venue_NNN) at all 168 objects in streams of one venue; the copies of a venue show it in the game (docs/analysis/game-bench.md §56, §80)" },
 ]

@@ -1089,7 +1089,7 @@ impl LogicEditor {
             }
             if !self.errors.is_empty() {
                 ui.colored_label(
-                    Color32::YELLOW,
+                    ui.visuals().warn_fg_color,
                     trn("logic.unreadable_groups", self.errors.len() as u64, &[]),
                 )
                 .on_hover_text(self.errors.join("\n"));

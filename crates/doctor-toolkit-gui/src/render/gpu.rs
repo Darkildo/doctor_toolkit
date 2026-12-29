@@ -2878,6 +2878,49 @@ mod tests {
     }
 
     #[test]
+    fn white_things_keep_their_shades_in_the_viewers() {
+        let Some(context) = GpuContext::headless() else {
+            eprintln!("no wgpu adapter; GPU test skipped");
+            return;
+        };
+        let mut renderer = SceneRenderer::new(context);
+        let mut mesh = cube();
+        for v in &mut mesh.vertices {
+            v.color = [255; 4];
+        }
+        for part in &mut mesh.parts {
+            part.material = MaterialData {
+                texture: None,
+                color: [1.0; 4],
+                surface: None,
+                sky: false,
+            };
+        }
+        renderer.upload_mesh(7, Arc::new(mesh));
+        let mut camera = OrbitCamera::framing(&cube().bounds());
+        camera.yaw = 0.3;
+        camera.pitch = 0.5;
+        let size = [64, 48];
+        let view = camera.view(size[0] as f32 / size[1] as f32);
+        let mut viewport = Viewport::new();
+        let mut brightest = |game| {
+            let mut scene = Scene::single(7);
+            scene.options.background = [0.0, 0.0, 0.0, 1.0];
+            scene.options.game = game;
+            renderer.render(&mut viewport, size, &scene, &view);
+            let (_, _, pixels) = renderer.read_pixels(&viewport).unwrap();
+            pixels.chunks_exact(4).map(|p| p[0]).max().unwrap()
+        };
+        let mut look = super::super::GameLook::studio();
+        let soft = brightest(Some(look));
+        assert!((190..250).contains(&soft), "{soft}");
+        look.soft = false;
+        assert_eq!(brightest(Some(look)), 255, "cut off as in the game");
+        let simple = brightest(None);
+        assert!((190..250).contains(&simple), "{simple}");
+    }
+
+    #[test]
     fn world_surfaces_mix_their_layers_by_the_mask_only_in_the_game_look() {
         use super::super::scene::{Surface, SurfaceModel, WorldParams};
         let Some(context) = GpuContext::headless() else {

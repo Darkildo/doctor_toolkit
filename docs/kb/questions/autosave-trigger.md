@@ -1,24 +1,30 @@
 ---
 type: question
-status: unknown
-confidence: data
+status: known
+confidence: bench
 editions: ["1.0.789.0"]
 stages: [76, 77]
-sources: ["docs/formats/save.md §2, §4", "data/gf2/logic_schema.toml packet.AutoSave"]
+sources: ["docs/formats/save.md §17", "docs/analysis/game-bench.md §101", "data/gf2/class_behavior.toml", "godfather2.exe 0x008F1160, 0x008F6120"]
 tags: [question, saves, autosave]
-updated: 2026-11-16
+updated: 2026-12-29
 ---
 # Когда срабатывает автосохранение и кто шлёт сообщение объектам AutoSave
 
-Известно: имя файла автосохранения собирает `0x008F2460`; менеджер сохранений (`0x008F2690`) слушает `iMsgManualSaveEnable` и `iMsgManualSaveDisable` (бит `0x80` поля `+0x10` запрещает ручное сохранение); в сохранении лежат переменные `autosave_favors`, `autosave_venues`, `autosave_family`, `autosave_hits`, `autosave_recruits` (в сохранении с 8 часами игры все равны 1). Класс [AutoSave](../classes/AutoSave.md) — пакет `41b65f6c`, атрибут 0 — сообщение-вход.
+Решают данные, а не код. Единственный [AutoSave](../classes/AutoSave.md) (`gf2/globals_global`) пишет файл по `cp_do_autosave_now`. Это сообщение шлют:
 
-Не известно: какие события игры запускают автосохранение, что означают переменные `autosave_*` (догадка: разрешение автосохранения после события своего вида) и кто посылает сообщение объектам `AutoSave`.
+- начало 21 чекпоинта (`checkpoint_NNN_started`);
+- наём человека, убийство по заказу, одолжение, гибель семьи — если переменная `autosave_recruits`, `autosave_hits`, `autosave_favors` или `autosave_family` равна 1;
+- захват заведения (`autosave_venues`) — через `manual_save_after_extortion_allowed`;
+- миссии, напрямую: перед этим они выключают общее правило сообщением `autosaves_<вид>_disable` и потом возвращают `…_enable`.
 
-## Следующий шаг
+Проверено на стенде для убийства по заказу: при 1 `iMsgHitMissionComplete` пишет файл, при 0 — нет, в обоих порядках ([опыт](../experiments/save-state-and-spawn.md)). Остальные поводы — по файлам игры.
 
-Найти обработчик класса `AutoSave` (строка `AutoSave` — `0x00D58DF8`) и вызовы сохранения с маской из менеджера `0x008F2690` (`0x008F2A60`); по графу логики — кто шлёт сообщение атрибута 0 объектам `AutoSave` и кто читает `autosave_*`. На стенде — журнал сообщений модуля связи вокруг надписи автосохранения.
+Сохранение не начнётся, если менеджер занят другой операцией или бит 3 слова `+0x10` снят (`0x008F3710`). Кроме `AutoSave`, автосохранение зовут три места кода; их назначение — догадка: меню настроек (`0x009757C0`), другой экран меню (`0x0096CAB0`), конец сетевой игры (`0x008A4AE0`).
+
+Моду достаточно послать `cp_do_autosave_now`.
 
 ## Связанное
 
 - [Сохранения](../systems/saves.md)
 - [Сюжет](../systems/story.md)
+- [Файл сохранения](../../formats/save.md) §17

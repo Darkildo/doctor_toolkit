@@ -212,7 +212,7 @@ fn routes(ui: &mut Ui, lot: &Lot) {
                                     if here(k) {
                                         Color32::LIGHT_GREEN
                                     } else {
-                                        Color32::GOLD
+                                        Color32::LIGHT_GRAY
                                     },
                                 ),
                             );

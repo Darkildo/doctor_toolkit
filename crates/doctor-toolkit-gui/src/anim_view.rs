@@ -456,11 +456,11 @@ impl AnimView {
                             ],
                         ));
                         for w in &s.warnings {
-                            ui.colored_label(Color32::YELLOW, w);
+                            ui.colored_label(ui.visuals().warn_fg_color, w);
                         }
                     }
                     Some(Err(e)) => {
-                        ui.colored_label(Color32::LIGHT_RED, e);
+                        ui.colored_label(ui.visuals().error_fg_color, e);
                     }
                     None => {}
                 }

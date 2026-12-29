@@ -3,7 +3,7 @@
 //! the stream whose objects bring the new thing into the world.
 
 use doctor_toolkit_mods::i18n::tr;
-use egui::{Color32, RichText};
+use egui::RichText;
 
 use crate::app::BrowserApp;
 use crate::level_view::{LevelView, Spot};
@@ -103,10 +103,10 @@ impl WorldPlace {
             more(ui);
         });
         if let Some(note) = &self.note {
-            ui.colored_label(Color32::YELLOW, note);
+            ui.colored_label(ui.visuals().warn_fg_color, note);
         }
         for warning in &self.warnings {
-            ui.colored_label(Color32::YELLOW, warning);
+            ui.colored_label(ui.visuals().warn_fg_color, warning);
         }
         if look && let (Some(at), Some(level)) = (self.position, app.levels.get_mut(&self.level)) {
             level.look_at_spot(at, self.distance);

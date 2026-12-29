@@ -46,6 +46,7 @@ pub fn switch(ui: &mut Ui, on: &mut bool, enabled: bool) -> Response {
 /// A rounded label in the colour of a state.
 pub fn chip(ui: &mut Ui, text: &str, color: Color32) -> Response {
     let font = FontId::proportional(12.5);
+    let color = crate::theme::status(ui, color);
     let galley = ui
         .painter()
         .layout_no_wrap(text.to_owned(), font, color.gamma_multiply(1.15));

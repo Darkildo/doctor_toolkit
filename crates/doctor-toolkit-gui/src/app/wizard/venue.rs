@@ -13,7 +13,7 @@ use doctor_toolkit::level::new_venue::{
 };
 use doctor_toolkit::npc::Text;
 use doctor_toolkit_mods::i18n::{tr, trf};
-use egui::{Color32, RichText};
+use egui::RichText;
 
 use super::character::{Rows, items_ui, language_rows, languages_ui, reading, text};
 use super::venue_economy::ring_title;
@@ -297,9 +297,14 @@ impl NewVenue {
         let mut picked = None;
         egui::ScrollArea::vertical().show(ui, |ui| {
             egui::Grid::new("venue-patterns")
-                .num_columns(4)
+                .num_columns(5)
+                .spacing([16.0, 4.0])
                 .striped(true)
                 .show(ui, |ui| {
+                    for key in ["venue", "ring", "income", "host", "fits"] {
+                        ui.label(RichText::new(tr(&format!("wizard.venue.col_{key}"))).weak());
+                    }
+                    ui.end_row();
                     for p in self.list() {
                         let title = format!("{} {}", p.id, p.name.unwrap_or("—"));
                         ui.add_enabled_ui(p.problems.is_empty(), |ui| {
@@ -314,6 +319,13 @@ impl NewVenue {
                         ui.label(p.ring.map_or(tr("wizard.params.venue.no_ring"), ring_title));
                         ui.label(format!("${}", p.income));
                         ui.label(p.host.as_deref().unwrap_or("—"));
+                        if p.problems.is_empty() {
+                            ui.label(tr("wizard.venue.fits"));
+                        } else {
+                            let why = tr("wizard.venue.mixed");
+                            ui.colored_label(ui.visuals().warn_fg_color, why)
+                                .on_hover_text(p.problems.join("\n"));
+                        }
                         ui.end_row();
                     }
                 });
@@ -470,7 +482,7 @@ impl NewVenue {
                 .clicked();
         });
         if let Some(note) = &self.note {
-            ui.colored_label(Color32::YELLOW, note);
+            ui.colored_label(ui.visuals().warn_fg_color, note);
         }
         if look && let (Some(at), Some(level)) = (self.entrance, app.levels.get_mut(&self.level)) {
             level.look_at_spot(at, SPOT_DISTANCE);
@@ -569,7 +581,7 @@ impl NewVenue {
         }
         ui.label(RichText::new(tr("wizard.venue.new_game")).weak());
         if let Some(error) = &self.error {
-            ui.colored_label(Color32::YELLOW, error);
+            ui.colored_label(ui.visuals().warn_fg_color, error);
         }
         if let Some(checked) = &self.checked {
             items_ui(ui, &checked.items);

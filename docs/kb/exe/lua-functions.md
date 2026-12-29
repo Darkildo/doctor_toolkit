@@ -6,7 +6,7 @@ editions: ["1.0.789.0"]
 stages: [74]
 sources: ["data/gf2/lua_api.toml", "research/lua_api.py", "docs/analysis/lua-api.md §1", "docs/analysis/game-bench.md §35"]
 tags: [exe, lua, scripts]
-updated: 2026-11-16
+updated: 2026-12-29
 ---
 # Функции и таблицы Lua из exe: полный список
 
@@ -211,8 +211,8 @@ updated: 2026-11-16
 
 | Вызов | Аргументы | Результат | Что делает | Регистрация | Уверенность |
 |---|---|---|---|---|---|
-| `GetFootPoliceIntensity` | — | `intensity: number \| nil` | 0x787470. Читает CrimeManager *0x112AA1C (конструктор 0x7869d0), поле +0x2C74 — указатель на текущую запись преступления (выбирает 0x785c70). Указатель не нулевой: всегда 0.0; нулевой: nil. Настоящей интенсивности не возвращает. Регистрирует 0x7874f0 — метод Register привязки CrimeManager+0x2C68 (vtable 0xD69808), вызывается LuaManager для обоих состояний. | `0x007874FB` | bench (§35) |
-| `GetCarPoliceIntensity` | — | `intensity: number \| nil` | 0x7874b0. Побайтно то же, что GetFootPoliceIntensity: 0.0, если CrimeManager(*0x112AA1C)[+0x2C74] != 0, иначе nil. | `0x0078751E` | bench (§35) |
+| `GetFootPoliceIntensity` | — | `intensity: number \| nil` | 0x787470. Читает CrimeManager *0x112AA1C (конструктор 0x7869d0), поле +0x2C74 — активная зона преступления, в которой игрок (выбирает 0x785c70). Есть зона: всегда 0.0; нет: nil. Настоящей интенсивности не возвращает. Регистрирует 0x7874f0 — метод Register привязки CrimeManager+0x2C68 (vtable 0xD69808), вызывается LuaManager для обоих состояний. | `0x007874FB` | bench (§35, §100) |
+| `GetCarPoliceIntensity` | — | `intensity: number \| nil` | 0x7874b0. Побайтно то же, что GetFootPoliceIntensity: 0.0, если CrimeManager(*0x112AA1C)[+0x2C74] != 0, иначе nil. | `0x0078751E` | bench (§35, §100) |
 
 ## Транспорт
 
@@ -226,7 +226,7 @@ updated: 2026-11-16
 | `GetVehicleHealth` | — | `health: number` | 0x880a70. Возвращает машина->vtbl[+0xC0] () / машина->vtbl[+0xC4] () (guess: текущее/максимальное, доля 0..1); не в машине: 0. В скриптах не вызывается. | `0x00880EEE` | bench (§35) |
 | `GetVehicleRainVelocity` | — | `velocity: number` | 0x87fda0. Заглушка: всегда 0.0. | `0x00880F10` | bench (§35) |
 | `SetPlayerCarUsingSimpleAudio` | `simple: boolean` | `-` | 0x880ae0. Аргумент строго boolean (0x4aecf0), иначе молча. Пишет глобальный байт 0xE541BC и, если игрок в машине, вызывает 0x873bb0(машина+0x7D0, simple). | `0x00880F35` | exe |
-| `GetChaseVehicleStats` | `index: number = 0` | `valid: boolean, handle: lightuserdata, type: number, speed: number, acceleration: number, sqrDistance: number` | 0x880430. Слот погони index 0..3 (иначе 0) в таблице 0x112E168 (по 12 байт: handle эмиттера, хэш звука, машина). Машина есть: true, handle, машина[+0x1BC], машина[+0x34], машина[+0x140], квадрат расстояния до игрока (позиция 0x471610()+0x30). Слот пуст: false, lightuserdata(0), 0, 0, 0, 1e7. От того, сидит ли игрок в машине, не зависит. | `0x00880F57` | bench (§35) |
+| `GetChaseVehicleStats` | `index: number = 0` | `valid: boolean, handle: lightuserdata, type: number, speed: number, acceleration: number, sqrDistance: number` | 0x880430. Слот погони index 0..3 (иначе 0) в таблице 0x112E168 (по 12 байт: handle эмиттера, хэш звука, машина). Машина есть: true, handle, машина[+0x1BC], машина[+0x34], машина[+0x140], квадрат расстояния до игрока (позиция 0x471610()+0x30). Слот пуст: false, lightuserdata(0), 0, 0, 0, 1e7. От того, сидит ли игрок в машине, не зависит. | `0x00880F57` | bench (§35, §100) |
 | `SetChaseVehicleSound` | `name: string\|number, index: number = 0, param3?: number` | `-` | 0x87fdc0. name обязателен (0x4aed30), иначе молча. Останавливает прежний эмиттер слота 0x5e6660, пишет sdbm(name) в слот[+4]; если в слоте есть машина, запускает эмиттер 0x5e6550(хэш, params) (param3 -> params[0]) и ставит ему pitch 0 (0x5e6750). | `0x00880F79` | exe |
 
 ## Lua 5.0: базовая библиотека

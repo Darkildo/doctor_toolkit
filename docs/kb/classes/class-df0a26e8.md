@@ -3,10 +3,10 @@ type: class
 status: partial
 confidence: exe
 editions: ["1.0.789.0"]
-stages: [72, 79]
-sources: ["data/gf2/simgroup_schema.txt", "data/gf2/logic_schema.toml", "data/gf2/class_behavior.toml"]
+stages: [72, 73, 79]
+sources: ["data/gf2/simgroup_schema.txt", "data/gf2/logic_schema.toml", "data/gf2/attr_types.toml", "data/gf2/class_behavior.toml"]
 tags: [simgroup, class, unnamed]
-updated: 2026-12-25
+updated: 2026-12-29
 ---
 # Класс `0xdf0a26e8` (имя неизвестно)
 
@@ -37,14 +37,14 @@ updated: 2026-12-25
 
 | № | Вид | Роль | Имя | Смысл | Уверенность | Значений |
 |---:|---|---|---|---|---|---:|
-| 0 | int | параметр | `scale_own_mass` | — | имя: exe | 14 |
+| 0 | int | параметр | `scale_own_mass` | `Bool` | имя: exe, смысл: exe | 14 |
 | 1 | float | параметр | `mass_against_layer_8` | — | имя: exe | 145 |
 | 2 | float | параметр | `mass_against_layer_5` | — | имя: exe | 145 |
-| 3 | int | параметр | `use_wall_friction` | — | имя: exe | 14 |
+| 3 | int | параметр | `use_wall_friction` | `Bool` | имя: exe, смысл: exe | 14 |
 | 4 | float | параметр | `wall_friction` | — | имя: exe | 14 |
-| 5 | int | параметр | `use_ground_friction` | — | имя: exe | 14 |
+| 5 | int | параметр | `use_ground_friction` | `Bool` | имя: exe, смысл: exe | 14 |
 | 6 | float | параметр | `ground_friction` | — | имя: exe | 14 |
-| 7 | int | параметр | `limit_velocity` | — | имя: exe | 14 |
+| 7 | int | параметр | `limit_velocity` | `Bool` | имя: exe, смысл: exe | 14 |
 | 8 | float | параметр | `min_velocity_x` | — | имя: exe | 145 |
 | 9 | float | параметр | `min_velocity_y` | — | имя: exe | 145 |
 | 10 | float | параметр | `min_velocity_z` | — | имя: exe | 145 |

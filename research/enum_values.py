@@ -20,7 +20,12 @@ Where each list comes from:
 - venue: attribute 0 of every `Building` object (the venue id that
   `CMD_SetVenueID` attributes repeat), with its city (3), owner family (4)
   and type (1) as a note;
-- building_type: the values of `Building` 1; their names are not known;
+- building_type: the names of 0x006AF820 of godfather2.exe (BUILDING_TYPES
+  below), with the buildings of `Building` 1 (absent: 0);
+- venue_state: the names of 0x006AF7D0 and the table 0x00E50D08 (time of every
+  state and the state after it; VENUE_STATES below);
+- family_category: the names of 0x008C6C10 (FAMILY_CATEGORIES below), with the
+  `Family` objects of every value of attribute 0 (absent: 0);
 - weapon: attribute 0 of the `Item` packet of every object that has one
   (guns, thrown and melee weapons, pick-ups), with the item type (`Item` 3);
 - crew_specialty: the bits tested by 0x009630E0 of godfather2.exe, which
@@ -56,6 +61,23 @@ CREW_SPECIALTIES = [
     (0x40, 'medic'),
     (0x80, 'bruiser'),
 ]
+
+# 0x006AF820: a switch over the type of a venue (+0xC4) returns these names.
+BUILDING_TYPES = ['Business', 'Racket', 'Compound', 'Doctor', 'Bank', 'Safehouse', 'Filler', 'Police',
+                  'Airport', 'Hangout']
+
+# 0x006AF7D0: names of the states of a venue (+0x16C); 0x00E50D08: seconds in
+# the state and the next one (rows of 0x10 bytes: id, next, timed, flag, f32).
+VENUE_STATES = [
+    ('Open', None, None),
+    ('Closed', 480, 0),
+    ('Repairing', 420, 0),
+    ('Smoldering', 300, 2),
+    ('Burning', 0, 3),
+]
+
+# 0x008C6C10: names of the categories of a family (+0x50, attribute 0).
+FAMILY_CATEGORIES = ['Innocent', 'Worker', 'Law', 'Gangster']
 
 # Rank of a made man: the places of the family tree ask for 3, 3, 3, 3, 4, 4, 5;
 # 0x0090B330 counts a promotion to 4 and to 5 apart. Names as the game shows them.
@@ -157,10 +179,12 @@ def q(s):
 def main(root, auc, pad):
     class_names = load_names()
     families, cities, buildings = [], [], []
+    categories = collections.Counter()
     items = collections.defaultdict(collections.Counter)
     for stream, cls, found in objects(root):
         if cls == FAMILY:
             families.append(found[FAMILY][1])
+            categories[found[FAMILY].get(0, 0)] += 1
         if cls == CITY:
             cities.append((found[CITY][0], stream))
         if cls == BUILDING:
@@ -240,11 +264,28 @@ def main(root, auc, pad):
     def ranges(ids):
         ids = sorted(set(ids))
         return 'buildings=%d ids=%d..%d' % (len(ids), ids[0], ids[-1])
+    by_type = {}
+    for t, ids in types.items():
+        by_type.setdefault(t or 0, []).extend(ids)
     section('building_type', 'Building types', 'Типы зданий', 'int',
-            'values of attribute 1 of the Building objects; the names of the types are not known',
-            'значения атрибута 1 объектов Building; имена типов неизвестны; в примечании — число '
-            'зданий `buildings` и границы их номеров `ids`',
-            'data', [{'value': t, 'note': ranges(ids)} for t, ids in sorted((t, i) for t, i in types.items() if t is not None)])
+            'names of 0x006AF820 of godfather2.exe; buildings: attribute 1 of the Building objects (absent: 0)',
+            'имена — функция 0x006AF820 godfather2.exe; здания — атрибут 1 объектов Building (не задан — 0); '
+            'в примечании — число зданий `buildings` и границы их номеров `ids`',
+            'exe', [{'name': n, 'value': t, 'note': ranges(by_type[t])} for t, n in enumerate(BUILDING_TYPES)])
+
+    section('venue_state', 'Venue states', 'Состояния заведений', 'int',
+            'names of 0x006AF7D0 of godfather2.exe, field +0x16C of a venue; times: table 0x00E50D08',
+            'имена — функция 0x006AF7D0 godfather2.exe, поле +0x16C заведения; `seconds` и `next` — '
+            'сколько секунд длится состояние и какое идёт за ним (таблица 0x00E50D08)',
+            'exe', [{'name': n, 'value': v, 'note': '-' if t is None else 'seconds=%d next=%d' % (t, nx)}
+                    for v, (n, t, nx) in enumerate(VENUE_STATES)])
+
+    section('family_category', 'Family categories', 'Виды групп `Family`', 'int',
+            'names of 0x008C6C10 of godfather2.exe; objects: attribute 0 of the Family objects (absent: 0)',
+            'имена — функция 0x008C6C10 godfather2.exe; `families` — число объектов Family с этим значением '
+            'атрибута 0 (не задан — 0)',
+            'exe', [{'name': n, 'value': v, 'note': 'families=%d' % categories[v]}
+                    for v, n in enumerate(FAMILY_CATEGORIES)])
 
     weapons = []
     for name, uses in sorted(items.items(), key=lambda kv: kv[0].lower()):

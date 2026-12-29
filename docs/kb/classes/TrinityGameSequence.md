@@ -3,10 +3,10 @@ type: class
 status: partial
 confidence: exe
 editions: ["1.0.789.0"]
-stages: [72, 79]
-sources: ["data/gf2/sim_classes.txt", "data/gf2/simgroup_schema.txt", "data/gf2/logic_schema.toml", "data/gf2/class_behavior.toml"]
+stages: [72, 73, 79]
+sources: ["data/gf2/sim_classes.txt", "data/gf2/simgroup_schema.txt", "data/gf2/logic_schema.toml", "data/gf2/attr_types.toml", "data/gf2/class_behavior.toml"]
 tags: [simgroup, class, cinematic]
-updated: 2026-12-25
+updated: 2026-12-29
 ---
 # Класс `TrinityGameSequence`
 
@@ -58,12 +58,12 @@ updated: 2026-12-25
 | 8 | — | параметр | `next_sequence` | — | имя: exe | — |
 | 9 | — | параметр | `next_stream` | — | имя: exe | — |
 | 10 | — | параметр | `sequence_name` | — | имя: exe | — |
-| 11 | int | параметр | `in_world` | — | имя: exe | 9 |
-| 12 | int | параметр | `anchored` | — | имя: exe | 1 |
+| 11 | int | параметр | `in_world` | `Bool` | имя: exe, смысл: exe | 9 |
+| 12 | int | параметр | `anchored` | `Bool` | имя: exe, смысл: exe | 1 |
 | 13 | — | параметр | `keep_sound` | — | имя: guess | — |
 | 14 | — | параметр | `play_on_load` | — | имя: exe | — |
-| 15 | int | параметр | `stay_faded` | — | имя: exe | 12 |
-| 16 | int | параметр | `no_skip` | — | имя: exe | 7 |
+| 15 | int | параметр | `stay_faded` | `Bool` | имя: exe, смысл: exe | 12 |
+| 16 | int | параметр | `no_skip` | `Bool` | имя: exe, смысл: exe | 7 |
 
 ## Атрибуты по коду
 

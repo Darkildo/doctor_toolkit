@@ -906,7 +906,7 @@ impl DialogueView {
             return;
         }
         ui.horizontal_wrapped(|ui| {
-            ui.label(RichText::new(tr("edits.unsaved")).color(crate::changes_view::PENDING));
+            ui.label(RichText::new(tr("edits.unsaved")).color(crate::app::theme::edited(ui)));
             if ui.button(tr("dialogue.save")).clicked() {
                 *edit = Some(Edit::Save(trf(
                     "dialogue.op_tree",
@@ -1067,8 +1067,8 @@ impl DialogueView {
         );
         let color = match (errors, warnings) {
             (0, 0) => ui.visuals().weak_text_color(),
-            (0, _) => Color32::from_rgb(225, 170, 60),
-            _ => Color32::from_rgb(220, 80, 70),
+            (0, _) => ui.visuals().warn_fg_color,
+            _ => ui.visuals().error_fg_color,
         };
         let mut go = None;
         egui::CollapsingHeader::new(RichText::new(title).color(color))
@@ -1274,7 +1274,7 @@ impl DialogueView {
                 *edit = Some(Edit::Save(trf("dialogue.op_speech", &[("node", &i)])));
             }
             if !known {
-                ui.colored_label(Color32::YELLOW, tr("dialogue.event_unknown"));
+                ui.colored_label(ui.visuals().warn_fg_color, tr("dialogue.event_unknown"));
             }
         });
         for (label, w) in [
@@ -1310,7 +1310,7 @@ impl DialogueView {
                 let changed = self.changed_files.contains(&entry);
                 let mut name = RichText::new(&short).monospace();
                 if changed {
-                    name = name.color(Color32::from_rgb(255, 190, 90));
+                    name = name.color(crate::app::theme::edited(ui));
                 }
                 ui.label(name).on_hover_text(&entry);
                 if ui
@@ -1440,7 +1440,7 @@ impl DialogueView {
                             let text = tr(recording_key(s.recording));
                             match s.recording {
                                 Recording::Recorded => ui.label(text),
-                                _ => ui.colored_label(Color32::YELLOW, text),
+                                _ => ui.colored_label(ui.visuals().warn_fg_color, text),
                             };
                             if ui
                                 .add_enabled(known, egui::Button::new(tr("dialogue.record_one")))

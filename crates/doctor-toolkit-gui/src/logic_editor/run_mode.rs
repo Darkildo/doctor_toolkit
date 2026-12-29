@@ -26,7 +26,7 @@ const LIVE_COLOR: Color32 = Color32::from_rgb(120, 235, 120);
 /// Messages sent earlier in the run.
 const PASSED_COLOR: Color32 = Color32::from_rgb(70, 150, 90);
 /// Black boxes that got a message.
-const UNKNOWN_COLOR: Color32 = Color32::from_rgb(235, 170, 60);
+const UNKNOWN_COLOR: Color32 = doctor_toolkit_mods::WARN;
 /// Messages to objects the run plays partly.
 const PARTLY_COLOR: Color32 = Color32::from_rgb(200, 200, 140);
 
@@ -406,7 +406,7 @@ impl LogicEditor {
                         .desired_width(140.0)
                         .hint_text(tr("logic_run.react_on")),
                 );
-                ui.label("->");
+                ui.label("→");
                 ui.add(
                     doctor_toolkit_mods::theme::line_edit(&mut rm.react_send)
                         .desired_width(140.0)
@@ -554,11 +554,11 @@ impl LogicEditor {
                                 What::Deliver {
                                     took: Took::Unknown,
                                     ..
-                                } => text.color(UNKNOWN_COLOR),
+                                } => text.color(ui.visuals().warn_fg_color),
                                 What::Deliver {
                                     took: Took::Partly, ..
                                 } => text.color(PARTLY_COLOR),
-                                What::Warning { .. } => text.color(Color32::YELLOW),
+                                What::Warning { .. } => text.color(ui.visuals().warn_fg_color),
                                 _ if k >= mark => text.color(LIVE_COLOR),
                                 _ => text,
                             };

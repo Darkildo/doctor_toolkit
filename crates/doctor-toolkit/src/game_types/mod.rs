@@ -260,6 +260,10 @@ mod tests {
         assert_eq!(City::Florida.hash(), string_id("florida"));
         assert_eq!(CrewSpecialty::Medic.value(), Some(0x40));
         assert_eq!(Emotion::ALL.len(), 7);
+        assert_eq!(BuildingType::Compound.value(), Some(2));
+        assert_eq!(BuildingType::ALL.len(), 10);
+        assert_eq!(VenueState::Burning.value(), Some(4));
+        assert_eq!(FamilyCategory::Gangster.value(), Some(3));
         assert_eq!(Weapon::WeaponPistolLevel01.value(), Some(20));
         assert_eq!(
             SoundCategory::from_name("music"),

@@ -22,7 +22,6 @@ use crate::nav::Location;
 
 const CHANGED: Color32 = crate::changes_view::PENDING;
 const OTHER: Color32 = Color32::from_rgb(0x60, 0xa8, 0xe0);
-const ERROR: Color32 = Color32::from_rgb(230, 90, 80);
 const ROW: f32 = 22.0;
 /// Lines of the preview; the rest is counted.
 const LINES: usize = 400;
@@ -370,7 +369,7 @@ fn column_hint(ui: &mut egui::Ui, column: &Column) {
     if column.confidence.is_confirmed() {
         ui.label(RichText::new(known).weak());
     } else {
-        ui.colored_label(CHANGED, known);
+        ui.colored_label(ui.visuals().warn_fg_color, known);
     }
 }
 
@@ -400,7 +399,7 @@ fn cell_hint(ui: &mut egui::Ui, row: &RowView, column: &Column, cell: &Cell, oth
     if !apart.is_empty() {
         let values: Vec<String> = apart.iter().map(|v| column.format(*v)).collect();
         ui.colored_label(
-            CHANGED,
+            ui.visuals().warn_fg_color,
             trf("balance.apart", &[("values", &values.join(", "))]),
         );
     }
@@ -408,10 +407,10 @@ fn cell_hint(ui: &mut egui::Ui, row: &RowView, column: &Column, cell: &Cell, oth
         ui.label(trf("balance.bounds", &[("bounds", &column.bounds())]));
     }
     if !n.confidence.is_confirmed() {
-        ui.colored_label(CHANGED, confidence_text(n.confidence));
+        ui.colored_label(ui.visuals().warn_fg_color, confidence_text(n.confidence));
     }
     if column.kept_by_saves() {
-        ui.colored_label(CHANGED, tr("balance.kept_by_saves"));
+        ui.colored_label(ui.visuals().warn_fg_color, tr("balance.kept_by_saves"));
     }
 }
 
@@ -500,7 +499,7 @@ impl BrowserApp {
         ui.separator();
         match (&tab.error, &tab.view) {
             (Some(error), _) => {
-                ui.colored_label(ERROR, error);
+                ui.colored_label(ui.visuals().error_fg_color, error);
             }
             (None, None) => {
                 ui.weak(tr("edits.no_game"));
@@ -840,12 +839,12 @@ impl BrowserApp {
             ui.label(trn("balance.cells_change", lines.len() as u64, &[]));
             if !preview.skipped.is_empty() {
                 ui.colored_label(
-                    CHANGED,
+                    ui.visuals().warn_fg_color,
                     trf("balance.skipped", &[("rows", &names(&preview.skipped))]),
                 );
             }
             for note in preview.plan.notes.iter().take(5) {
-                ui.colored_label(CHANGED, note);
+                ui.colored_label(ui.visuals().warn_fg_color, note);
             }
             ui.separator();
             let height = (ui.available_height() - 40.0).max(120.0);
@@ -869,7 +868,7 @@ impl BrowserApp {
                                 ui.label(name);
                                 ui.label(title);
                                 ui.label(RichText::new(&l.old).weak());
-                                ui.colored_label(CHANGED, &l.new);
+                                ui.colored_label(super::theme::status_color(ui, CHANGED), &l.new);
                                 ui.end_row();
                             }
                         });
@@ -1181,7 +1180,7 @@ fn cell_ui(
         let value = csv::parse_number(text, ';').and_then(|v| column.check(v).map(|()| v));
         let mut field = doctor_toolkit_mods::theme::line_edit(text).desired_width(f32::INFINITY);
         if value.is_err() {
-            field = field.text_color(ERROR);
+            field = field.text_color(ui.visuals().error_fg_color);
         }
         let response = ui.add(field);
         if std::mem::take(fresh) {

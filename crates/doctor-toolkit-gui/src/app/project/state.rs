@@ -873,8 +873,13 @@ impl BrowserApp {
                                     if known.partial {
                                         ui.weak("…").on_hover_text(tr("project.reading"));
                                     } else {
-                                        ui.label(RichText::new("●").color(state_color(&e.state)))
-                                            .on_hover_text(state_text(&e.state));
+                                        ui.label(RichText::new("●").color(
+                                            crate::app::theme::status_color(
+                                                ui,
+                                                state_color(&e.state),
+                                            ),
+                                        ))
+                                        .on_hover_text(state_text(&e.state));
                                     }
                                     let file = e.id.rsplit('/').next().unwrap_or(&e.id);
                                     let row = known.order[*at] as usize;

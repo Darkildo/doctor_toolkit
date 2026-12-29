@@ -1203,6 +1203,12 @@ pub fn new_stream(
             None => list.push(spec.clone()),
         }
     }
+    if list.is_empty()
+        && let Some(new) = ws.new_stream(&parent)
+    {
+        // the parent is new too: the tables that will list it
+        list.clone_from(&new.tocs);
+    }
     if list.is_empty() {
         for (index, toc) in game.tocs().iter().enumerate() {
             if game.load_toc(index)?.find_file(&parent).is_some() {

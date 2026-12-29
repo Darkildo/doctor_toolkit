@@ -1953,25 +1953,25 @@ about = { en = "How long an arrested made man is out (0x008BD890).", ru = "На 
 
 [[table.column]]
 id = "post_time_a"
-title = { en = "At a venue A", ru = "При заведении A" }
+title = { en = "At a venue after a fight", ru = "На точке после боя" }
 at = "Family.20"
 kind = "float"
 unit = { en = "s", ru = "с" }
 min = 0.0
 max = 100000.0
-confidence = "guess"
-about = { en = "A timer of a made man posted to a venue (state 3); what it decides is not known.", ru = "Таймер человека чести при заведении (состояние 3); что решает, не установлено." }
+confidence = "code"
+about = { en = "How long a made man of a rival stays at the venue after a fight and is not free for a move (0x008C2E50). For Corleone it counts after a bombing only (0x008C5EF0).", ru = "Сколько человек чести соперника остаётся на точке после боя и не свободен для хода (0x008C2E50). У Корлеоне действует только после подрыва (0x008C5EF0)." }
 
 [[table.column]]
 id = "post_time_b"
-title = { en = "At a venue B", ru = "При заведении B" }
+title = { en = "At home before the next job", ru = "Дома перед новым делом" }
 at = "Family.21"
 kind = "float"
 unit = { en = "s", ru = "с" }
 min = 0.0
 max = 100000.0
-confidence = "guess"
-about = { en = "The second timer of the same state.", ru = "Второй таймер того же состояния." }
+confidence = "code"
+about = { en = "How long a made man of a rival stays at home after the hospital, after the time at a venue or after a bombing, before he is free again (0x008C8DC0). Not read for Corleone.", ru = "Сколько человек чести соперника стоит дома после больницы, после времени на точке или после подрыва, прежде чем снова станет свободен (0x008C8DC0). Для Корлеоне не читается." }
 
 [[table.column]]
 id = "turn_max"
@@ -1982,7 +1982,7 @@ unit = { en = "s", ru = "с" }
 min = 1.0
 max = 100000.0
 confidence = "code"
-about = { en = "Longest pause between moves of a rival family.", ru = "Наибольшая пауза между ходами семьи-соперника." }
+about = { en = "A rival family moves by itself when this time has passed since its last move (0x008C6800). Tried in the game with numbers of a save.", ru = "Семья-соперник ходит сама, когда с её прошлого хода прошло это время (0x008C6800). В игре проверено числами сохранения." }
 above = "turn_min"
 
 [[table.column]]
@@ -1994,7 +1994,7 @@ unit = { en = "s", ru = "с" }
 min = 1.0
 max = 100000.0
 confidence = "code"
-about = { en = "Shortest pause between moves.", ru = "Наименьшая пауза между ходами." }
+about = { en = "An answer to an attack does not come earlier than this after the last move (0x008C6800).", ru = "Ответ на нападение не приходит раньше, чем через это время после прошлого хода (0x008C6800)." }
 
 [[table.column]]
 id = "response"
@@ -2005,7 +2005,7 @@ unit = { en = "s", ru = "с" }
 min = 0.0
 max = 100000.0
 confidence = "code"
-about = { en = "Time before the family answers an attack.", ru = "Время до ответа на нападение." }
+about = { en = "Time before the family answers with a move of its own; counted from the end of the fight for its venue or from the bombing (0x008BD820). Tried in the game with numbers of a save.", ru = "Время до ответного хода семьи; считается с конца боя за её точку или с подрыва (0x008BD820). В игре проверено числами сохранения." }
 
 [[table.column]]
 id = "guard_pause"
@@ -2779,7 +2779,7 @@ where = ["AICarBehavior", "Entity.1=adae45cb"]
 [[table]]
 id = "police"
 title = { en = "Police", ru = "Полиция" }
-about = { en = "How much heat brings each wanted level, by city. The end of a level is the start of the next one: they change together.", ru = "Сколько шума нужно для каждого уровня розыска, по городам. Конец уровня — начало следующего: они меняются вместе." }
+about = { en = "Wanted levels by city: the heat of each, how long its chase lasts and how many cars are in it. The end of a level is the start of the next one: they change together.", ru = "Уровни розыска по городам: сколько шума нужно, сколько длится погоня и сколько в ней машин. Конец уровня — начало следующего: они меняются вместе." }
 
 [[table.column]]
 id = "heat_from"
@@ -2788,7 +2788,7 @@ at = "ChaseConfig.10"
 kind = "float"
 min = 0.0
 max = 100000.0
-confidence = "data"
+confidence = "code"
 about = { en = "Heat the level starts with.", ru = "С какого шума начинается уровень." }
 joins = "heat_to"
 
@@ -2799,9 +2799,30 @@ at = "ChaseConfig.11"
 kind = "float"
 min = 0.0
 max = 100000.0
-confidence = "data"
+confidence = "code"
 about = { en = "Heat the level ends with; for the last one the most there can be.", ru = "Каким шумом уровень кончается; у последнего — наибольший возможный." }
 above = "heat_from"
+
+[[table.column]]
+id = "chase_time"
+title = { en = "Chase lasts", ru = "Длина погони" }
+at = "ChaseConfig.2"
+kind = "float"
+unit = { en = "s", ru = "с" }
+min = 1.0
+max = 3600.0
+confidence = "game"
+about = { en = "Seconds a chase lasts when it starts at this level; four times longer while the player is in the zone of the crime. A chase that rises to this level gets no more time.", ru = "Сколько секунд длится погоня, начавшаяся с этого уровня; в зоне преступления время идёт вчетверо медленнее. Погоне, выросшей до этого уровня, времени не добавляется." }
+
+[[table.column]]
+id = "cars"
+title = { en = "Cars in the chase", ru = "Машин в погоне" }
+at = "ChaseConfig.3"
+kind = "int"
+min = 0
+max = 9
+confidence = "game"
+about = { en = "Police cars that chase the player at once. More than 3 was not tried.", ru = "Сколько полицейских машин гонится сразу. Больше 3 не проверялось." }
 
 [[table.row]]
 id = "miami_1"
@@ -2871,3 +2892,66 @@ id = "cuba_4"
 name = { en = "Cuba: wanted level 4", ru = "Куба: уровень розыска 4" }
 where = ["ChaseConfig.0=cuban_law", "ChaseConfig.16=4"]
 previous = "cuba_3"
+
+[[table]]
+id = "police_rules"
+title = { en = "Police: crimes and bribes", ru = "Полиция: вызов и взятка" }
+about = { en = "How the police of a city answer a crime: how soon they come, how many cars, how long they remember it and how long a bribe works.", ru = "Как полиция города отвечает на преступление: как скоро едет, сколько машин, сколько помнит и сколько действует взятка." }
+
+[[table.column]]
+id = "response_delay"
+title = { en = "Police come after", ru = "Приезд через" }
+at = "CrimeDefinitions.10"
+kind = "float"
+unit = { en = "s", ru = "с" }
+min = 0.0
+max = 600.0
+confidence = "game"
+about = { en = "Seconds between the crime that calls the police and the police coming.", ru = "Секунды между преступлением, после которого вызвали полицию, и её приездом." }
+
+[[table.column]]
+id = "called_cars"
+title = { en = "Cars called, at most", ru = "Машин на вызов, не больше" }
+at = "CrimeDefinitions.8"
+kind = "int"
+min = 0
+max = 9
+confidence = "game"
+about = { en = "Most police cars that come to the place of a crime; the cars of a chase are counted apart. More than 3 was not tried.", ru = "Сколько полицейских машин, не больше, едет на место преступления; машины погони считаются отдельно. Больше 3 не проверялось." }
+
+[[table.column]]
+id = "bribe_time"
+title = { en = "Bribe works for", ru = "Взятка действует" }
+at = "CrimeDefinitions.11"
+kind = "float"
+unit = { en = "s", ru = "с" }
+min = 0.0
+max = 86400.0
+confidence = "game"
+about = { en = "Seconds after a bribe during which the crimes of the player's family are not counted.", ru = "Сколько секунд после взятки преступления семьи игрока не учитываются." }
+
+[[table.column]]
+id = "robbery_memory"
+title = { en = "Robbery remembered for", ru = "Ограбление помнят" }
+at = "CrimeDefinitions.57"
+kind = "float"
+unit = { en = "s", ru = "с" }
+min = 0.0
+max = 3600.0
+confidence = "game"
+about = { en = "Seconds the police remember a safe robbery or an alarm; 0 turns this crime off.", ru = "Сколько секунд полиция помнит ограбление сейфа и тревогу; 0 выключает это преступление." }
+
+[[table.row]]
+id = "miami"
+name = { en = "Miami", ru = "Майами" }
+where = ["CrimeDefinitions.1=miami_law"]
+
+[[table.row]]
+id = "queens"
+name = { en = "New York", ru = "Нью-Йорк" }
+where = ["CrimeDefinitions.1=queens_law"]
+
+[[table.row]]
+id = "cuba"
+name = { en = "Cuba", ru = "Куба" }
+where = ["CrimeDefinitions.1=cuban_law"]

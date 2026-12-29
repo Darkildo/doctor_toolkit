@@ -1,8 +1,11 @@
 //! The look of the editor and of Open Mod Manager (stage 52): a dark theme
 //! in the manner of Unreal Engine 5 — neutral greys with a slight cold
-//! tint, blue for what is interactive or has the focus, amber for the
-//! selected object, red, green and blue for the X, Y and Z axes — dense
-//! spacing, and the icons of the toolbar and the status bar.
+//! tint, red, green and blue for the X, Y and Z axes — dense spacing, and the
+//! icons of the toolbar and the status bar.
+//!
+//! A colour has one meaning everywhere: blue is what is chosen, has the
+//! focus or is the main action, amber is what the user changed, green is
+//! Play and what is right, orange is a warning, red is an error.
 //!
 //! The icons are simple vector drawings made with the painter: no icon font
 //! is bundled, so nothing is added to the licences of the program.
@@ -11,9 +14,9 @@ use egui::{
     Color32, CornerRadius, Pos2, Rect, Response, Sense, Shadow, Stroke, Ui, Vec2, pos2, vec2,
 };
 
-/// The selected object (outline, rows of the selection, active document tab).
-pub const ACCENT: Color32 = Color32::from_rgb(0xd9, 0xa4, 0x41);
-/// What is interactive or has the focus.
+/// What the user changed, and nothing else. As text take [`edited`].
+pub const EDITED: Color32 = Color32::from_rgb(0xd9, 0xa4, 0x41);
+/// What is chosen, interactive or has the focus.
 pub const FOCUS: Color32 = Color32::from_rgb(0x3d, 0x8b, 0xfd);
 // Focus outlines need a brighter blue than a fill behind white text.
 const PRIMARY: Color32 = Color32::from_rgb(0x20, 0x60, 0xbd);
@@ -89,8 +92,8 @@ pub fn dark() -> egui::Visuals {
     v.faint_bg_color = Color32::from_rgb(0x20, 0x22, 0x27);
     v.code_bg_color = INK_3;
     v.hyperlink_color = Color32::from_rgb(0x6c, 0xa8, 0xff);
-    v.warn_fg_color = ACCENT;
-    v.error_fg_color = AXIS_X;
+    v.warn_fg_color = crate::WARN;
+    v.error_fg_color = crate::BAD;
     v.selection.bg_fill = Color32::from_rgb(0x1f, 0x4f, 0x95);
     v.selection.stroke = Stroke::new(1.0, Color32::from_rgb(0xe8, 0xef, 0xfc));
     let w = &mut v.widgets;
@@ -131,7 +134,7 @@ pub fn light() -> egui::Visuals {
     v.selection.bg_fill = Color32::from_rgb(0xb9, 0xd3, 0xfb);
     v.selection.stroke = Stroke::new(1.0, Color32::from_rgb(0x0e, 0x2a, 0x55));
     v.hyperlink_color = Color32::from_rgb(0x1d, 0x5f, 0xc8);
-    v.warn_fg_color = Color32::from_rgb(0x7e, 0x4c, 0x00);
+    v.warn_fg_color = Color32::from_rgb(0x9a, 0x3a, 0x00);
     v.error_fg_color = Color32::from_rgb(0xb3, 0x26, 0x1e);
     for w in [
         &mut v.widgets.noninteractive,
@@ -150,18 +153,32 @@ pub fn light() -> egui::Visuals {
     v
 }
 
-/// A colour of a state ([`crate::GOOD`], [`crate::WARN`], [`crate::BAD`]) as
-/// text: they are made for the dark theme, the light one takes darker ones.
+/// A colour of a state ([`crate::GOOD`], [`crate::WARN`], [`crate::BAD`],
+/// [`EDITED`]) as text in the theme of `ui`: the constants are made for the
+/// dark theme of the editor.
 pub fn status(ui: &egui::Ui, color: Color32) -> Color32 {
-    if ui.visuals().dark_mode {
-        return color;
-    }
+    status_in(ui.visuals(), color)
+}
+
+/// [`status`] without a `Ui`.
+pub fn status_in(visuals: &egui::Visuals, color: Color32) -> Color32 {
     match color {
-        crate::WARN => Color32::from_rgb(126, 76, 0),
-        crate::GOOD => Color32::from_rgb(20, 99, 49),
-        crate::BAD => Color32::from_rgb(158, 32, 31),
+        crate::WARN => visuals.warn_fg_color,
+        crate::BAD => visuals.error_fg_color,
+        crate::GOOD if !visuals.dark_mode => Color32::from_rgb(20, 99, 49),
+        EDITED if !visuals.dark_mode => Color32::from_rgb(0x7a, 0x52, 0x00),
         c => c,
     }
+}
+
+/// The text of what the user changed.
+pub fn edited(ui: &egui::Ui) -> Color32 {
+    status(ui, EDITED)
+}
+
+/// The text of what is right.
+pub fn good(ui: &egui::Ui) -> Color32 {
+    status(ui, crate::GOOD)
 }
 
 /// Sizes of the text in both programs: egui's own small text is 9 points.
@@ -829,6 +846,37 @@ mod tests {
         ] {
             for bg in backgrounds {
                 assert!((luminance(text) + 0.05) / (luminance(bg) + 0.05) >= 4.5);
+            }
+        }
+    }
+
+    #[test]
+    fn colours_of_states_are_readable_and_differ() {
+        let luminance = |c: Color32| {
+            let rgba = egui::Rgba::from(c);
+            0.2126 * rgba.r() + 0.7152 * rgba.g() + 0.0722 * rgba.b()
+        };
+        let contrast = |a: Color32, b: Color32| {
+            let (a, b) = (luminance(a) + 0.05, luminance(b) + 0.05);
+            a.max(b) / a.min(b)
+        };
+        for v in [dark(), light(), crate::skin::visuals()] {
+            let states = [EDITED, crate::WARN, crate::BAD, crate::GOOD].map(|c| status_in(&v, c));
+            for state in states.into_iter().chain([v.hyperlink_color]) {
+                for back in [v.panel_fill, v.window_fill] {
+                    let c = contrast(state, back);
+                    assert!(c >= 4.5, "{state:?} on {back:?}: {c:.2}");
+                }
+            }
+        }
+        // Amber is only for the changes of the user.
+        for v in [dark(), light()] {
+            let edited = status_in(&v, EDITED);
+            for other in [v.warn_fg_color, v.error_fg_color, v.hyperlink_color] {
+                let apart: i32 = (edited.to_array().iter().zip(other.to_array()))
+                    .map(|(a, b)| (i32::from(*a) - i32::from(b)).abs())
+                    .sum();
+                assert!(apart >= 48, "{edited:?} and {other:?}");
             }
         }
     }

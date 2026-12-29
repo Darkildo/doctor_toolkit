@@ -11,9 +11,15 @@ use std::collections::{BTreeMap, HashSet};
 
 type Color = [u8; 4];
 const ZONE: Color = [81, 197, 255, 255];
-const STREAM: Color = [245, 180, 62, 255];
+const STREAM: Color = [74, 200, 155, 255];
 const NEW: Color = [210, 242, 69, 255];
-const EDITED: Color = [248, 121, 164, 255];
+/// The amber of what the user changed, as in the lists.
+const EDITED: Color = [217, 164, 65, 255];
+const WARNING: Color = [236, 139, 87, 255];
+/// The blue of what is chosen (`theme::FOCUS`).
+const CHOSEN: Color = [61, 139, 253, 255];
+/// Frames of chosen objects drawn at once.
+const FRAMES: usize = 256;
 const LINK: Color = [210, 165, 255, 255];
 const LIMIT: usize = 2048;
 
@@ -38,6 +44,8 @@ pub(super) struct Layers {
     pub(super) grids: grids::Grids,
     cached: Option<(u64, Options, Side)>,
     pub(super) drawing: Drawing,
+    /// Frames of the chosen objects, for the generation of the scene.
+    frames: Option<(u64, Vec<LineVertex>)>,
 }
 
 #[derive(Default)]
@@ -76,7 +84,74 @@ impl Drawing {
     }
 }
 
+/// The box of a part in the world, or a small one at its place when it has
+/// none; `None`: not a place.
+fn part_bounds(local: Option<Aabb>, world: &[f32; 16]) -> Option<Aabb> {
+    let mut b = local.map_or(Aabb::EMPTY, |b| b.transformed(world));
+    if b.is_empty() {
+        let p = [world[12], world[13], world[14]];
+        b = Aabb {
+            min: p.map(|v| v - 0.2),
+            max: p.map(|v| v + 0.2),
+        };
+    }
+    (b.min.iter().chain(&b.max).all(|n| n.is_finite())).then_some(b)
+}
+
+/// The corners of a box, a little outside of it: a frame that leaves the
+/// object itself in sight.
+fn corner_frame(b: &Aabb, out: &mut Vec<LineVertex>) {
+    let (min, max) = (b.min.map(|v| v - 0.03), b.max.map(|v| v + 0.03));
+    let arm: [f32; 3] = std::array::from_fn(|k| (max[k] - min[k]) * 0.22);
+    for corner in 0..8usize {
+        let far = |k: usize| corner >> k & 1 == 1;
+        let at: [f32; 3] = std::array::from_fn(|k| if far(k) { max[k] } else { min[k] });
+        for k in 0..3 {
+            let mut end = at;
+            end[k] += if far(k) { -arm[k] } else { arm[k] };
+            out.push(LineVertex::new(at, CHOSEN));
+            out.push(LineVertex::new(end, CHOSEN));
+        }
+    }
+}
+
 impl LevelView {
+    /// Frames the chosen objects: in the light of the game they keep their
+    /// own colours, and only the gizmo showed which one is chosen.
+    pub(super) fn draw_selection(&mut self) {
+        if self.filter.selection.is_empty() {
+            self.overlays.frames = None;
+            return;
+        }
+        if (self.overlays.frames.as_ref()).is_none_or(|(at, _)| *at != self.generation) {
+            let mut boxes: BTreeMap<ObjRef, Aabb> = BTreeMap::new();
+            {
+                let gpu = self.gpu.as_ref().map(|g| g.lock());
+                for &i in &self.visible {
+                    let item = &self.items[i];
+                    let Some(r) = item.object else { continue };
+                    if !self.filter.selection.contains(&r)
+                        || boxes.len() >= FRAMES && !boxes.contains_key(&r)
+                    {
+                        continue;
+                    }
+                    let mesh = gpu.as_ref().and_then(|g| g.mesh_data(item.mesh));
+                    if let Some(b) = part_bounds(mesh.map(|m| m.bounds()), &item.world) {
+                        boxes.entry(r).or_insert(Aabb::EMPTY).union(&b);
+                    }
+                }
+            }
+            let mut lines = Vec::with_capacity(boxes.len() * 48);
+            for b in boxes.values() {
+                corner_frame(b, &mut lines);
+            }
+            self.overlays.frames = Some((self.generation, lines));
+        }
+        if let Some((_, lines)) = &self.overlays.frames {
+            self.scene.overlay_lines.extend_from_slice(lines);
+        }
+    }
+
     pub(super) fn layer_options(&mut self, ui: &mut egui::Ui) {
         let o = &mut self.overlays.options;
         let old = *o;
@@ -157,20 +232,10 @@ impl LevelView {
                 if !options.streams && !keep {
                     continue;
                 }
-                let mut b = gpu
-                    .as_ref()
-                    .and_then(|g| g.mesh_data(item.mesh))
-                    .map_or(Aabb::EMPTY, |m| m.bounds().transformed(&item.world));
-                if b.is_empty() {
-                    let p = [item.world[12], item.world[13], item.world[14]];
-                    b = Aabb {
-                        min: p.map(|v| v - 0.2),
-                        max: p.map(|v| v + 0.2),
-                    };
-                }
-                if !b.min.iter().chain(&b.max).all(|n| n.is_finite()) {
+                let mesh = gpu.as_ref().and_then(|g| g.mesh_data(item.mesh));
+                let Some(b) = part_bounds(mesh.map(|m| m.bounds()), &item.world) else {
                     continue;
-                }
+                };
                 if keep {
                     objects.entry(r).or_insert(Aabb::EMPTY).union(&b);
                 }
@@ -282,7 +347,11 @@ impl LevelView {
                 } else {
                     row(ZONE, "level_layers.zones", Some(d.zones));
                     if grids.cells.errors > 0 {
-                        row(EDITED, "level_layers.read_errors", Some(grids.cells.errors));
+                        row(
+                            WARNING,
+                            "level_layers.read_errors",
+                            Some(grids.cells.errors),
+                        );
                     }
                 }
             }
@@ -297,7 +366,7 @@ impl LevelView {
                 row(LINK, "level_layers.links", Some(d.links));
             }
             if d.clipped() {
-                row(EDITED, "level_layers.limited", None);
+                row(WARNING, "level_layers.limited", None);
             }
         }
         let painter = ui.painter_at(rect);
@@ -332,5 +401,39 @@ impl Layers {
     pub(super) fn invalidate(&mut self) {
         self.grids = grids::Grids::default();
         self.cached = None;
+        self.frames = None;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_frame_has_the_corners_of_the_box_and_leaves_its_middle_open() {
+        let b = Aabb {
+            min: [0.; 3],
+            max: [10., 2., 4.],
+        };
+        let mut lines = Vec::new();
+        corner_frame(&b, &mut lines);
+        assert_eq!(lines.len(), 8 * 3 * 2);
+        for line in lines.chunks(2) {
+            assert!(line.iter().all(|v| v.color == CHOSEN));
+            let long: f32 = (0..3)
+                .map(|k| (line[0].position[k] - line[1].position[k]).abs() / (b.max[k] - b.min[k]))
+                .sum();
+            assert!((0.15..0.3).contains(&long), "{long}");
+        }
+    }
+
+    #[test]
+    fn a_part_without_a_mesh_has_a_small_box_at_its_place() {
+        let mut world = [0.; 16];
+        world[12..15].copy_from_slice(&[3., 4., 5.]);
+        let b = part_bounds(None, &world).unwrap();
+        assert!(b.min[0] < 3. && b.max[0] > 3. && b.max[1] - b.min[1] < 1.);
+        world[13] = f32::NAN;
+        assert!(part_bounds(None, &world).is_none());
     }
 }
