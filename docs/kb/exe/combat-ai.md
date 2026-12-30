@@ -4,7 +4,7 @@ status: partial
 confidence: exe
 editions: ["1.0.789.0"]
 stages: [88]
-sources: ["docs/analysis/combat-ai.md", "docs/analysis/game-bench.md §138", "docs/analysis/game-bench.md §103", "docs/analysis/game-bench.md §121", "data/gf2/class_behavior.toml", "research/exe_dis.py", "research/vehicle_damage.py"]
+sources: ["docs/analysis/combat-ai.md", "docs/analysis/game-bench.md §138", "docs/analysis/game-bench.md §103", "docs/analysis/game-bench.md §121", "docs/analysis/game-bench.md §150", "research/throw_check.py", "data/gf2/class_behavior.toml", "research/exe_dis.py", "research/vehicle_damage.py"]
 tags: [exe, ai, combat, cover]
 updated: 2026-12-30
 ---
@@ -57,12 +57,33 @@ updated: 2026-12-30
 | `0x007F47C0` | доля здоровья не выше нижнего порога, Sentient 30 | combat-ai.md §7 |
 | `0x00803B90` | урон рукопашного удара; сколько гасит цель — `0x00800040` | combat-ai.md §7 |
 | `0x00803E1C` | второй множитель рукопашного удара из `+0x1DEC` атакующего, умножение в `0x00803E24` | combat-ai.md §7 |
+| `0x00800800` | создание предмета по GUID образца для персонажа: `thiscall(персонаж, GUID*)` | game-bench.md §150.1 |
+| `0x0072D210` | предмет в инвентарь и в руку NPC, метод `+0x24C` | game-bench.md §150.1 |
+| `0x0072B9E0` | NPC применяет предмет в руке по боевой цели, метод `+0x264`; из руки уходит и метательное | game-bench.md §150.1 |
+| `0x0072A450` | есть ли у NPC точка прицела: бит 22 в `+0x1F58` | game-bench.md §150.1 |
+| `0x0070AA10` | применение `ThrowableItem`: бросок через `0x00853DF0` | game-bench.md §150.1 |
+| `0x0070D410` | бросок `ThrowableItem`: место, скорость, признак готовой скорости | game-bench.md §150.1 |
+| `0x0070D860` | касание брошенного предмета; бросившего пропускает | game-bench.md §150.1 |
+| `0x0070CE60` | взрыв `ThrowableItem` | game-bench.md §150.1 |
+| `0x0084F820` | начальная скорость броска по смещению и горизонтальной скорости | game-bench.md §150.1 |
+| `0x00800A90` | оружие в руке, 0 для всего, что не огнестрельное | game-bench.md §150.1 |
+| `0x0076C4D0` | проверка перед очередью; падает, если в руке метательное | game-bench.md §150.1 |
+| `0x00739530` | таблица состояний `CommonNPCSM`: бой, боль, захват, помощь, смерть | game-bench.md §150.2 |
+| `0x0073A2F0` | условия `CommonNPCSM`; 0x21 — смерть или событие `0x1000000` | game-bench.md §150.3 |
+| `0x0076F060` | таблица `PainStateMachine`: реакция по позе | game-bench.md §150.2 |
+| `0x00771720` | условия `PainStateMachine` | game-bench.md §150.2 |
+| `0x00736BD0` | разбор попадания в NPC, отправка события боли | game-bench.md §150.2 |
+| `0x00736B20` | когда пуля даёт подёргивание вместо полной реакции | game-bench.md §150.2 |
+| `0x0076F870`, `0x00770240` | выбор клипа боли стоящего и присевшего по кости `DamageInfo+0x3C`; без знакомой кости клипа нет | game-bench.md §150.2 |
+| `0x0072CB10` | присесть или встать, поза 4 или 0 | game-bench.md §150.2 |
+| `0x00749240` | уничтожение `NPCReviveSM`: снимает неуязвимость и бит 20 раненого, не лечит | game-bench.md §150.3 |
+| `0x0076DA6C` | срок смерти раненого NPC, при бите 20 не действует | game-bench.md §150.3 |
 
 Поля персонажа: `+0x1ED0` ранг, `+0x2194` боевая часть, `+0x24CC` боевая цель (ручка), `+0x2538` тревога, `+0x253C…+0x2548` мотивы, `+0x2564` когда выбрано правило, `+0x265C` характер.
 
 ## Что неизвестно
 
-События запуска таймеров выбора цели, прерывание помощи медика, часть атрибутов `Sentient`, `NPC` и `CombatBehavior` — [разбор](../../analysis/combat-ai.md) §10.
+События запуска таймеров выбора цели, часть атрибутов `Sentient`, `NPC` и `CombatBehavior` — [разбор](../../analysis/combat-ai.md) §10.
 
 ## Подробнее
 

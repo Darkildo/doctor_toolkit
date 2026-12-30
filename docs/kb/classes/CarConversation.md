@@ -6,7 +6,7 @@ editions: ["1.0.789.0"]
 stages: [72]
 sources: ["data/gf2/sim_classes.txt", "data/gf2/simgroup_schema.txt", "data/gf2/logic_schema.toml"]
 tags: [simgroup, class, action]
-updated: 2026-11-16
+updated: 2026-12-30
 ---
 # Класс `CarConversation`
 
@@ -28,7 +28,7 @@ updated: 2026-11-16
 | 2 | hash | — | — | — | — | 56 |
 | 3 | hash | — | — | — | — | 56 |
 | 4 | int | — | — | — | — | 56 |
-| 5 | string | — | — | — | — | 56 |
+| 5 | string | выход (сообщение, которое объект шлёт) | `on_done` | `MsgOut` | роль: exe, имя: exe | 56 |
 
 ## Подробнее
 

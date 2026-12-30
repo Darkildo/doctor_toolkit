@@ -6,7 +6,7 @@ editions: ["1.0.789.0"]
 stages: [72]
 sources: ["data/gf2/sim_classes.txt", "data/gf2/simgroup_schema.txt", "data/gf2/logic_schema.toml"]
 tags: [simgroup, class, logic]
-updated: 2026-11-16
+updated: 2026-12-30
 ---
 # Класс `ThresholdTrackingEventTransmitter`
 
@@ -26,9 +26,9 @@ updated: 2026-11-16
 | 0 | int | — | — | — | — | 9 |
 | 1 | string | вход (сообщение, которое объект слушает) | — | `MsgIn` | роль: exe | 10 |
 | 2 | string | вход (сообщение, которое объект слушает) | — | `MsgIn` | роль: exe | 10 |
-| 3 | string | — | — | — | — | 10 |
+| 3 | string | выход (сообщение, которое объект шлёт) | `on_start` | `MsgOut` | роль: exe, имя: exe | 10 |
 | 5 | float | — | — | — | — | 10 |
-| 6 | string | — | — | — | — | 10 |
+| 6 | string | выход (сообщение, которое объект шлёт) | `on_stop` | `MsgOut` | роль: exe, имя: exe | 10 |
 | 8 | float | — | — | — | — | 10 |
 | 9 | float | — | — | — | — | 10 |
 | 10 | float | — | — | — | — | 10 |

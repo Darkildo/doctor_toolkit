@@ -149,7 +149,7 @@ python3 research/guess_audit.py --json     # каждая метка отдел�
   `VehicleTrafficManager` 0, списки машин
 - реплики и задания: `DynamicJob` 15–18, `SimpleChatterBox` 3, 4,
   `JobReward` 6, 18, `Stim` 4–6
-- настройки людей: `ChangeNPCSettings` 28
+- настройки людей: `ChangeNPCSettings` 28 (прочитан позже, game-bench.md §150.6)
 
 ### 4.5 Таблицы и карточки
 

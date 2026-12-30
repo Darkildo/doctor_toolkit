@@ -65,7 +65,7 @@ fn the_message_catalogue_is_the_messages_of_the_game() {
             stats.never_sent,
             stats.never_heard
         ),
-        (42_120, 58_362, 72_288, 33_154, 150, 34, 998, 7_784)
+        (42_185, 58_422, 72_430, 33_170, 153, 34, 995, 7_833)
     );
     // The groups of the open enum and the usage the catalogue reports.
     let mut kinds: HashMap<&str, usize> = HashMap::new();
@@ -75,8 +75,8 @@ fn the_message_catalogue_is_the_messages_of_the_game() {
         *kinds.entry(id.kind()).or_default() += 1;
         *usage.entry(id.info().usage).or_default() += 1;
     }
-    assert_eq!(kinds["engine"], 198);
-    assert_eq!(kinds["game"], 41_922);
+    assert_eq!(kinds["engine"], 201);
+    assert_eq!(kinds["game"], 41_984);
     assert_eq!(game_types::message::engine_messages().len(), 645);
     assert_eq!(usage[&Usage::SentAndHeard], stats.connected);
     assert_eq!(usage[&Usage::HeardFromEngine], stats.from_engine);

@@ -4,7 +4,7 @@ status: known
 confidence: exe
 editions: ["1.0.789.0"]
 stages: [80, 115, 116, 117]
-sources: ["docs/analysis/asi-platform.md §2", "docs/analysis/asi-platform.md §3", "docs/analysis/asi-platform.md §4", "crates/doctor-toolkit-live/src/platform.rs", "research/platform_checks.py", "docs/analysis/game-bench.md §115.1, §117.3, §132"]
+sources: ["docs/analysis/asi-platform.md §2", "docs/analysis/asi-platform.md §3", "docs/analysis/asi-platform.md §4", "crates/doctor-toolkit-live/src/platform.rs", "research/platform_checks.py", "docs/analysis/game-bench.md §115.1, §117.3, §132, §148"]
 tags: [exe, simgroup, classes, lua, hooks, native-mods]
 updated: 2026-12-30
 ---
@@ -22,7 +22,7 @@ updated: 2026-12-30
 | `0x0043B910` | память объекта `(размер, доп)`: аллокатор SimManager `*0x01223410 + 0x2D4`, метод `+0`, выравнивание 16 | asi-platform.md §2 |
 | `0x00684A50` | фабрика класса `TriggerAuto`: память 0x60 байт и конструктор `0x00477DB0` | asi-platform.md §2 |
 | `0x0046C560` | удаляющий деструктор `Base` (`thiscall`, флаги): тело `0x0046C640`, при бите 0 освобождает память | asi-platform.md §2 |
-| `0x0046C640` | тело деструктора `Base`: возвращает таблицы `Base`, обрывает слабые ссылки `+0x4C`, снимает подписки слушателя (`0x004083D0`) | asi-platform.md §2 |
+| `0x0046C640` | тело деструктора `Base`: возвращает таблицы `Base`, обрывает слабые ссылки `+0x4C`, зовёт деструктор слушателя (`0x004083D0`). Подписки на сообщения мода он не снимает | asi-platform.md §2 |
 | `0x00E3280C` | данные: таблица методов `Base`, 7 методов (деструктор, читатель `0x0046C710`, `0x0043A950`, `0x0046C720`, `As` `0x0046C460`, два пустых) | asi-platform.md §2 |
 | `0x00E32828` | данные: таблица слушателя `Base` (`объект + 0x3C`), 4 метода: деструктор `0x0046C780`, обработчик `0x0046C6A0`, выключить `0x00461F30`, включить `0x0046C740` | asi-platform.md §2 |
 | `0x00E32838` | данные: третья таблица `Base` (`объект + 0x48`), один метод — деструктор `0x0046C770` | asi-platform.md §2 |

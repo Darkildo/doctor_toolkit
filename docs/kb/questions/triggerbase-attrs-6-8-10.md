@@ -1,10 +1,10 @@
 ---
 type: question
-status: partial
+status: known
 confidence: bench
 editions: ["1.0.789.0"]
 stages: [72, 27, 79]
-sources: ["docs/formats/mission-logic.md §6", "data/gf2/class_behavior.toml", "docs/analysis/class-behavior.md §4", "docs/analysis/game-bench.md §110", "docs/analysis/game-bench.md §116.4", "docs/analysis/game-bench.md §116.7", "docs/analysis/game-bench.md §116.8", "docs/analysis/game-bench.md §133", "data/gf2/tunables.toml", "docs/analysis/world.md §6"]
+sources: ["docs/analysis/game-bench.md §147.2", "research/trigger_flags.py", "docs/formats/mission-logic.md §6", "data/gf2/class_behavior.toml", "docs/analysis/class-behavior.md §4", "docs/analysis/game-bench.md §110", "docs/analysis/game-bench.md §116.4", "docs/analysis/game-bench.md §116.7", "docs/analysis/game-bench.md §116.8", "docs/analysis/game-bench.md §133", "data/gf2/tunables.toml", "docs/analysis/world.md §6"]
 tags: [question, simgroup, logic, triggers]
 updated: 2026-12-30
 ---
@@ -15,7 +15,7 @@ updated: 2026-12-30
 Читатель `0x004C1550`, обработчик `0x004C1260` и путь срабатывания `0x004C1E40` прочитаны.
 
 - 6 (`+0x1F8`) — счётчик срабатываний (−1 — без конца); при переходе положительного счётчика в 0 объект отключает слушатель. Исходный 0 не декрементируется.
-- 8 (`+0x1C4`) — флаги, а не «включён»: 1 — включён при загрузке (нет атрибута — выключен), 4 — различать направление касания, 8 — помнить состояние в сохранении, `0x10` — порог скорости атрибута 11.
+- 8 (`+0x1C4`) — флаги, а не «включён»: 1 — включён при загрузке (нет атрибута — выключен), 4 — различать направление касания, 8 — помнить состояние в сохранении, 2 — ничего не значит, `0x10` — порог скорости атрибута 11.
 - 9 — равен 1: сработать один раз, когда сущность перестала касаться объёма.
 - 10 (`+0x1C8`) — секунды: наименьший интервал между срабатываниями (0,2 у 846 объектов, 1 у 111).
 - 11 — наименьшая скорость в милях в час (не радиус); 3 — форма (0 коробка, иначе сфера), ставит конструктор класса.
@@ -35,9 +35,9 @@ updated: 2026-12-30
 
 В [§133.2](../../analysis/game-bench.md) у `TriggerBox` с фильтром 6 значения 1 и 3 в двух парах дали по 43 контакта за 43 такта как пешком, так и за рулём, в том числе после повторного включения. Последняя сущность в поле `+0x208` менялась с `Player` на `AICarBehavior`. При фильтре 34 и нескольких машинах с обоими значениями контактов больше одного за такт. Состав трафика менялся.
 
-## Следующий шаг
+## Ответ о бите 2
 
-Проверить, читает ли маску 2 код вне `TriggerBase`, в том числе у `TriggerSphere` и `TriggerHurt`. Для сравнения числа контактов нескольких сущностей нужен неизменный набор машин.
+Бит 2 атрибута 8 не читает ни одна команда exe ([§147.2](../../analysis/game-bench.md), `research/trigger_flags.py`: 169 функций триггеров, включая `TriggerSphere` и `TriggerHurt`). Значение 3 равносильно 1, а 2 — выключенному объёму. Число касаний за такт — отдельный [вопрос](trigger-touch-frequency.md).
 
 ## Связанное
 

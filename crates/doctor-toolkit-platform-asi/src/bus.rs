@@ -132,15 +132,20 @@ pub fn send_to(msg: u32, word: u32, to: u32, force: u32) -> i32 {
         delivering: 0,
     };
     // SAFETY: `SendTo(Message*, Listener*, bool force)`, cdecl; the
-    // listener of an object lies at `+0x3C`.
+    // listener of an object lies at `+0x3C`. The function reads the entry of
+    // the message without a check (`0x00408C1C`), and a message nobody has
+    // named has none: the variable keeps one while the message is delivered.
     unsafe {
         let f: unsafe extern "C" fn(*mut Message, u32, u32) =
             std::mem::transmute(addr::MESSAGE_SEND_TO as usize);
+        let mut variable = [0u32; 2];
+        name(&mut variable, msg);
         f(
             &mut message,
             to + addr::OBJECT_LISTENER,
             u32::from(force != 0),
         );
+        release(&mut variable);
     }
     abi::OK
 }

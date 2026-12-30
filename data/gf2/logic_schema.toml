@@ -812,7 +812,7 @@ attrs = [
   { i = 3, pin = "param", name = "venue", name_conf = "exe", kind = "int" },
   { i = 4, pin = "param", name = "loot_type", name_conf = "exe", kind = "int" },
   { i = 5, pin = "param", name = "score_event", name_conf = "exe", kind = "hash" },
-  { i = 6, pin = "param", name = "score_variable", name_conf = "data", kind = "hash" },
+  { i = 6, pin = "param", name = "score_variable", name_conf = "exe", kind = "hash" },
 ]
 
 [packet.BaseVehicle]
@@ -903,6 +903,7 @@ hash = "7444f437"
 attrs = [
   { i = 0, pin = "in", conf = "exe", kind = "string" },
   { i = 1, pin = "in", conf = "exe", kind = "string" },
+  { i = 5, pin = "out", conf = "exe", name = "on_done", name_conf = "exe", kind = "string" },
 ]
 
 [packet.ChangeBuildingOwnership]
@@ -991,7 +992,7 @@ attrs = [
   { i = 25, pin = "param", name = "flags", name_conf = "exe" },
   { i = 26, pin = "param", name = "talk_kind", name_conf = "exe", kind = "int" },
   { i = 27, pin = "param", name = "dialog_file", name_conf = "exe", kind = "string" },
-  { i = 28, pin = "param", name = "mode", name_conf = "guess", kind = "int" },
+  { i = 28, pin = "param", name = "crew_truce", name_conf = "exe", kind = "int" },
 ]
 
 [packet.ChangePersistentBuildingSettings]
@@ -1845,12 +1846,15 @@ attrs = [
   { i = 9, pin = "param", name = "flags", name_conf = "exe", kind = "int" },
   { i = 10, pin = "link", conf = "data", name = "giver_actor", name_conf = "exe", kind = "guid" },
   { i = 11, pin = "link", conf = "data", name = "giver_filter", name_conf = "exe", kind = "guid" },
+  { i = 12, pin = "out", conf = "exe", name = "on_giver_spawned", name_conf = "exe" },
   { i = 13, pin = "link", conf = "data", name = "target_actor", name_conf = "exe", kind = "guid" },
   { i = 14, pin = "link", conf = "data", name = "target_filter", name_conf = "exe", kind = "guid" },
-  { i = 15, pin = "link", conf = "data", name = "target_building_filter", name_conf = "guess", kind = "guid" },
-  { i = 16, pin = "out", conf = "exe", name = "on_target_spawned", name_conf = "guess", kind = "string" },
+  { i = 15, pin = "link", conf = "data", name = "target_building_filter", name_conf = "exe", kind = "guid" },
+  { i = 16, pin = "out", conf = "exe", name = "on_target_spawned", name_conf = "exe", kind = "string" },
   { i = 17, pin = "link", conf = "data", name = "third_actor", name_conf = "exe", kind = "guid" },
   { i = 18, pin = "link", conf = "data", name = "third_filter", name_conf = "exe", kind = "guid" },
+  { i = 19, pin = "link", conf = "exe", name = "third_building_filter", name_conf = "exe" },
+  { i = 20, pin = "out", conf = "exe", name = "on_third_spawned", name_conf = "exe" },
   { i = 21, pin = "out", conf = "exe", name = "on_stage_1_started", name_conf = "exe", kind = "string" },
   { i = 22, pin = "in", conf = "exe", name = "finish_stage_1", name_conf = "exe", kind = "string" },
   { i = 23, pin = "out", conf = "exe", name = "on_stage_1_finished", name_conf = "exe", kind = "string" },
@@ -2105,6 +2109,7 @@ hash = "95c616c4"
 attrs = [
   { i = 0, pin = "param", name = "category", name_conf = "exe", kind = "int" },
   { i = 1, pin = "param", name = "name", name_conf = "exe", kind = "string" },
+  { i = 2, pin = "param", name = "rumour_suffix", name_conf = "exe", kind = "string" },
   { i = 3, pin = "param", name = "singular_name", name_conf = "exe", kind = "hash" },
   { i = 4, pin = "param", name = "plural_name", name_conf = "exe", kind = "hash" },
   { i = 5, pin = "param", name = "unknown_string_5", name_conf = "exe" },
@@ -2165,9 +2170,9 @@ attrs = [
 [packet.ForwardSender]
 hash = "81b9523a"
 attrs = [
-  { i = 0, pin = "in", conf = "exe", name = "trigger", name_conf = "data", kind = "string" },
-  { i = 1, pin = "out", conf = "exe", name = "send", name_conf = "data", kind = "string" },
-  { i = 2, pin = "out", conf = "exe", name = "send_2", name_conf = "guess", kind = "string" },
+  { i = 0, pin = "in", conf = "exe", name = "remember", name_conf = "exe", kind = "string" },
+  { i = 1, pin = "in", conf = "exe", name = "forward", name_conf = "exe", kind = "string" },
+  { i = 2, pin = "out", conf = "exe", name = "send", name_conf = "exe", kind = "string" },
 ]
 
 [packet.FuncSpawn]
@@ -2184,6 +2189,7 @@ attrs = [
 [packet.GangsterNpcRequester]
 hash = "b965931c"
 attrs = [
+  { i = 5, pin = "in", conf = "exe", kind = "string" },
   { i = 7, pin = "in", conf = "exe", kind = "string" },
   { i = 9, pin = "in", conf = "exe", kind = "string" },
   { i = 11, pin = "in", conf = "exe", kind = "string" },
@@ -2677,7 +2683,7 @@ attrs = [
   { i = 9, pin = "param", name = "flags", name_conf = "exe", kind = "hash" },
   { i = 13, pin = "link", conf = "data", name = "combat_behavior", name_conf = "exe", kind = "guid" },
   { i = 14, pin = "link", conf = "data", name = "weapon", name_conf = "exe", kind = "guid" },
-  { i = 15, pin = "link", conf = "data", name = "throwable", name_conf = "exe", kind = "guid" },
+  { i = 15, pin = "link", conf = "data", name = "death_drop_item", name_conf = "exe", kind = "guid" },
   { i = 16, pin = "asset", conf = "data", name = "bloodpuddle_effect", name_conf = "data", kind = "guid" },
   { i = 17, pin = "param", name = "template_venue", name_conf = "exe", kind = "int" },
   { i = 19, pin = "link", conf = "data", name = "cash_item", name_conf = "data", kind = "guid" },
@@ -2701,6 +2707,8 @@ attrs = [
   { i = 48, pin = "out", conf = "exe", name = "on_first_seen", name_conf = "exe", kind = "string" },
   { i = 49, pin = "out", conf = "exe", name = "on_sees_fight", name_conf = "exe", kind = "string" },
   { i = 50, pin = "out", conf = "exe", name = "on_sees_weapon", name_conf = "exe" },
+  { i = 51, pin = "param", name = "first_hit_score_event", name_conf = "exe", kind = "hash" },
+  { i = 54, pin = "param", name = "crew_truce", name_conf = "exe", kind = "int" },
   { i = 55, pin = "link", conf = "data", name = "personality", name_conf = "exe", kind = "guid" },
   { i = 56, pin = "param", name = "search_check_radius", name_conf = "exe", kind = "float" },
   { i = 57, pin = "param", name = "random_search_step", name_conf = "exe", kind = "float" },
@@ -2981,6 +2989,9 @@ attrs = [
   { i = 143, pin = "link", conf = "data", name = "weapon_magnum_level_04", name_conf = "data", kind = "guid" },
   { i = 144, pin = "link", conf = "data", name = "weapon_automatic_level_04", name_conf = "data", kind = "guid" },
   { i = 145, pin = "link", conf = "data", name = "weapon_shotgun_level_04", name_conf = "data", kind = "guid" },
+  { i = 150, pin = "in", conf = "exe", kind = "string" },
+  { i = 151, pin = "in", conf = "exe", kind = "string" },
+  { i = 152, pin = "in", conf = "exe", kind = "string" },
   { i = 159, pin = "asset", conf = "data", name = "multiplayer_spawn_effect", name_conf = "exe", kind = "guid" },
   { i = 160, pin = "asset", conf = "data", kind = "guid" },
   { i = 161, pin = "param", name = "multiplayer_spawn_delay", name_conf = "exe", kind = "float" },
@@ -3436,7 +3447,9 @@ attrs = [
 [packet.TODSequencerAction]
 hash = "f7a92bbe"
 attrs = [
+  { i = 0, pin = "in", conf = "exe", kind = "string" },
   { i = 2, pin = "in", conf = "exe", kind = "string" },
+  { i = 3, pin = "in", conf = "exe", kind = "string" },
   { i = 5, pin = "link", conf = "data", kind = "guid" },
   { i = 6, pin = "link", conf = "data", kind = "guid" },
 ]
@@ -3628,14 +3641,28 @@ hash = "18e120d9"
 attrs = [
   { i = 1, pin = "in", conf = "exe", kind = "string" },
   { i = 2, pin = "in", conf = "exe", kind = "string" },
+  { i = 3, pin = "out", conf = "exe", name = "on_start", name_conf = "exe", kind = "string" },
+  { i = 6, pin = "out", conf = "exe", name = "on_stop", name_conf = "exe", kind = "string" },
 ]
 
 [packet.ThrowableItem]
 hash = "f26fb813"
 attrs = [
-  { i = 17, pin = "asset", conf = "data", kind = "guid" },
-  { i = 18, pin = "asset", conf = "data", name = "fuse_or_molotov_lit_effect", name_conf = "data", kind = "guid" },
-  { i = 21, pin = "out", conf = "exe", kind = "string" },
+  { i = 0, pin = "param", name = "shot_range", name_conf = "exe", kind = "float" },
+  { i = 1, pin = "param", name = "max_distance", name_conf = "exe", kind = "float" },
+  { i = 2, pin = "param", name = "direct_damage", name_conf = "exe", kind = "float" },
+  { i = 3, pin = "param", name = "damage_kind", name_conf = "exe" },
+  { i = 4, pin = "param", name = "throw_speed", name_conf = "exe", kind = "float" },
+  { i = 5, pin = "param", name = "blast_inner_radius", name_conf = "exe", kind = "float" },
+  { i = 6, pin = "param", name = "blast_outer_radius", name_conf = "exe", kind = "float" },
+  { i = 7, pin = "param", name = "blast_damage", name_conf = "exe", kind = "float" },
+  { i = 15, pin = "param", name = "fuse_time", name_conf = "exe", kind = "float" },
+  { i = 16, pin = "param", name = "explode_on_contact", name_conf = "exe", kind = "int" },
+  { i = 17, pin = "asset", conf = "data", name = "explosion_effect", name_conf = "exe", kind = "guid" },
+  { i = 18, pin = "asset", conf = "data", name = "lit_effect", name_conf = "exe", kind = "guid" },
+  { i = 19, pin = "in", conf = "exe", name = "fuse_message", name_conf = "exe" },
+  { i = 20, pin = "param", name = "plant_target", name_conf = "exe" },
+  { i = 21, pin = "out", conf = "exe", name = "exploded_message", name_conf = "exe", kind = "string" },
 ]
 
 [packet.TrafficLight]

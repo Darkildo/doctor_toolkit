@@ -12,6 +12,7 @@ use doctor_toolkit_live::addr::{
 
 use crate::game::{self, code_is, f32_at, game_text, in_level, word};
 use crate::names::{self, NAMES};
+use crate::taken::Venue;
 
 /// Functions of the game this module calls, with the code expected there.
 const HURT: (u32, [u8; 12]) = (
@@ -136,6 +137,11 @@ pub fn family(i: usize) -> Option<u32> {
     }
 }
 
+/// The family of the strategy game with this hash.
+fn by_hash(hash: u32) -> Option<u32> {
+    family(names::FAMILIES.iter().position(|f| f.hash == hash)?)
+}
+
 /// The name of family `i` from the game's strings.
 pub fn family_title(i: usize) -> String {
     let Some(f) = names::FAMILIES.get(i) else {
@@ -206,6 +212,28 @@ const VENUES_PAIRS: u32 = 0x34;
 const VENUES_COUNT: u32 = 0x38;
 const VENUE_NUMBER: u32 = 0x38;
 const VENUE_OWNER: u32 = 0x40;
+/// The hash of its city and where its building stands (three floats), as the
+/// game puts them there from `bricknmortarres` (`0x006B2670`).
+const VENUE_CITY: u32 = 0x48;
+const VENUE_PLACE: u32 = 0x10;
+/// The manager of cities (pointer): the city the player is in, the list of
+/// the `City` objects and their number.
+const CITIES: u32 = 0x0112_A66C;
+const CITY_NOW: u32 = 8;
+const CITIES_LIST: u32 = 0x10;
+const CITIES_COUNT: u32 = 0x14;
+/// A `City`: the hash of its name, its state (bit 0 — closed, what
+/// `ChangeCitySettings` changes, `0x00848F60`; it goes into the save) and
+/// the message that takes the player there (`0x008490A0`).
+const CITY_HASH: u32 = 0x50;
+const CITY_STATE: u32 = 0x58;
+const CITY_TRAVEL: u32 = 0x7C;
+const CITY_CLOSED: u32 = 1;
+/// The state of a `Family` and the bits the story sets when the last
+/// business is gone: 6 — no turns (`0x008C6780`), 9 — it has lost everything
+/// (`0x008C0150`).
+const FAMILY_STATE: u32 = 0x84;
+const LOST: u32 = 1 << 6 | 1 << 9;
 /// 0 a business, 1 a racket, others compounds and the rest.
 const VENUE_KIND: u32 = 0xC4;
 const RACKET: u32 = 1;
@@ -213,12 +241,28 @@ const RACKET: u32 = 1;
 const DON_VIEW: u32 = 0x0112_AF70;
 const DON_VENUE: u32 = 0x160;
 
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Venue {
-    pub at: u32,
-    pub number: u32,
-    pub owner: u32,
-    pub kind: u32,
+/// What the family with this hash has lost: [`LOST`] of its state; `None` for
+/// the player's own.
+pub fn lost(hash: u32) -> Option<u32> {
+    if hash == PLAYER_FAMILY {
+        return None;
+    }
+    // SAFETY: a `Family` of the game.
+    by_hash(hash).map(|f| unsafe { word(f + FAMILY_STATE) } & LOST)
+}
+
+/// The families play again as they did: the story stops the turns of one that
+/// has lost its last business, and nothing starts them again.
+pub fn revive(families: &[(u32, u32)]) {
+    for &(hash, was) in families {
+        if let Some(f) = by_hash(hash) {
+            // SAFETY: the state of the `Family`, on the main thread.
+            unsafe {
+                let at = (f + FAMILY_STATE) as usize as *mut u32;
+                *at = *at & !LOST | (*at & was);
+            }
+        }
+    }
 }
 
 pub fn venues() -> Vec<Venue> {
@@ -241,6 +285,8 @@ pub fn venues() -> Vec<Venue> {
                 number: word(at + VENUE_NUMBER),
                 owner: word(at + VENUE_OWNER),
                 kind: word(at + VENUE_KIND),
+                city: word(at + VENUE_CITY),
+                place: [f32_at(at + VENUE_PLACE), f32_at(at + VENUE_PLACE + 8)],
             })
             .collect()
     }
@@ -251,6 +297,73 @@ pub fn rackets() -> Vec<Venue> {
     let mut all = venues();
     all.retain(|v| v.kind == RACKET);
     all
+}
+
+/// The businesses and the points of the rings: what the families fight for.
+/// Compounds, banks, safe houses and the rest belong to the story.
+pub fn businesses() -> Vec<Venue> {
+    let mut all = venues();
+    all.retain(|v| v.kind <= RACKET);
+    all
+}
+
+/// The hash of the city the player is in; 0 — the game has none now.
+pub fn city_now() -> u32 {
+    if !in_level() {
+        return 0;
+    }
+    // SAFETY: the manager of cities of the game.
+    unsafe {
+        match word(CITIES) {
+            0 => 0,
+            manager => word(manager + CITY_NOW),
+        }
+    }
+}
+
+/// The `City` object with this hash.
+fn city(hash: u32) -> Option<u32> {
+    if !in_level() {
+        return None;
+    }
+    // SAFETY: the manager of cities of the game and its list.
+    unsafe {
+        let manager = word(CITIES);
+        if manager == 0 {
+            return None;
+        }
+        let list = word(manager + CITIES_LIST);
+        (0..word(manager + CITIES_COUNT).min(64))
+            .map(|k| word(list + k * 4))
+            .find(|&at| at != 0 && word(at + CITY_HASH) == hash)
+    }
+}
+
+/// Whether the city is open; `None` — the game has no such city now.
+pub fn city_open(hash: u32) -> Option<bool> {
+    // SAFETY: a `City` of the game.
+    city(hash).map(|at| unsafe { word(at + CITY_STATE) } & CITY_CLOSED == 0)
+}
+
+/// Opens or closes a city as `ChangeCitySettings` does.
+pub fn set_city_open(hash: u32, open: bool) -> bool {
+    let Some(at) = city(hash) else {
+        return false;
+    };
+    // SAFETY: the state of the `City`, on the main thread.
+    unsafe {
+        let state = word(at + CITY_STATE) & !CITY_CLOSED | u32::from(!open);
+        *((at + CITY_STATE) as usize as *mut u32) = state;
+    }
+    true
+}
+
+/// The message that takes the player to the city.
+pub fn city_travel(hash: u32) -> Option<u32> {
+    // SAFETY: a `City` of the game.
+    city(hash)
+        .map(|at| unsafe { word(at + CITY_TRAVEL) })
+        .filter(|&message| message != 0)
 }
 
 /// The business chosen in Don's view, when it is one of the game's and can
@@ -280,6 +393,12 @@ pub fn give_venue(number: u32, family: u32, quiet: bool) -> bool {
     if !there(&OWN) || !in_level() {
         return false;
     }
+    // The notice reads both families: a business nobody had has no old one.
+    let had = venues()
+        .into_iter()
+        .find(|v| v.number == number)
+        .is_some_and(|v| (0..names::FAMILIES.len()).any(|i| names::FAMILIES[i].hash == v.owner));
+    let quiet = quiet || !had;
     // The action reads only these fields of its object: the number, the new
     // owner, the flags, the men to hire.
     let mut object = [0u32; 0x80 / 4];

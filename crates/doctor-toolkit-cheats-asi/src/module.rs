@@ -9,6 +9,7 @@ use std::time::Instant;
 use doctor_overlay::Painter;
 use doctor_sdk::Platform;
 use doctor_sdk::abi::{self, Api, Input};
+use doctor_toolkit_live::addr::PLAYER_FAMILY;
 use doctor_toolkit_live::settings_file;
 
 use crate::config::{self, Config};
@@ -16,6 +17,7 @@ use crate::guns::{self, Guns};
 use crate::menu::{Effect, Key, Menu, Repeat, What};
 use crate::names;
 use crate::one_hit::OneHit;
+use crate::taken::{self, Taken, Venue};
 use crate::teleport::{self, Outcome, Teleport};
 use crate::text::{self, Lang, T};
 use crate::{VERSION, families, game, hooks, view};
@@ -61,9 +63,20 @@ struct Keep {
     paused: bool,
     /// The guns the weapon items have changed.
     guns: Guns,
-    /// Rackets on their way to a family (its hash), one a tick: every change
-    /// of an owner makes the game count the rings again.
-    rackets: Option<(u32, Vec<u32>)>,
+    /// Businesses on their way to families, `(number, hash of the family)`,
+    /// one a tick: every change of an owner makes the game count the rings
+    /// again.
+    businesses: Vec<(u32, u32)>,
+    /// What the page of cities took for the player since the level was
+    /// loaded.
+    taken: Taken,
+    /// The families get their turns back when the businesses are back.
+    revive: bool,
+    /// Places of the tree that wait for a random recruit, one a tick.
+    places: Vec<usize>,
+    /// The message that takes the player to another city, for when the menu
+    /// is closed.
+    travel: Option<u32>,
     /// Whose men come to help at the compounds, once the player chose, and when
     /// (ms) it goes into the game again.
     guards: Option<(families::Guards, u32)>,
@@ -383,6 +396,15 @@ fn run(state: &mut State, what: What) {
         What::Owner | What::AllRackets => {
             businesses(state, what).unwrap_or_else(|t| t.get(lang).to_owned())
         }
+        What::FillCrew | What::NewCrew => {
+            new_crew(state, what == What::NewCrew).unwrap_or_else(|t| t.get(lang).to_owned())
+        }
+        What::Travel | What::OpenCities => {
+            cities(state, what).unwrap_or_else(|t| t.get(lang).to_owned())
+        }
+        What::MineNear | What::MineChosen | What::MineCity | What::MineAll | What::GiveBack => {
+            territory(state, what).unwrap_or_else(|t| t.get(lang).to_owned())
+        }
         What::Hospital | What::Jail | What::Back | What::Kill => {
             man(state, what).unwrap_or_else(|t| t.get(lang).to_owned())
         }
@@ -433,14 +455,222 @@ fn businesses(state: &mut State, what: What) -> Result<String, T> {
             Err(T::VenueNotGiven)
         };
     }
-    let all: Vec<u32> = families::rackets()
+    let all: Vec<_> = families::rackets()
         .into_iter()
         .filter(|v| v.owner != hash)
-        .map(|v| v.number)
+        .map(|v| (v.number, hash))
         .collect();
     let text = format!("{}+{}", T::RacketsGiven.get(state.lang), all.len());
-    state.keep.rackets = Some((hash, all));
+    state.keep.businesses = all;
     Ok(text)
+}
+
+/// Businesses for the player: one, those of a city, all of them, and back.
+fn territory(state: &mut State, what: What) -> Result<String, T> {
+    if !game::in_level() {
+        return Err(T::NotHere);
+    }
+    let lang = state.lang;
+    let one = match what {
+        What::MineNear => Some(near().ok_or(T::NoneNear)?),
+        What::MineChosen => Some(families::chosen_venue().ok_or(T::NoVenue)?),
+        _ => None,
+    };
+    if let Some(venue) = one {
+        if venue.owner == PLAYER_FAMILY {
+            return Err(T::AlreadyMine);
+        }
+        let lost = families::lost(venue.owner);
+        if !families::give_venue(venue.number, PLAYER_FAMILY, false) {
+            return Err(T::VenueNotGiven);
+        }
+        state.keep.taken.note(&venue, lost);
+        return Ok(format!(
+            "{}{}",
+            T::MineNow.get(lang),
+            families::venue_name(venue.number)
+        ));
+    }
+    let mut all = families::businesses();
+    if what == What::GiveBack {
+        let back = state.keep.taken.back(&all);
+        if back.is_empty() {
+            return Err(T::NothingTaken);
+        }
+        let text = format!("{}{}", T::GivenBack.get(lang), back.len());
+        state.keep.businesses = back;
+        state.keep.revive = true;
+        return Ok(text);
+    }
+    if what == What::MineCity {
+        let city = chosen_city(state);
+        all.retain(|v| v.city == city);
+    }
+    all.retain(|v| v.owner != PLAYER_FAMILY);
+    for venue in &all {
+        state.keep.taken.note(venue, families::lost(venue.owner));
+    }
+    let text = format!("{}+{}", T::MineMore.get(lang), all.len());
+    state.keep.businesses = all.iter().map(|v| (v.number, PLAYER_FAMILY)).collect();
+    Ok(text)
+}
+
+/// Opens every city, or takes the player to the one chosen.
+fn cities(state: &mut State, what: What) -> Result<String, T> {
+    if !game::in_level() {
+        return Err(T::NotHere);
+    }
+    if what == What::Travel {
+        let city = chosen_city(state);
+        if city == families::city_now() {
+            return Err(T::HereNow);
+        }
+        state.keep.travel = Some(families::city_travel(city).ok_or(T::NoCity)?);
+        // A closed city has no way back into it.
+        families::set_city_open(city, true);
+        return Ok(T::TravelLater.get(state.lang).to_owned());
+    }
+    let closed = names::CITIES
+        .iter()
+        .filter(|c| families::city_open(c.1) == Some(false));
+    let opened = closed
+        .filter(|c| families::set_city_open(c.1, true))
+        .count();
+    Ok(format!("{}{opened}", T::CitiesOpened.get(state.lang)))
+}
+
+/// Random recruits for the free places of the tree, all of them opened, or
+/// for every place.
+fn new_crew(state: &mut State, everybody: bool) -> Result<String, T> {
+    if game::place(0).is_none() {
+        return Err(T::NotHere);
+    }
+    if families::recruits().is_empty() {
+        return Err(T::NoRecruits);
+    }
+    for i in 0..game::PLACES {
+        game::open_place(i);
+    }
+    let places: Vec<usize> = (0..game::PLACES)
+        .rev()
+        .filter(|&i| game::place(i).is_some_and(|p| p.open && (everybody || !p.taken)))
+        .collect();
+    if places.is_empty() {
+        return Err(T::CrewIsFull);
+    }
+    let text = format!("{}{}", T::CrewFilling.get(state.lang), places.len());
+    state.keep.places = places;
+    Ok(text)
+}
+
+/// Puts a random recruit into the next place that waits for one.
+fn fill_place(state: &mut State) {
+    if state.menu.network || !game::in_level() {
+        state.keep.places.clear();
+        return;
+    }
+    let Some(i) = state.keep.places.pop() else {
+        return;
+    };
+    let recruits = families::recruits();
+    let short = recruits.is_empty();
+    if short {
+        state.keep.places.clear();
+    } else {
+        let random = random();
+        let (man, name) = &recruits[(random % recruits.len() as u64) as usize];
+        if families::replace(i, *man) {
+            if let Some(place) = game::place(i) {
+                let bits = taken::random_specialties(place.rank, random >> 8);
+                game::set_specialties(i, bits);
+            }
+        } else {
+            note(&format!("doctor_cheats: {name} not taken into place {i}"));
+        }
+    }
+    if state.keep.places.is_empty() {
+        let taken = (0..game::PLACES)
+            .filter(|&i| game::place(i).is_some_and(|p| p.taken))
+            .count();
+        let more = if short {
+            T::CrewShort.get(state.lang)
+        } else {
+            ""
+        };
+        let text = format!(
+            "{}{taken} / {}{more}",
+            T::CrewFilled.get(state.lang),
+            game::PLACES
+        );
+        set_status(state, text);
+    }
+}
+
+/// A random number: the standard library seeds its hash maps with one.
+fn random() -> u64 {
+    use std::hash::{BuildHasher, Hasher};
+    std::collections::hash_map::RandomState::new()
+        .build_hasher()
+        .finish()
+}
+
+/// The business nearest to the player in his city.
+fn near() -> Option<Venue> {
+    let [x, _, z] = game::position()?;
+    taken::nearest(&families::businesses(), families::city_now(), [x, z])
+}
+
+/// The hash of the city chosen on the page.
+fn chosen_city(state: &State) -> u32 {
+    names::CITIES[state.menu.choice(What::City).min(names::CITIES.len() - 1)].1
+}
+
+/// The page of cities shows who has what now.
+fn territory_shown(state: &mut State, entered: bool) {
+    let lang = state.lang;
+    if entered
+        && let Some(i) = names::CITIES
+            .iter()
+            .position(|c| c.1 == families::city_now())
+    {
+        state.menu.set_value(What::City, (i + 1) as f32);
+    }
+    let city = chosen_city(state);
+    let all = families::businesses();
+    let mine = |v: &&Venue| v.owner == PLAYER_FAMILY;
+    let here = all.iter().filter(|v| v.city == city);
+    let name =
+        |v: Option<Venue>| v.map_or_else(|| "-".to_owned(), |v| families::venue_name(v.number));
+    let title = names::CITIES[state.menu.choice(What::City).min(names::CITIES.len() - 1)].2;
+    match families::city_open(city) {
+        Some(open) => state.menu.set_toggle(What::CityOpen, open),
+        None => state.labels.push((What::CityOpen, "-".to_owned())),
+    }
+    let cities = names::CITIES
+        .iter()
+        .filter_map(|c| families::city_open(c.1));
+    state.labels.push((
+        What::OpenCities,
+        format!(
+            "{} / {}",
+            cities.clone().filter(|&open| open).count(),
+            cities.count()
+        ),
+    ));
+    state.labels.extend([
+        (What::MineNear, name(near())),
+        (What::MineChosen, name(families::chosen_venue())),
+        (What::City, title.get(lang).to_owned()),
+        (
+            What::MineCity,
+            format!("{} / {}", here.clone().filter(mine).count(), here.count()),
+        ),
+        (
+            What::MineAll,
+            format!("{} / {}", all.iter().filter(mine).count(), all.len()),
+        ),
+        (What::GiveBack, state.keep.taken.count().to_string()),
+    ]);
 }
 
 /// Changes the state of the chosen man.
@@ -499,18 +729,21 @@ fn replace(state: &mut State) -> Result<String, T> {
     Ok(format!("{}{name}", T::Replaced.get(state.lang)))
 }
 
-/// One racket a tick to the family that gets them all.
-fn give_rackets(keep: &mut Keep, network: bool) {
-    let Some((family, left)) = &mut keep.rackets else {
+/// One business a tick to the family that gets it.
+fn give_businesses(keep: &mut Keep, network: bool) {
+    if network || !game::in_level() {
+        keep.businesses.clear();
+        keep.taken.clear();
+        keep.revive = false;
         return;
-    };
-    match left.pop() {
-        Some(number) if !network && game::in_level() => {
-            if !families::give_venue(number, *family, true) {
-                note(&format!("doctor_cheats: racket {number} not given"));
-            }
-        }
-        _ => keep.rackets = None,
+    }
+    if keep.businesses.is_empty() && std::mem::take(&mut keep.revive) {
+        families::revive(&keep.taken.families());
+    }
+    if let Some((number, family)) = keep.businesses.pop()
+        && !families::give_venue(number, family, true)
+    {
+        note(&format!("doctor_cheats: business {number} not given"));
     }
 }
 
@@ -551,6 +784,18 @@ fn changed(state: &mut State, what: What) {
         return;
     }
     if family_changed(state, what) {
+        return;
+    }
+    if what == What::CityOpen {
+        let i = state.menu.choice(What::City).min(names::CITIES.len() - 1);
+        let (_, hash, title) = names::CITIES[i];
+        let open = state.menu.on(What::CityOpen);
+        let text = match (families::set_city_open(hash, open), open) {
+            (true, true) => format!("{}{}", T::CityOpened.get(lang), title.get(lang)),
+            (true, false) => format!("{}{}", T::CityClosed.get(lang), title.get(lang)),
+            _ => T::NoCity.get(lang).to_owned(),
+        };
+        set_status(state, text);
         return;
     }
     if what == What::Hour {
@@ -597,6 +842,7 @@ fn show(state: &mut State) {
             state.labels.push((What::Recruit, name));
         }
         T::Families | T::Men | T::Turns => family_shown(state, page),
+        T::Territory => territory_shown(state, entered),
         T::Favours => {
             let all = families::favours();
             state.menu.set_choices(What::Favour, all.len());
@@ -953,7 +1199,16 @@ fn keep(state: &mut State, mode: u32) {
         state.keep.hud = Some(h);
     }
     weapons(state);
-    give_rackets(&mut state.keep, state.menu.network);
+    give_businesses(&mut state.keep, state.menu.network);
+    fill_place(state);
+    if state.menu.network || !game::in_level() {
+        state.keep.travel = None;
+    } else if mode == RUNNING
+        && let Some(message) = state.keep.travel.take()
+        && let Some(p) = Platform::get()
+    {
+        p.send(message);
+    }
     hold_guards(state);
     if state.menu.network {
         state.keep.teleport = None;
@@ -1149,11 +1404,22 @@ pub unsafe extern "C" fn doctor_mod_init(api: *const Api) -> i32 {
                 let ready = families::ready();
                 menu.set_ready(What::Owner, ready.owner);
                 menu.set_ready(What::AllRackets, ready.owner);
+                for what in [
+                    What::MineNear,
+                    What::MineChosen,
+                    What::MineCity,
+                    What::MineAll,
+                    What::GiveBack,
+                ] {
+                    menu.set_ready(what, ready.owner);
+                }
                 for what in [What::Hospital, What::Jail, What::Back] {
                     menu.set_ready(what, ready.men);
                 }
                 menu.set_ready(What::Kill, ready.kill);
-                menu.set_ready(What::Replace, ready.replace);
+                for what in [What::Replace, What::FillCrew, What::NewCrew] {
+                    menu.set_ready(what, ready.replace);
+                }
                 menu.set_ready(What::Guards, ready.guards);
                 menu.set_ready(What::CrewSlot, game::open_place_ready());
                 if config.remember {

@@ -229,7 +229,7 @@ pub const CHUNKS: &[ChunkInfo] = &[
     chunk(
         0x2592_0C72,
         "first-success",
-        "word of the dialogue manager, purpose unknown (0x006F85C0)",
+        "leftover word of the dialogue manager: nothing sets or reads it (0x006F85C0)",
     ),
     chunk(
         0xDED5_1537,
@@ -699,6 +699,7 @@ pub struct Family {
     pub byte_15c: u32,
     /// Flags of the family object, `+0x84`.
     pub flags: u32,
+    /// The most venues the family has held at once (`+0x120`).
     pub value_120: u32,
     /// Ids of the buildings of the first list (`+0x108`).
     pub buildings: Vec<u32>,
@@ -719,10 +720,18 @@ pub struct Family {
 /// A member of a family of the strategy game: the 0x50 bytes the game
 /// writes at 0x008C8B50. The player's made men have a place in his family
 /// tree; the others have `place` `None` and no specialties.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct FamilyMember {
     /// GUID of the `SimNpc` object.
     pub guid: Guid,
+    /// 1, 2 alive, 3, 4 at a venue, 5 in hospital, 6 in jail, 7 dead.
+    pub state: u32,
+    /// Seconds left in this state.
+    pub seconds_left: f32,
+    /// Number of the venue he is posted to.
+    pub post: u32,
+    /// Bits 0–2: the open hints about how he can be killed (`HitMission`).
+    pub hints: u32,
     /// Bit 0: bit 24 of the SimNpc flags; bit 1: bit 29 of them.
     pub flags: u32,
     /// Hash of the text of his name (`NPC.18` of his template).
@@ -737,6 +746,8 @@ pub struct FamilyMember {
     /// GUID of his weapon (the `Gun` object); `None` for the filler the game
     /// writes for members without a place.
     pub weapon: Option<Guid>,
+    /// Hashes of the skills bought for him.
+    pub skills: Vec<Hash32>,
 }
 
 /// The filler of the weapon GUID of a member without a place.
@@ -750,6 +761,10 @@ fn family_member(d: &[u8], at: usize) -> Result<FamilyMember> {
     }
     Ok(FamilyMember {
         guid: guid_at(d, at)?,
+        state: u32_at(d, at + 0x10)?,
+        seconds_left: f32_at(d, at + 0x14)?,
+        post: u32_at(d, at + 0x18)?,
+        hints: u32_at(d, at + 0x20)?,
         flags: u32_at(d, at + 0x1C)?,
         name: Hash32(u32_at(d, at + 0x24)?),
         place: (place != u32::MAX).then_some(place),
@@ -760,6 +775,7 @@ fn family_member(d: &[u8], at: usize) -> Result<FamilyMember> {
         } else {
             Some(guid_at(d, at + 0x40)?)
         },
+        skills: Vec::new(),
     })
 }
 
@@ -819,6 +835,21 @@ pub fn families(d: &[u8]) -> Result<Families> {
             family.members.push(guid_at(d, at + 0x50 * i)?);
             family.member_records.push(family_member(d, at + 0x50 * i)?);
         }
+        // The skills of all members stand behind the records; +0x3C of a
+        // record says how many of them are his (exe 0x008C89B0).
+        let mut skill = at + 0x50 * n_d;
+        let end = skill.saturating_add(4 * extra_d);
+        for i in 0..n_d {
+            for _ in 0..u32_at(d, at + 0x50 * i + 0x3C)? {
+                if skill >= end {
+                    break;
+                }
+                family.member_records[i]
+                    .skills
+                    .push(Hash32(u32_at(d, skill)?));
+                skill += 4;
+            }
+        }
         at = advance(d, at, sized(n_d, 0x50)?.checked_add(sized(extra_d, 4)?))?;
         at = advance(d, at, sized(n_e, 0x10)?.checked_add(sized(extra_e, 0x10)?))?;
         if name == CORLEONE && at < d.len() {
@@ -848,6 +879,7 @@ pub fn families(d: &[u8]) -> Result<Families> {
 /// A guard record of a building.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Guard {
+    /// Hash of the family of the guard.
     pub value: u32,
     pub guid: Guid,
 }
@@ -863,6 +895,7 @@ pub struct Building {
     /// known saves.
     pub first_owner: Hash32,
     pub state: u32,
+    /// Seconds left in this state (`+0x170`).
     pub value: f32,
     /// Numbers of the building object at `+0x5C`, `+0x60`, `+0x68`, `+0x6C`,
     /// `+0x74`, `+0x7C`, `+0x80`, `+0x64`, `+0xC8`, `+0x174`, `+0x178`.
@@ -1033,11 +1066,10 @@ pub fn inventory(d: &[u8]) -> Result<Inventory> {
 /// Chunk `player` (exe 0x007AAD80).
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Player {
-    /// Results of the virtual calls `+0xC0` and `+0xC4` of the player object
-    /// (4500 and 4500 in known saves).
+    /// Health of the player and its limit (`+0xC0` and `+0xC4` of his
+    /// table).
     pub values: [f32; 2],
-    /// Hashes of a list of a component of the player; 0 for an entry the
-    /// game skipped.
+    /// Hashes of the skills the player has; 0 for an entry the game skipped.
     pub items: Vec<Hash32>,
 }
 
@@ -1291,6 +1323,7 @@ mod tests {
             (Some(4), 4, 0x48)
         );
         assert_eq!(capo.weapon.unwrap().0, *weapon);
+        assert_eq!((capo.state, capo.seconds_left, capo.post), (0, 0.0, 0));
         let other = family_member(&d, 0x50).unwrap();
         assert_eq!((other.place, other.rank, other.specialties), (None, 3, 0));
         assert_eq!(other.weapon, None);

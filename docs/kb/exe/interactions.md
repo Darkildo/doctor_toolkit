@@ -4,7 +4,7 @@ status: partial
 confidence: exe
 editions: ["1.0.789.0"]
 stages: [91]
-sources: ["docs/analysis/interactions.md", "docs/analysis/game-bench.md §138", "docs/analysis/game-bench.md §108", "docs/analysis/game-bench.md §122", "docs/analysis/game-bench.md §143", "data/gf2/class_behavior.toml", "research/exe_dis.py"]
+sources: ["docs/analysis/interactions.md", "docs/analysis/game-bench.md §138", "docs/analysis/game-bench.md §108", "docs/analysis/game-bench.md §122", "docs/analysis/game-bench.md §143", "docs/analysis/game-bench.md §150", "data/gf2/class_behavior.toml", "research/exe_dis.py"]
 tags: [exe, grab, pressure, execution, f2f]
 updated: 2026-12-30
 ---
@@ -56,6 +56,14 @@ updated: 2026-12-30
 | `0x006AE9F0` | давление от разбитого предмета | interactions.md §3 |
 | `0x00753992` | прибавка давления при входе в StumbleSM из F2FPressureSettings 8 | interactions.md §3 |
 | `0x007B2ED3` | давление при удушении из F2FPressureSettings 7 | interactions.md §3 |
+| `0x007C0CD0` | выбор точки у края для броска: сначала маска 0x20, затем 0x40 | game-bench.md §150.5 |
+| `0x00896B30` | ближайшая найденная точка по виду, маске материала, расстоянию и углу | game-bench.md §150.5 |
+| `0x00896910` | запись найденной точки: место, нормаль, материал `EAMaterial` в +0x24 | game-bench.md §150.5 |
+| `0x007423E0` | падение жертвы: способ убийства 16 для высокого края, 17 для низкого | game-bench.md §150.5 |
+| `0x0078B1B0` | подъём нижней границы полосы согласия, F2FPressureSettings 49; не вызывается | game-bench.md §150.6 |
+| `0x0078B210` | спуск верхней границы полосы согласия, F2FPressureSettings 50; не вызывается | game-bench.md §150.6 |
+| `0x00737229` | событие счёта из NPC 51 при первом ранении игроком | game-bench.md §150.6 |
+| `0x0072B97E` | чтение перемирия NPC 54 в оценке цели `0x0072B540` | game-bench.md §150.6 |
 | `0x00737EA0` | реакция NPC на игрока, проверка предмета перед расчётом давления в `0x0073812E` | interactions.md §3 |
 | `0x00800C10` | проверка вида предмета в руках по Item 3 на 0 или 1 | interactions.md §3 |
 | `0x00734A40` | давление от оружия, выбор по ссылкам на цель в +0x1C78 и +0x2528 | interactions.md §3 |

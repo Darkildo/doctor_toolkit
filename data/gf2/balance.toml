@@ -1177,7 +1177,7 @@ where = ["UpgradeData.0=Combat Reflexes Level 1"]
 variables = { price = "SCORE_UPGRADE_COST_COMBAT_REFLEXES_LEVEL_1" }
 attributes = { effect = 33, effect_2 = 26 }
 confidence = "code"
-about = { en = "Fraction of damage prevented by a block \u00d71.25. NPC block selection thresholds \u00d71.25.", ru = "Доля урона, которую снимает блок, ×1,25. Пороги выбора блока у NPC ×1,25." }
+about = { en = "Fraction of damage prevented by a block \u00d71.25. The second number should scale the chance of crew members to block, but in the game it sets that chance to 0 for everyone who shares their combat behaviour; 1 keeps the stock chance.", ru = "Доля урона, которую снимает блок, ×1,25. Второе число должно повышать шанс бойцов закрыться, но в игре обнуляет его у всех, у кого то же боевое поведение. С числом 1 шанс остаётся прежним." }
 
 [[table.row]]
 id = "combat_reflexes_2"
@@ -1187,7 +1187,7 @@ where = ["UpgradeData.0=Combat Reflexes Level 2"]
 variables = { price = "SCORE_UPGRADE_COST_COMBAT_REFLEXES_LEVEL_2" }
 attributes = { effect = 33, effect_2 = 26 }
 confidence = "code"
-about = { en = "Fraction of damage prevented by a block \u00d71.5. NPC block selection thresholds \u00d71.5.", ru = "Доля урона, которую снимает блок, ×1,5. Пороги выбора блока у NPC ×1,5." }
+about = { en = "Fraction of damage prevented by a block \u00d71.5. The second number should scale the chance of crew members to block, but in the game it sets that chance to 0 for everyone who shares their combat behaviour; 1 keeps the stock chance.", ru = "Доля урона, которую снимает блок, ×1,5. Второе число должно повышать шанс бойцов закрыться, но в игре обнуляет его у всех, у кого то же боевое поведение. С числом 1 шанс остаётся прежним." }
 
 [[table.row]]
 id = "jail_break"

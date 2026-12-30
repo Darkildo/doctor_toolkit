@@ -4,7 +4,7 @@ status: partial
 confidence: bench
 editions: ["1.0.789.0"]
 stages: [79]
-sources: ["data/gf2/class_behavior.toml", "docs/analysis/class-behavior.md §7", "godfather2.exe 0x0054C540, 0x00545B40", "docs/analysis/game-bench.md §39.2", "docs/analysis/game-bench.md §110", "docs/analysis/game-bench.md §116.4"]
+sources: ["docs/analysis/game-bench.md §147.2", "data/gf2/class_behavior.toml", "docs/analysis/class-behavior.md §7", "godfather2.exe 0x0054C540, 0x00545B40", "docs/analysis/game-bench.md §39.2", "docs/analysis/game-bench.md §110", "docs/analysis/game-bench.md §116.4"]
 tags: [question, simgroup, triggers, physics]
 updated: 2026-12-30
 ---
@@ -24,9 +24,11 @@ updated: 2026-12-30
 
 При нулевом интервале `TriggerBase.10` за 84 такта покоя получено 336 сообщений о касании. В повторном прогоне в каждый из этих тактов пришло ровно четыре сообщения. После ходьбы встречалось и по пять за такт. Это количество прошедших фильтры сообщений при ограничении в 20 к/с.
 
+По коду ([§147.2](../../analysis/game-bench.md)) слот 50 зовут два независимых места. `0x00545B40` работает раз за `iMsgRunningTick` на активный объект и отдаёт Havok один сборщик дважды, для точек пути и начального положения. `0x0054C540` зовёт слот на каждую точку движения персонажа. Сколько вызовов даёт каждое, не измерено.
+
 ## Следующий шаг
 
-Сравнить число вызовов слота 50 до фильтра, шагов физики и `iMsgRunningTick` в той же сцене. Отдельно учесть оба сборщика контактов и несколько сущностей в объёме.
+Своей DLL считать входы в `0x00545EF0` и в слот 50 с разбивкой по адресу возврата. Сравнить число вызовов слота 50 до фильтра, шагов физики и `iMsgRunningTick` в той же сцене. Отдельно учесть оба сборщика контактов и несколько сущностей в объёме.
 
 ## Связанное
 

@@ -4,7 +4,7 @@ status: partial
 confidence: bench
 editions: ["1.0.789.0"]
 stages: [78]
-sources: ["docs/analysis/game-bench.md §116.5", "docs/analysis/game-bench.md §116.6", "docs/analysis/message-bus.md §3.1", "docs/analysis/live-link.md §11.3", "crates/doctor-toolkit-live-asi/src/journal.rs", "docs/analysis/message-bus.md §3.3", "docs/analysis/message-bus.md §3.4", "crates/doctor-toolkit-live-asi/src/debug.rs"]
+sources: ["docs/analysis/game-bench.md §147.3", "docs/analysis/game-bench.md §116.5", "docs/analysis/game-bench.md §116.6", "docs/analysis/message-bus.md §3.1", "docs/analysis/live-link.md §11.3", "crates/doctor-toolkit-live-asi/src/journal.rs", "docs/analysis/message-bus.md §3.3", "docs/analysis/message-bus.md §3.4", "crates/doctor-toolkit-live-asi/src/debug.rs"]
 tags: [question, messages, live-link, breakpoints]
 updated: 2026-12-30
 ---
@@ -18,7 +18,7 @@ updated: 2026-12-30
 
 ## Следующий шаг
 
-Проверять фильтр по фактическому получателю до ограничения журнала, отдельно учитывать счётчик. После изменения повторить опыт с двумя получателями и без активной записи. Повторить пару с `TriggerBase.5=0.25`, где очередь также обошла остановку и не пополнила счётчик. Проверить отдельные обходы инициализации и удаления. Модуль пока не менялся.
+Проверять фильтр по фактическому получателю до ограничения журнала, отдельно учитывать счётчик. После изменения повторить опыт с двумя получателями и без активной записи. Повторить пару с `TriggerBase.5=0.25`, где очередь также обошла остановку и не пополнила счётчик. Проверить отдельные обходы инициализации и удаления. Что именно менять, записано в [§147.3](../../analysis/game-bench.md). Модуль пока не менялся.
 
 ## Связанное
 

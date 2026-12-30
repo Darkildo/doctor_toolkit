@@ -22,6 +22,7 @@ pub mod guns;
 pub mod menu;
 pub mod names;
 pub mod one_hit;
+pub mod taken;
 pub mod teleport;
 pub mod text;
 pub mod view;

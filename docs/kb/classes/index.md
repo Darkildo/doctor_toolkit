@@ -102,7 +102,7 @@ updated: 2026-12-30
 | [Door](Door.md) | `0x63c15f4e` | object | 24 |
 | [DynamicDebrisManager](DynamicDebrisManager.md) | `0xdb8457d3` | action | 2 |
 | [DynamicDebrisPart](DynamicDebrisPart.md) | `0xa19f9a6d` | object | 4 |
-| [DynamicJob](DynamicJob.md) | `0xc48a0e3e` | job | 33 |
+| [DynamicJob](DynamicJob.md) | `0xc48a0e3e` | job | 36 |
 | [DynamicJobChatterFiles](DynamicJobChatterFiles.md) | `0x982310cc` | action | 26 |
 | [DynamicJobInvoker](DynamicJobInvoker.md) | `0x9222fbbc` | job | 5 |
 | [DynamicObjectBehavior](DynamicObjectBehavior.md) | `0x4f3368d0` | — | 0 |
@@ -169,7 +169,7 @@ updated: 2026-12-30
 | [NetMessageRelay](NetMessageRelay.md) | `0xa2165167` | relay | 2 |
 | [NightDayControlTODMessage](NightDayControlTODMessage.md) | `0xee204f17` | object | 1 |
 | [NodeController](NodeController.md) | `0xde9b461e` | object | 2 |
-| [NPC](NPC.md) | `0x369ac561` | — | 52 |
+| [NPC](NPC.md) | `0x369ac561` | — | 53 |
 | [NPCActionOption](NPCActionOption.md) | `0xd4e81ecc` | action | 13 |
 | [NPCBackupComponent](NPCBackupComponent.md) | `0x5e2170fa` | — | 1 |
 | [NPCCombatConstants](NPCCombatConstants.md) | `0x4e98dfba` | object | 42 |
@@ -265,7 +265,7 @@ updated: 2026-12-30
 | [TestUpgrade](TestUpgrade.md) | `0xfe615a2a` | logic | 5 |
 | [TextBox](TextBox.md) | `0xe78a9a7e` | action | 17 |
 | [ThresholdTrackingEventTransmitter](ThresholdTrackingEventTransmitter.md) | `0x18e120d9` | logic | 9 |
-| [ThrowableItem](ThrowableItem.md) | `0xf26fb813` | object | 18 |
+| [ThrowableItem](ThrowableItem.md) | `0xf26fb813` | object | 21 |
 | [TimeOfDayManager](TimeOfDayManager.md) | `0x4360b1f5` | object | 3 |
 | [TODMessage](TODMessage.md) | `0x20162d3e` | — | 4 |
 | [TODSequencer](TODSequencer.md) | `0x83bef348` | action | 1 |

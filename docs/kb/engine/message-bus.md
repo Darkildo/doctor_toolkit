@@ -4,7 +4,7 @@ status: partial
 confidence: exe
 editions: ["1.0.789.0"]
 stages: [72, 73, 16, 27, 35, 38, 49, 78]
-sources: ["docs/analysis/message-bus.md", "docs/logic-graph.md §1", "docs/logic-graph.md §8", "docs/formats/mission-logic.md §4.1", "docs/analysis/live-link.md §5", "docs/analysis/live-link.md §11.3", "docs/analysis/live-link.md §11.7", "docs/analysis/game-bench.md §36", "data/gf2/engine_messages.txt", "data/gf2/bus_sites.tsv", "data/gf2/message_senders.tsv", "data/gf2/messages.toml", "data/gf2/game_messages.tsv", "research/bus_sites.py", "godfather2.exe 0x00408A00, 0x00408BF0, 0x00440590"]
+sources: ["docs/analysis/message-bus.md", "docs/logic-graph.md §1", "docs/logic-graph.md §8", "docs/formats/mission-logic.md §4.1", "docs/analysis/live-link.md §5", "docs/analysis/live-link.md §11.3", "docs/analysis/live-link.md §11.7", "docs/analysis/game-bench.md §36", "docs/analysis/game-bench.md §147", "data/gf2/message_sources.tsv", "data/gf2/engine_messages.txt", "data/gf2/bus_sites.tsv", "data/gf2/message_senders.tsv", "data/gf2/messages.toml", "data/gf2/game_messages.tsv", "research/bus_sites.py", "godfather2.exe 0x00408A00, 0x00408BF0, 0x00440590"]
 tags: [message-bus, simgroup, logic, sdbm]
 updated: 2026-12-30
 ---
@@ -20,9 +20,10 @@ updated: 2026-12-30
 - Порядок слушателей: блоки по убыванию приоритета (почти все подписки — `0x8000`), внутри блока новый узел встаёт в голову (`0x00409090`). Подписки при инициализации [дважды меняют порядок](../questions/message-listener-order.md).
 - Слушатель объекта SimGroup — `объект + 0x3C`; бит 0 `объект + 0x40` — включён. Без `force` шина зовёт только включённых.
 - В слове данных может быть число, адрес поля, слушателя или объекта данных. Подробнее см. [данные сообщений](message-data.md).
-- Кто слушает и кто посылает в SimGroup: читатель атрибутов класса даёт строке хэш и запись таблицы; если подписывает объект — пин `in`, если только пишет ручку — `out`. Все пины-сообщения схемы `data/gf2/logic_schema.toml` прочитаны в коде (240 `in`, 190 `out`).
-- Сообщения движка: `data/gf2/engine_messages.txt` — 645 имён. Отправитель в коде найден у 410, слушатель — у 268 (`data/gf2/bus_sites.tsv`, [список](../messages/engine-messages.md)). Около 15 идут каждый кадр: `iMsgSystemTick`, `iMsgRunningTick` (343 слушателя), `iMsgRunningPostTick` (1133), `iMsgPreRender`, `iMsgDoRender` (см. [главный цикл](main-loop.md)).
-- В 2 006 SimGroup найдено 42 120 имён сообщений, 58 362 отправки и 72 288 подписок. Оба конца в SimGroup есть у 33 154 имён, ещё 150 слышат от движка и 34 посылают движку. За пределами этих групп 998 имён только слушают и 7 784 только посылают. Числа закреплены корпусным тестом.
+- Кто слушает и кто посылает в SimGroup: читатель атрибутов класса даёт строке хэш и запись таблицы; если подписывает объект — пин `in`, если только пишет ручку — `out`. Все пины-сообщения схемы `data/gf2/logic_schema.toml` прочитаны в коде (247 `in`, 192 `out`).
+- Сообщения движка: `data/gf2/engine_messages.txt` — 645 имён. Отправитель в коде известен у 489, слушатель — у 268 (`data/gf2/bus_sites.tsv`, `data/gf2/message_sources.tsv`, [список](../messages/engine-messages.md)). Около 15 идут каждый кадр: `iMsgSystemTick`, `iMsgRunningTick` (343 слушателя), `iMsgRunningPostTick` (1133), `iMsgPreRender`, `iMsgDoRender` (см. [главный цикл](main-loop.md)).
+- **Чего ждать, а что слать самому** — `data/gf2/message_sources.tsv`, 1 526 имён. Из 645 имён движка 441 рассылает игра, 36 — при условии, 86 получает только один объект, 55 не шлёт никто, но их слушают, 27 не используются. Ещё 872 имени слушают SimGroup, а отправителя нет: их может послать мод. Смотреть одно имя: `python3 research/message_sources.py show ИМЯ` ([разбор](../../analysis/game-bench.md) §147.1).
+- В 2 006 SimGroup найдено 42 185 имён сообщений, 58 422 отправки и 72 430 подписок. Оба конца в SimGroup есть у 33 170 имён, ещё 153 слышат от движка и 34 посылают движку. За пределами этих групп 995 имён только слушают и 7 833 только посылают. Числа закреплены корпусным тестом.
 - Не от SimGroup: Lua с учётом сообщения конца потока (99 сообщений), ролики (33), документ счёта `score` (74) — `data/gf2/message_senders.tsv`. `ExecuteVFX` `show`/`hide` — обычные имена шины, в игре их никто не шлёт.
 - Таблицы получателей Lua — `data/gf2/lua_listeners.tsv`, 342 хэша в 19 скриптах, включая 181 сообщение без слушателя SimGroup вне группы движка. Список статический.
 - Типы (этап 73): сообщение — открытое перечисление `Engine` / `Game` / `Custom` / `Unknown(хэш)`; каталог `data/gf2/game_messages.tsv`. См. [сообщения файлов игры](../messages/game-messages.md).
@@ -30,9 +31,9 @@ updated: 2026-12-30
 
 ## Что неизвестно
 
-- [Отправители в коде у 324 имён движка и места без имени](../questions/engine-message-senders.md).
+- [Условия отправки сообщений движка](../questions/engine-message-senders.md).
 - [Чей объект в данных у части классов, поля структур движка, `data` в Lua](../questions/lua-message-data.md).
-- [Активные в миссии слушатели Lua и остальные «немые» сообщения](../questions/non-simgroup-message-senders.md).
+- [Активные в миссии слушатели Lua](../questions/non-simgroup-message-senders.md).
 - [Точки останова и счётчики не видят доставку одному слушателю](../questions/direct-delivery-breakpoints.md); отправитель из обновления объекта, а не из обработчика — [вопрос](../questions/message-sender-unknown.md).
 
 ## Подробнее

@@ -14,7 +14,7 @@ updated: 2026-12-30
 
 Сообщения, которые шлёт или слушает сам движок: 645 имён, названных в `godfather2.exe` (строки `iMsg*` и имена, которые код движка отдаёт таблице сообщений). Хэш — SDBM имени в нижнем регистре; по нему сообщение лежит в таблице шины и в атрибутах SimGroup. В типах тулкита это группа `Engine` (см. [сообщения файлов игры](game-messages.md)).
 
-«Слушают» и «шлют» — атрибуты классов SimGroup по всем файлам игры (`data/gf2/game_messages.tsv`: `Класс.атрибут ×число объектов`); объекты SimGroup используют 198 из этих имён.
+«Слушают» и «шлют» — атрибуты классов SimGroup по всем файлам игры (`data/gf2/game_messages.tsv`: `Класс.атрибут ×число объектов`); объекты SimGroup используют 201 из этих имён.
 
 «Шлёт код» — места `godfather2.exe`, которые кладут сообщение на шину (`data/gf2/bus_sites.tsv`, его строит `research/bus_sites.py`): адрес вызова; «→1» — доставка одному слушателю (`0x00408BF0`), «⏱» — очередь задержки (`0x00440590`); в скобках — сколько мест кода подписывают слушателя. Отправитель в коде найден у 410 имён, слушатель — у 268. «Данные» — что эти места кладут в слово данных: ключи [видов данных](game-messages.md) (`data/gf2/messages.toml`), «нет» — слово равно 0, «не прочитано» — проход по коду значение не проследил. См. [шину сообщений](../engine/message-bus.md) и [разбор шины](../../analysis/message-bus.md).
 
@@ -385,8 +385,8 @@ updated: 2026-12-30
 | `iMsgPauseMapBuildingDeSelected` | `0xbf4894ce` | `0x0097A363` | неизвестно | — | — | — |
 | `iMsgPauseMapBuildingSelected` | `0xc0d466cd` | `0x0097A3DD` | неизвестно | — | — | — |
 | `iMsgPauseMapOnHide` | `0x942eb67f` | `0x009782F7`, (слушают: 1) | нет | — | — | — |
-| `iMsgPauseMapOnInitMapDataDuringFade` | `0x726b7856` | `0x00976941`, (слушают: 1) | нет | `PlaySound.1` ×2, `AndEventGate.0` ×1 | — | — |
-| `iMsgPauseMapOnRestoreGamePlayDuringFade` | `0xd7d21fb4` | `0x0097AA72` | нет | — | — | — |
+| `iMsgPauseMapOnInitMapDataDuringFade` | `0x726b7856` | `0x00976941`, (слушают: 1) | нет | `TODSequencerAction.0` ×17, `PlaySound.1` ×2, `AndEventGate.0` ×1 | — | — |
+| `iMsgPauseMapOnRestoreGamePlayDuringFade` | `0xd7d21fb4` | `0x0097AA72` | нет | `TODSequencerAction.0` ×17 | — | — |
 | `iMsgPauseStrategyGame` | `0xe2102e63` | (слушают: 1) | `forward`, `object` | — | `AndEventGate.4` ×2, `MultiManager.11` ×1, `MultiManager.15` ×1, и ещё 4 | — |
 | `iMsgPickedUpDisposableItem` | `0x2e95a986` | — | неизвестно | `VariableSwitch.0` ×1 | — | — |
 | `iMsgPlasmaReconnect` | `0x9357053d` | `0x004BECA6` ⏱, `0x004BECE6` ⏱, `0x004BED0F` ⏱, (слушают: 1) | нет | — | — | — |
@@ -407,10 +407,10 @@ updated: 2026-12-30
 | `iMsgPlayerFatherModelAttach` | `0x6565b2d9` | (слушают: 1) | неизвестно | — | — | — |
 | `iMsgPlayerFatherModelRemove` | `0xa4c6bf78` | (слушают: 1) | неизвестно | — | — | — |
 | `iMsgPlayerHasEnteredSafehouse` | `0x8b8f051d` | `0x008DD521`, (слушают: 4) | `forward`, нет | — | `TriggerBase.4` ×1 | — |
-| `iMsgPlayerInitialized` | `0x7f44c35b` | `0x007A3AA7`, (слушают: 1) | нет | — | — | — |
+| `iMsgPlayerInitialized` | `0x7f44c35b` | `0x007A3AA7`, (слушают: 1) | нет | `TODSequencerAction.0` ×17 | — | — |
 | `iMsgPlayerLostVenue` | `0x32c26cd2` | `0x006B49E4` | нет | `VariableSwitch.0` ×1 | — | — |
-| `iMsgPlayerMovedInsideToOutside` | `0xa7816814` | `0x007A9EF9` | нет | `EnableDisableStreams.0` ×2 | — | — |
-| `iMsgPlayerMovedOutsideToInside` | `0x7c291142` | `0x007A9EC3` | нет | `EnableDisableStreams.0` ×2 | — | — |
+| `iMsgPlayerMovedInsideToOutside` | `0xa7816814` | `0x007A9EF9` | нет | `TODSequencerAction.0` ×17, `EnableDisableStreams.0` ×2 | — | — |
+| `iMsgPlayerMovedOutsideToInside` | `0x7c291142` | `0x007A9EC3` | нет | `TODSequencerAction.0` ×17, `EnableDisableStreams.0` ×2 | — | — |
 | `iMsgPlayerPhoneEnd` | `0x2e254e06` | `0x008D9A2C` | нет | `SetAudioMix.1` ×1 | — | — |
 | `iMsgPlayerPhoneStart` | `0xa460af8d` | `0x008D9931` | нет | `SetAudioMix.0` ×1 | — | — |
 | `iMsgPlayerReset` | `0xff6fd2b6` | `0x007DC6F9`, (слушают: 11) | нет | `MultiManager.0` ×1 | — | — |
@@ -596,8 +596,8 @@ updated: 2026-12-30
 | `iMsgTreeType2S` | `0x1cd0b971` | `0x006EC61A`, (слушают: 1) | `forward`, `object` | — | `MultiManager.3` ×1 | — |
 | `iMsgTreeType3S` | `0x1cd1b9b0` | `0x006EC61A`, (слушают: 1) | `forward`, `object` | `PlayerReputationDesignerEvent.1` ×1 | `MultiManager.3` ×2 | — |
 | `iMsgTrigger` | `0xb9d18800` | `0x004C1FF8` →1, `0x004C2048` ⏱ | нет, `object` | — | — | — |
-| `iMsgTutorialMovieDone` | `0x775de2bc` | (слушают: 1) | неизвестно | — | `InGameVideoPlayer.3` ×15 | — |
-| `iMsgUIPauseMapCityChanged` | `0x9026b197` | `0x00976AA3`, `0x00977639` | нет | — | — | — |
+| `iMsgTutorialMovieDone` | `0x775de2bc` | (слушают: 1) | нет | — | `InGameVideoPlayer.3` ×15 | — |
+| `iMsgUIPauseMapCityChanged` | `0x9026b197` | `0x00976AA3`, `0x00977639` | нет | `TODSequencerAction.0` ×3 | — | — |
 | `iMsgUnCrouched` | `0x42107bca` | — | неизвестно | — | — | — |
 | `iMsgUnmuteUserMusic` | `0xac2cf730` | (слушают: 1) | неизвестно | — | — | — |
 | `iMsgUnPauseAllTrafficManagers` | `0x4e41a367` | `0x0097AAC7` ⏱, (слушают: 1) | нет | — | — | — |

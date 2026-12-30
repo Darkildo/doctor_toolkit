@@ -4,7 +4,7 @@ status: partial
 confidence: exe
 editions: ["1.0.789.0"]
 stages: [72, 73, 88, 98]
-sources: ["docs/formats/resource-types.md §8.1", "docs/analysis/game-bench.md §121", "data/gf2/enums.toml", "research/enum_values.py", "research/pad_channels.py"]
+sources: ["docs/formats/resource-types.md §8.1", "docs/analysis/game-bench.md §121", "docs/analysis/game-bench.md §150.7", "data/gf2/enums.toml", "research/enum_values.py", "research/pad_channels.py", "research/pad_unread.py", "research/face_weights.py"]
 tags: [question, resource-type, format]
 updated: 2026-12-30
 ---
@@ -16,7 +16,7 @@ updated: 2026-12-30
 
 ## Следующий шаг
 
-Проверить отдельные чтения чисел `0x38–0x3C`, `0x50–0x54`, `0xB8–0xD0` и `0x200–0x228` за пределами расчёта мимики. Сравнить вклад сдвига в позу `orbOris_TM` у NPC вблизи и вдали при разных уровнях детализации. Проверить видимое смещение вершин лица.
+Числа `0x38–0x3C`, `0x50–0x54`, `0xB8–0xD0` и `0x200–0x228` игра не читает, а сдвиги костей двигают вершины лица: у губ вес до 1, единица в записи — 5 мм ([§150.7](../../analysis/game-bench.md)). Осталось снять лицо в игре с правкой `+0x174` у Neutral и без неё, а также узнать, реже ли обновляется поза дальних людей.
 
 ## Связанное
 

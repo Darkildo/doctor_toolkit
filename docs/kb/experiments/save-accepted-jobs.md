@@ -4,7 +4,7 @@ status: known
 confidence: bench
 editions: ["1.0.789.0"]
 stages: [76, 77]
-sources: ["docs/analysis/game-bench.md §117, §123.2, §123.4, §134.1–3, §144.1–3", "docs/formats/save.md §18", "research/save_survey.py"]
+sources: ["docs/analysis/game-bench.md §117, §123.2, §123.4, §134.1–3, §144.1–3, §151", "docs/formats/save.md §18", "research/save_survey.py"]
 tags: [bench, saves, jobs]
 updated: 2026-12-30
 ---
@@ -56,6 +56,12 @@ updated: 2026-12-30
 принятых услуг больше нет этого задания. Сравнение четырёх
 сигналов персонажа по GUID и состоянию при отправке приведено
 в §144.3.
+
+В §151 проверили чужие имена. Неизвестная услуга, человек роли или
+`PersonOfInfluence` роняют загрузку; 17 чужих имён в других блоках — нет
+([правила](../questions/mod-traces-in-save.md)). Роль 2 с заведением прошла
+загрузку и запись, когда в своей копии игры включили шаблон `steal_proto`.
+Цель у здания после загрузки встаёт на записанное место, цель на улице — нет.
 
 ## Подробнее
 

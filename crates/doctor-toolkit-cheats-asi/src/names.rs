@@ -1,6 +1,8 @@
 //! Names the game knows by hash: the families of the strategy game, the guns
 //! of the player, the recruits. No game here.
 
+use crate::text::T;
+
 /// `sdbm` of the lower-case name, the hash of the game's names and texts.
 pub fn sdbm(name: &str) -> u32 {
     name.bytes().fold(0u32, |h, c| {
@@ -22,6 +24,13 @@ pub struct Family {
     /// (`gf2/globals_global`); the player's family has none.
     pub filter: Option<[u32; 2]>,
 }
+
+/// The cities of the game: the name in its data, its hash, its title.
+pub const CITIES: [(&str, u32, T); 3] = [
+    ("newyork", 0x8DA8_826F, T::NewYork),
+    ("florida", 0x0F72_A95D, T::Florida),
+    ("cuba", 0x3821_E851, T::Cuba),
+];
 
 /// The second half of the GUIDs of those filters.
 pub const FILTER_TAIL: [u32; 2] = [0x5252_4550, 0x3833_3659];
@@ -194,6 +203,9 @@ mod tests {
     fn hashes_are_those_of_the_game() {
         for f in &FAMILIES {
             assert_eq!(sdbm(f.name), f.hash, "{}", f.name);
+        }
+        for (name, hash, _) in CITIES {
+            assert_eq!(sdbm(name), hash, "{name}");
         }
         assert_eq!(sdbm("building_name_115"), 0x5C52_970C);
         assert_eq!(sdbm("name_npc_crw_0006"), 0x6072_592F);

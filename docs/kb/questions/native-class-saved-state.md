@@ -4,7 +4,7 @@ status: partial
 confidence: bench
 editions: ["1.0.789.0"]
 stages: [80]
-sources: ["docs/formats/save.md §15", "docs/analysis/asi-platform.md §9", "docs/analysis/game-bench.md §101, §117.3", "research/bench_object_state.c"]
+sources: ["docs/formats/save.md §15", "docs/analysis/asi-platform.md §9", "docs/analysis/game-bench.md §101, §117.3, §148.3", "research/bench_object_state.c", "research/native_entity.c"]
 tags: [question, simgroup, saves, native-mods]
 updated: 2026-12-30
 ---
@@ -30,9 +30,12 @@ updated: 2026-12-30
 - В копии заменили 19 на 731. В новом процессе без тестовой DLL при повторной записи осталось 731. Ещё в одном процессе с модом объект прочитал 731 и записал 732 после одного прибавления. При этом `iMsgRestoreEntity` пришло за 11,5 секунды **до** создания объекта зоны.
 - С тем же входным файлом число 731 прочитал и объект `Base`, созданный через SDK. После одного прибавления он также записал 732. На неизменённом файле из первого опыта контроль с `Entity` дал 19 и 20. [Стенд](../../analysis/game-bench.md) §117.3.
 
+- **Проще всего писать при каждом изменении** и читать по `iMsgPostSpawnInitialize` и `iMsgRestoreEntity`. Так сделано в [`native_entity.c`](../../../research/native_entity.c). Пять объектов с одним видом записи и разными GUID сохранили счётчики при выгрузке зоны, смене города и в новом процессе. После выхода в меню без сохранения вернулись числа из файла ([стенд](../../analysis/game-bench.md) §148.3).
+- Запись удалённого объекта остаётся в сохранении. По ней маркер при следующей загрузке снова удалил себя.
+
 ## Следующий шаг
 
-Добавить в API платформы «записать / прочитать запись объекта» (`docs/analysis/asi-platform.md` §9) и проверить объектом со счётчиком.
+Добавить в API платформы «записать / прочитать запись объекта» (`docs/analysis/asi-platform.md` §9). На адресах издания всё проверено, функций в SDK нет.
 
 ## Связанное
 

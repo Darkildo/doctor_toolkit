@@ -845,9 +845,9 @@ mod bus_tests {
         assert_eq!(engine.len(), 645);
         assert_eq!(
             (with_sender, with_listener, with_data, with_whole_data),
-            (410, 268, 394, 362)
+            (410, 268, 395, 363)
         );
-        assert_eq!((game_data, game_whole, other), (33_082, 32_949, 127));
+        assert_eq!((game_data, game_whole, other), (34_145, 34_026, 128));
         for name in ["high_stop_msg", "reward_start_msg"] {
             assert_eq!(MessageId::from_name(name).info().data, "none");
         }

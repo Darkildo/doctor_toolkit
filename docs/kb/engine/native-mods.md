@@ -4,7 +4,7 @@ status: partial
 confidence: bench
 editions: ["1.0.789.0"]
 stages: [80, 81, 115, 116, 117, 118]
-sources: ["docs/analysis/asi-platform.md", "docs/analysis/game-bench.md §43", "docs/analysis/game-bench.md §115, §117.3, §132", "docs/mods.md §1.6", "crates/doctor-toolkit-live/src/platform.rs", "crates/doctor-toolkit-sdk/include/doctor_sdk.h", "examples/native-class/build.sh"]
+sources: ["docs/analysis/asi-platform.md", "docs/analysis/game-bench.md §43", "docs/analysis/game-bench.md §115, §117.3, §132, §148", "docs/mods.md §1.6", "crates/doctor-toolkit-live/src/platform.rs", "crates/doctor-toolkit-sdk/include/doctor_sdk.h", "examples/native-class/build.sh"]
 tags: [native-mods, simgroup, classes, lua, hooks, sdk]
 updated: 2026-12-30
 ---
@@ -29,7 +29,7 @@ updated: 2026-12-30
 
 ## Ограничения
 
-- `register_class` SDK поддерживает до 64 логических классов без матрицы, модели и компонентов. На [стенде](../../analysis/game-bench.md) §132 сущность с моделью и компонентом создавалась через внутреннюю фабрику конкретного издания игры.
+- `register_class` SDK поддерживает до 64 логических классов без матрицы, модели и компонентов. На [стенде](../../analysis/game-bench.md) §132 сущность с моделью и компонентом создавалась через внутреннюю фабрику конкретного издания игры. В §148 у таких сущностей были свой обработчик, данные и состояние, несколько экземпляров сразу ([пример](../../../research/native_entity.c)).
 - Платформа сама не сохраняет данные экземпляра. DLL может [записать их через хранилище движка](../questions/native-class-saved-state.md).
 - Фильтр видит только рассылку всем слушателям.
 - Три старых модуля сами ставят свои перехваты; общий у них только реестр.

@@ -6,7 +6,7 @@ editions: ["1.0.789.0"]
 stages: [72]
 sources: ["data/gf2/sim_classes.txt", "data/gf2/simgroup_schema.txt", "data/gf2/logic_schema.toml"]
 tags: [simgroup, class, logic]
-updated: 2026-11-16
+updated: 2026-12-30
 ---
 # Класс `ForwardSender`
 
@@ -23,9 +23,9 @@ updated: 2026-11-16
 
 | № | Вид | Роль | Имя | Смысл | Уверенность | Значений |
 |---:|---|---|---|---|---|---:|
-| 0 | string | вход (сообщение, которое объект слушает) | `trigger` | `MsgIn` | роль: exe, имя: data | 16 |
-| 1 | string | выход (сообщение, которое объект шлёт) | `send` | `MsgOut` | роль: exe, имя: data | 16 |
-| 2 | string | выход (сообщение, которое объект шлёт) | `send_2` | `MsgOut` | роль: exe, имя: guess | 16 |
+| 0 | string | вход (сообщение, которое объект слушает) | `remember` | `MsgIn` | роль: exe, имя: exe | 16 |
+| 1 | string | вход (сообщение, которое объект слушает) | `forward` | `MsgIn` | роль: exe, имя: exe | 16 |
+| 2 | string | выход (сообщение, которое объект шлёт) | `send` | `MsgOut` | роль: exe, имя: exe | 16 |
 
 ## Подробнее
 

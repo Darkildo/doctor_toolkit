@@ -111,8 +111,8 @@ pub fn challenges(d: &[u8]) -> Result<Vec<ChallengeRecord>> {
     })
 }
 
-/// Chunk `first-success` (exe 0x006F7C70): one opaque word from the dialogue
-/// manager. No correspondence to individual messages has been established.
+/// Chunk `first-success` (exe 0x006F7C70): one word of the dialogue manager.
+/// Nothing in the game sets or tests its bits.
 pub fn first_success(d: &[u8]) -> Result<u32> {
     filled(d, 4)?;
     u32_at(d, 0)
@@ -124,13 +124,15 @@ pub fn first_success(d: &[u8]) -> Result<u32> {
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Settings {
     pub version: u32,
-    /// Bit 0 subtitles, bit 1 vibration, bit 3 inverted mouse.
+    /// Bit 0 subtitles, bit 1 vibration, bit 2 camera turned over sideways,
+    /// bit 3 inverted mouse; bits 4 and 5 clear: the map of the Don's View
+    /// moves and turns the other way.
     pub flags: u32,
     pub music: f32,
     pub effects: f32,
-    /// `+0x28` of the object; the meaning is not known.
+    /// `+0x28` of the object: the text of the present objective.
     pub number: u32,
-    /// `+0x2C` of the object, 0.8 in known saves; the meaning is not known.
+    /// `+0x2C` of the object: brightness of the screen, not read from a save.
     pub level: f32,
     pub sensitivity: [f32; 2],
 }

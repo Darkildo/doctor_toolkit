@@ -2,7 +2,7 @@
 """Verify the destructor and model slots of Entity in PC 1.0.789.0.
 
 EARS_GF2_DIR=<game> python3 research/entity_lifetime.py
-See docs/analysis/asi-platform.md §2. Uses the read-only reader of exe_dis.py.
+See docs/analysis/asi-platform.md §2 and game-bench.md §148. Uses the read-only reader of exe_dis.py.
 """
 
 from exe_dis import Exe
@@ -23,6 +23,71 @@ def instruction(exe, at, mnemonic):
 def branch(exe, at, mnemonic, target):
     ins = instruction(exe, at, mnemonic)
     require(int(ins.op_str, 16), target, f"target at 0x{at:08X}")
+
+
+def operands(exe, at, mnemonic, text):
+    require(instruction(exe, at, mnemonic).op_str, text, f"0x{at:08X}")
+
+
+def deletion(exe):
+    """Everything that deletes an object goes through its listener (§148.2)."""
+    # The constructor of Base marks the object and its listener.
+    operands(exe, 0x0046C5F6, "or", "dword ptr [esi + 0x14], 0x28000000")
+    operands(exe, 0x0046C616, "or", "dword ptr [esi + 0x40], 0x12")
+    # With 0x8000000 set the pointer becomes object + 0x3C, and its slot 0
+    # is called: a stream, one object, two walks over every object, the
+    # list of iMsgDeleteEntity (its nodes hold listeners already).
+    for name, adjust, call in [
+        ("objects of a stream", 0x00445D5E, 0x00445D8F),
+        ("one object by GUID", 0x00447DE2, 0x00447E13),
+        ("all but the persistent", 0x00447F08, 0x00447F34),
+        ("all objects", 0x00448034, 0x00448065),
+        ("list of iMsgDeleteEntity", None, 0x00408874),
+    ]:
+        if adjust:
+            require("0x3c" in instruction(exe, adjust, instruction_name(exe, adjust)).op_str,
+                    True, f"0x{adjust:08X}")
+        instruction(exe, call, "call")
+        print(f"deletes {name}: 0x{call:08X}")
+    branch(exe, 0x0040EC3C, "call", 0x00408800)
+    branch(exe, 0x004459EE, "call", 0x00447FE0)
+    branch(exe, 0x00681101, "call", 0x00447FE0)
+
+    # The destructor of the listener ends two subscriptions and gives the
+    # table of the listener back. The nodes in the bus are left alone.
+    calls = []
+    at = 0x004083D0
+    while at < 0x0040846B:
+        ins = next(exe.md.disasm(exe.d[exe.off(at):exe.off(at) + 15], at, count=1))
+        if ins.mnemonic == "call":
+            calls.append(int(ins.op_str, 16))
+        at += ins.size
+    require(calls, [0x00408A00, 0x004086D0, 0x004086D0, 0x004ABF50, 0x004ABF50, 0x004ABF50],
+            "calls of the listener's destructor")
+    print("listener's destructor: other subscriptions stay in the bus")
+
+
+def delivery(exe):
+    """Why a component hears a direct delivery and not a broadcast (§148.1)."""
+    operands(exe, 0x00408A48, "mov", "byte ptr [edx + 8], 1")
+    operands(exe, 0x0046C6B3, "cmp", "byte ptr [eax + 8], 0")
+    branch(exe, 0x0046C6BB, "jne", 0x0046C6DD)
+    branch(exe, 0x0046C6D7, "call", 0x00482A50)
+    at = 0x00408BF0
+    while at < 0x00408C67:
+        ins = next(exe.md.disasm(exe.d[exe.off(at):exe.off(at) + 15], at, count=1))
+        require(ins.op_str.startswith("byte ptr [ebp + 8]"), False, f"0x{at:08X}")
+        at += ins.size
+    # A message nobody has named has no entry: 0x00407D70 returns NULL.
+    branch(exe, 0x00408C15, "call", 0x00407D70)
+    operands(exe, 0x00408C1A, "mov", "esi, eax")
+    operands(exe, 0x00408C1C, "movzx", "eax, word ptr [esi + 0x16]")
+    print("direct delivery: byte +8 untouched, no check of the entry at 0x00408C1C")
+
+
+def instruction_name(exe, at):
+    pos = exe.off(at)
+    return next(exe.md.disasm(exe.d[pos:pos + 15], at, count=1)).mnemonic
 
 
 def main():
@@ -77,6 +142,8 @@ def main():
                            (0x40, 0x009AEC30), (0x48, 0x009AE800)]:
         require(exe.u32(0x00D93518 + slot), function, f"StandardDamageComponent {slot:#x}")
     print("Component setup, StandardDamageComponent slots and teardown: OK")
+    deletion(exe)
+    delivery(exe)
 
 
 if __name__ == "__main__":

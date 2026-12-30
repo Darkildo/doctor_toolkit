@@ -4,7 +4,7 @@ status: partial
 confidence: bench
 editions: ["1.0.789.0"]
 stages: [72, 78]
-sources: ["docs/analysis/game-bench.md §116.5", "docs/analysis/game-bench.md §116.6", "docs/analysis/message-bus.md §8", "docs/analysis/live-link.md §11.7", "docs/analysis/game-bench.md §36", "crates/doctor-toolkit-live-asi/src/journal.rs", "crates/doctor-toolkit-live/src/journal.rs", "docs/analysis/message-bus.md §3.2", "docs/analysis/class-behavior.md §7"]
+sources: ["docs/analysis/game-bench.md §147.3", "docs/analysis/game-bench.md §116.5", "docs/analysis/game-bench.md §116.6", "docs/analysis/message-bus.md §8", "docs/analysis/live-link.md §11.7", "docs/analysis/game-bench.md §36", "crates/doctor-toolkit-live-asi/src/journal.rs", "crates/doctor-toolkit-live/src/journal.rs", "docs/analysis/message-bus.md §3.2", "docs/analysis/class-behavior.md §7"]
 tags: [question, messages, live-link]
 updated: 2026-12-30
 ---
@@ -23,6 +23,8 @@ updated: 2026-12-30
 В узле очереди `0x004414B0` размером 32 байта хранятся адресат, хэш, ручка, срок, данные и флаги. При чтении `0x00440760` из них нельзя восстановить инициатора. В двух опытах с задержкой 0,25 с у всех 24 отдельных записей `iMsgTrigger` из очереди место нулевое, причина `iMsgRunningTick`, отправитель пуст. Вызов обновления через `0x008F6770` и инициализация из `0x00445C04` проходят без метки модуля.
 
 ## Следующий шаг
+
+Причины и точные места правки записаны в [§147.3](../../analysis/game-bench.md): таблица обёрток, которые прячут место отправки (29 842 из 96 488 старых записей), и два вызова `0x004414B0`, где виден инициатор очереди. Код ещё не менялся.
 
 При постановке привязать происхождение к созданному узлу. Удалять запись и при доставке, и при отмене или сбросе очереди, чтобы повторное выделение памяти не подменило отправителя. Проверить на стенде сообщения с одинаковым хэшем от двух объектов при отложенной отправке.
 

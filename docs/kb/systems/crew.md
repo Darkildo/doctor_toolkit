@@ -38,4 +38,5 @@ updated: 2026-12-30
 - [Команда: люди чести семьи игрока](../../analysis/crew.md)
 - [Стенд проверки в игре](../../analysis/game-bench.md) §44, §31.3
 - [Живая связь](../../analysis/live-link.md) §13.5, §13.9
+- [Дополнения: что лежит в файлах](../../analysis/dlc.md), [вопрос](../questions/dlc-content.md)
 - [Этап 82](../research/stage-82.md)

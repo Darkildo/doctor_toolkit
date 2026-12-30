@@ -4,7 +4,7 @@ status: known
 confidence: exe
 editions: ["1.0.789.0"]
 stages: [72, 26]
-sources: ["docs/formats/characters.md §6", "docs/formats/characters.md §6.2", "docs/formats/characters.md §6.4", "docs/formats/characters.md §6.7", "docs/formats/resource-types.md §8.1"]
+sources: ["docs/formats/characters.md §6", "docs/formats/characters.md §6.2", "docs/formats/characters.md §6.4", "docs/formats/characters.md §6.7", "docs/formats/resource-types.md §8.1", "docs/analysis/game-bench.md §150.7"]
 tags: [exe, animation, clips]
 updated: 2026-12-30
 ---
@@ -44,6 +44,8 @@ updated: 2026-12-30
 | `0x007EFC40` | движение челюсти и восемь сдвигов лица | resource-types.md §8.1 |
 | `0x007EFEA0` | четыре сдвига лица по тройкам с `0x1D0` | resource-types.md §8.1 |
 | `0x007F0080` | применение позы лица к персонажу | resource-types.md §8.1 |
+| `0x007F5C00` | расчёт мимики и применение позы; сдвиги костей при бите 4 в `+0x970` и `+0x974` | game-bench.md §150.7 |
+| `0x007F6DD0` | уровень позы головы: 3 — со сдвигами лица, 2 — без них, меньше — без мимики | game-bench.md §150.7 |
 | `0x007F13C0` | четыре сдвига лица по тройкам с `0x140` | resource-types.md §8.1 |
 | `0x007F2810` | смешивание чисел двух эмоций | resource-types.md §8.1 |
 | `0x007F3200` | коэффициент движения от 0 до 1 по шести параметрам канала | resource-types.md §8.1 |

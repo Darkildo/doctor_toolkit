@@ -154,9 +154,11 @@ MANUAL = {
     # MessageRelay 0x47AB10: attr 0 goes to the relay base 0x4CF7C0, which
     # interns it and subscribes the object (0x4DAFD0 -> 0x408260 -> 0x407E60).
     'MessageRelay': {0: ('trigger', 'in', E, D), 1: ('send', 'out', E, D)},
-    # ForwardSender 0x99E010: attr 0 (and 1) go to 0x99D1D0, a wrapper of the
-    # subscription 0x4089B0 with the listener of the object (+0x3C).
-    'ForwardSender': {0: ('trigger', 'in', E, D), 1: ('send', 'out', E, D), 2: ('send_2', 'out', E, G)},
+    # ForwardSender 0x99E010: 0 and 1 go to 0x99D1D0, a wrapper of the
+    # subscription 0x4089B0 with the listener of the object (+0x3C); 2 is only
+    # interned. Handler 0x99E450: 0 keeps the entity of the data (0x99E270,
+    # 0x99E3C0), 1 calls 0x99E1B0 for every kept one, and that sends 2 with it.
+    'ForwardSender': {0: ('remember', 'in', E, E), 1: ('forward', 'in', E, E), 2: ('send', 'out', E, E)},
     'VariableOperator': {0: ('trigger', 'in', E, D), 1: ('trigger_2', 'in', E, G), 2: ('variable', 'param', E, D),
                          3: ('operation', 'param', E, G), 4: ('operand', 'param', E, G)},
     # VariableSwitch 0x476FC0: 29 attributes (jump table of 29 entries, 0–28).
@@ -297,8 +299,15 @@ MANUAL = {
     # TODSequencerAction 0x833760 keeps the string (+0xA0); the constructor
     # 0x833B10 subscribes the object to it after the reader, when attribute 1
     # is 1 (0x4089B0 at 0x833BE0).
-    'TODSequencerAction': {2: (None, 'in', E, None)},
+    # 0x833B10 subscribes to 0 and 3 when attribute 1 is 1, else 0x8356D0 to 2.
+    'TODSequencerAction': {0: (None, 'in', E, None), 2: (None, 'in', E, None), 3: (None, 'in', E, None)},
+    'Player': {i: (None, 'in', E, None) for i in (150, 151, 152)},  # 0x79B550
+    'GangsterNpcRequester': {i: (None, 'in', E, None) for i in range(5, 14, 2)},  # 0x6BA9B0: every odd index
     # Interned without a subscription (0x408240 or 0x408980) and sent:
+    # 0x8D57E0 keeps the texts, 0x8D59B0 gives them to the tracker (+0x58 and
+    # +0x68), which sends them at 0x8D4F39/0x8D4513 and at 0x8D4EB9.
+    'ThresholdTrackingEventTransmitter': {3: ('on_start', 'out', E, E), 6: ('on_stop', 'out', E, E)},
+    'CarConversation': {5: ('on_done', 'out', E, E)},  # 0x6EABC0 +0x60; sent at 0x6EAD43
     'GenericCSA': {9: (None, 'out', E, None)},  # 0x8DAB90; sent at 0x8DB519; the data rule said `in`
     'TeamCapturableCSA': {2: (None, 'out', E, None)},  # 0x8DFEF0; sent at 0x8DFEA5, 0x8E04F9
     'SimpleChatterBox': {14: (None, 'out', E, None)},  # 0x6F24D0 -> 0x6F2320 case 5; sent at 0x6F1EA7

@@ -14,7 +14,7 @@ updated: 2026-12-30
 
 Каждая заметка — один вопрос, на который пока нет ответа, со следующим шагом. Вопрос, на который ответ найден, получает статус `known`, `partial` или `hypothesis` и остаётся в списке.
 
-Заметок: 140 (`known` — 92, `partial` — 42, `hypothesis` — 1, `unknown` — 5).
+Заметок: 142 (`known` — 95, `partial` — 41, `hypothesis` — 1, `unknown` — 5).
 
 | Заметка | Статус | Уверенность | Этапы |
 |---|---|---|---|
@@ -43,6 +43,7 @@ updated: 2026-12-30
 | [Названия «переменных» условий диалогов и слов 1–4 выбора](dialogue-condition-variables.md) | partial | exe | 72, 75 |
 | [Какой `chv` говорит реплику диалога](dialogue-which-chv-speaks.md) | partial | bench | 72, 83 |
 | [Точки останова и счётчики не видят доставку одному слушателю](direct-delivery-breakpoints.md) | partial | bench | 78 |
+| [Какие дополнения планировали и что из них лежит в файлах PC](dlc-content.md) | partial | exe | 82 |
 | [Модель большой карты «Взгляда дона»](dons-view-map-model.md) | known | bench | 72, 94, 84 |
 | [Инстансинг одинакового реквизита](draw-instancing.md) | partial | bench | 101 |
 | [Окупается ли объединение вызовов отрисовки на Direct3D 9 драйвера](draw-merge-on-native-d3d9.md) | unknown | bench | 101 |
@@ -84,8 +85,9 @@ updated: 2026-12-30
 | [Как движок выбирает начальное состояние metamodel и применяет переходы](metamodel-initial-state-and-transitions.md) | known | exe | 72, 96 |
 | [Где обработчики сообщений `MissionTimer` и `EnterExitTrigger`?](missiontimer-enterexittrigger-handlers.md) | known | exe | 72, 38, 77, 79 |
 | [Пункты меню `mobface` и связь «пункт → теги и параметры»](mobface-menu-items.md) | known | bench | 72, 96 |
+| [Что остаётся в сохранении от удалённого мода](mod-traces-in-save.md) | known | bench | 76 |
 | [Менеджер модов: открытые вопросы](mods-manager-open-items.md) | known | data | 72, 71, 81 |
-| [Перевод модулей тулкита на общий API перехватов во время работы](modules-on-shared-hook-api.md) | partial | exe | 80 |
+| [Перевод модулей тулкита на общий API перехватов во время работы](modules-on-shared-hook-api.md) | partial | bench | 80 |
 | [Как из логики проверить, хватает ли игроку денег](money-check-in-logic.md) | known | bench | 75, 90 |
 | [Смысл атрибутов 1 и 2 `MultiManager`](multimanager-attrs-1-2.md) | known | exe | 72, 27, 79 |
 | [Идентификаторы текстур, переменных и прочих ресурсов](name-hash-functions.md) | partial | data | 72 |
@@ -105,7 +107,7 @@ updated: 2026-12-30
 | [Поиск пути по навигационному графу](pathfinding-on-navigation-graph.md) | known | exe | 72, 88 |
 | [Капсула игрока из кода игры (прокси Havok) и её параметры](player-capsule.md) | known | bench | 72, 96 |
 | [Параметры полиции: `CrimeDefinitions`, `RoadblockManager`, `ChaseConfig`, `ChaseManager`, `WitnessCrime`](police-parameters.md) | partial | bench | 72, 87 |
-| [Когда приём перестаёт давить](pressure-hold-limit.md) | partial | exe | 91 |
+| [Когда приём перестаёт давить](pressure-hold-limit.md) | known | exe | 91 |
 | [Проект мода: открытые вопросы](project-open-items.md) | known | data | 72 |
 | [Привязки Python: открытые вопросы](python-open-items.md) | known | data | 72 |
 | [Поля `0x44/0x48` и поворот локаторов в `rcb`](rcb-container-ids-and-locators.md) | known | bench | 72, 93 |
@@ -145,7 +147,7 @@ updated: 2026-12-30
 | [Как игра выбирает размер ячеек сетки треугольников и использует ли сетку](triangle-grid-cell-size.md) | known | exe | 72, 96 |
 | [Как часто физика сообщает триггеру о касании](trigger-touch-frequency.md) | partial | bench | 79 |
 | [Атрибут 2 (`flags`) `TriggerAuto`](triggerauto-flags.md) | known | exe | 72, 79 |
-| [Смысл атрибутов 6 и 8–10 `TriggerBase`](triggerbase-attrs-6-8-10.md) | partial | bench | 72, 27, 79 |
+| [Смысл атрибутов 6 и 8–10 `TriggerBase`](triggerbase-attrs-6-8-10.md) | known | bench | 72, 27, 79 |
 | [Какой атрибут задаёт флаг привязки `TrinityGameSequence` (+0x118, бит 2)](trinitygamesequence-attach-flag.md) | known | exe | 72, 97 |
 | [Точный центр UBYTE4N у нормалей и касательных](ubyte4n-centre.md) | known | exe | 72, 96 |
 | [Ссылки между ресурсами, которые индекс не извлекает](unextracted-references.md) | known | data | 72, 84 |

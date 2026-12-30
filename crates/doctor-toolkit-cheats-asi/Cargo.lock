@@ -19,7 +19,7 @@ dependencies = [
 
 [[package]]
 name = "doctor-toolkit-cheats-asi"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "doctor-toolkit-live",
  "doctor-toolkit-overlay",

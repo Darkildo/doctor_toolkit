@@ -1,10 +1,10 @@
 ---
 type: question
 status: partial
-confidence: exe
+confidence: bench
 editions: ["1.0.789.0"]
 stages: [80]
-sources: ["docs/analysis/asi-platform.md §5", "docs/analysis/asi-platform.md §9", "crates/doctor-toolkit-live/src/platform.rs", "crates/doctor-toolkit-platform-asi/src/hooks.rs", "docs/analysis/game-bench.md §115"]
+sources: ["docs/analysis/asi-platform.md §5", "docs/analysis/asi-platform.md §9", "crates/doctor-toolkit-live/src/platform.rs", "crates/doctor-toolkit-platform-asi/src/hooks.rs", "docs/analysis/game-bench.md §115, §148.4", "research/bench_hook_share.c", "research/check_hook_share.py"]
 tags: [question, hooks, modules]
 updated: 2026-12-30
 ---
@@ -16,8 +16,15 @@ updated: 2026-12-30
 
 Слабые места: список мест модуля связи в реестре собран руками по его коду; перехват, поставленный чужим ASI-модом (не через платформу), реестру не виден.
 
+## Два мода на одном месте
+
+На [стенде](../../analysis/game-bench.md) §148.4 [модуль-посредник](../../../research/bench_hook_share.c) берёт место у платформы один раз и ведёт цепочку. Два тестовых мода делили вызов и переход при четырёх порядках загрузки. Последовательность задают число `order` и имя мода, от порядка файлов она не зависит. `hook_call` остаётся исключительным. Это прототип, в платформе такой функции нет.
+
+Предложение — `hook_share(адрес, длина, исходные байты, функция, порядок, имя, next)` в конце таблицы, ABI остаётся 1. Главный риск: мод, который не вызвал `next`, глушит всех после себя.
+
 ## Следующий шаг
 
+0. Решить, принимать ли `hook_share`. Риски перечислены в §148.4.
 1. Экспорт платформы `doctor_platform_claim(адрес, длина, владелец)`; модули зовут его перед патчем, если платформа загружена, и не ставят перехват при отказе.
 2. Одна таблица мест модуля связи в `doctor-toolkit-live`, из которой берут и `CLAIMS`, и его установка.
 3. Повторить на стенде проверки модулей: журнал и все объекты, отладка, профиль, графический модуль, отчёт о падении.

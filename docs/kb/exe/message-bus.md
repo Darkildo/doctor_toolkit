@@ -4,7 +4,7 @@ status: known
 confidence: exe
 editions: ["1.0.789.0"]
 stages: [72, 34, 49, 16, 99, 78, 80]
-sources: ["docs/analysis/live-link.md §5", "docs/analysis/live-link.md §11.3", "docs/logic-graph.md §1", "docs/logic-graph.md §9", "docs/formats/mission-logic.md §2.1", "research/ghidra/README.md", "crates/doctor-toolkit-live/src/addr.rs", "crates/doctor-toolkit-live/src/edition.rs", "docs/analysis/crash-reports.md §4", "crates/doctor-toolkit-live/src/crash.rs", "docs/analysis/message-bus.md §2", "docs/analysis/message-bus.md §3.4", "docs/analysis/live-link.md §11.7", "research/bus_sites.py", "data/gf2/bus_sites.tsv", "docs/analysis/asi-platform.md §4"]
+sources: ["docs/analysis/game-bench.md §147", "docs/analysis/game-bench.md §148", "docs/analysis/live-link.md §5", "docs/analysis/live-link.md §11.3", "docs/logic-graph.md §1", "docs/logic-graph.md §9", "docs/formats/mission-logic.md §2.1", "research/ghidra/README.md", "crates/doctor-toolkit-live/src/addr.rs", "crates/doctor-toolkit-live/src/edition.rs", "docs/analysis/crash-reports.md §4", "crates/doctor-toolkit-live/src/crash.rs", "docs/analysis/message-bus.md §2", "docs/analysis/message-bus.md §3.4", "docs/analysis/live-link.md §11.7", "research/bus_sites.py", "data/gf2/bus_sites.tsv", "docs/analysis/asi-platform.md §4"]
 tags: [exe, messages, bus]
 updated: 2026-12-30
 ---
@@ -53,6 +53,9 @@ updated: 2026-12-30
 | `0x00440B80` | сброс очереди задержки | message-bus.md §3.2 |
 | `0x0045CA00`, `0x0045CAC0`, `0x00476C80` | указатель на объект как данные сообщения (`0x00E31E2C`): конструктор, деструктор, копия в куче | message-bus.md §4.1 |
 | `0x007FFF40` | `(объект, переменная)`: послать сообщение с указателем на себя | message-bus.md §4.1 |
+| `0x0046C6B3` | обработчик `Base`: передать сообщение компонентам, только если байт `+8` равен нулю (не рассылка) | message-bus.md §3.1; game-bench.md §148.1 |
+| `0x00408C1C` | `0x00408BF0` читает запись сообщения без проверки; для неназванного сообщения `0x00407D70` вернул 0, и игра падает | game-bench.md §148.1 |
+| `0x004083D0` | деструктор слушателя: рассылает `iMsgOnDeleteEntity`, снимает подписки только на `iMsgDeleteEntity` и `iMsgNotifyDeleteEntity` | game-bench.md §148.2 |
 | `0x00482A50` | доставить сообщение каждому компоненту сущности (`0x00408BF0` в цикле) | message-bus.md §3.1 |
 | `0x00408900` | та же подписка: точка появления на сообщение появления игрока | launch-flags.md §3.2 |
 | `0x004C8510`, `0x004C82C0` | Lua `SendMessage`: разбор аргументов и сборка сообщения | message-bus.md §4.3 |
@@ -61,6 +64,12 @@ updated: 2026-12-30
 | `0x004455D0` | называет сообщения SimManager, среди них `0x0120E93C` (вызов `0x00445885`) | data/gf2/bus_sites.tsv |
 | `0x0040D640` | регистрация хэшей сообщений кадра (`iMsgBeforeRender`, `iMsgPreRender`, `iMsgDoRender`, …) | renderer.md §3 |
 | `0x01206960` | данные: переменная с хэшем `iMsgBeforeRender` | live-link.md §12.2 |
+| `0x0079F100` | `(номер, объект)`: послать событие игрока из таблицы `0x0079F3DC` (54 номера) | game-bench.md §147.1 |
+| `0x007A3B20`, `0x007A3CCB` | смерть персонажа игрока и рассылка `iMsgPlayerDeath` для местного игрока | game-bench.md §147.1 |
+| `0x006CC548` | рассылка `F2FCamVFX<номер>`, имя собирают в `0x006CC50A` | game-bench.md §147.1 |
+| `0x0045E874` | рассылка текста события анимации `rws: send message` | game-bench.md §147.1 |
+| `0x0099E450`, `0x0099E202` | обработчик `ForwardSender` и рассылка выхода 2 для запомненной сущности | game-bench.md §147.1 |
+| `0x004409F0` | снять из очереди сообщения одного слушателя; в `0x00440AF9` доставляет их сразу | game-bench.md §147.3 |
 
 Адреса `0x00408B70` («адресная отправка») и `0x004404F0` («отправка с задержкой») из прежних версий этой заметки — не начала функций; верные — `0x00408BF0` и `0x00440590`.
 

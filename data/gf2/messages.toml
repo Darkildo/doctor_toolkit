@@ -278,10 +278,10 @@ source = "0x007422BF"
 
 [data_type.damage]
 table = "0x00D6A7A8"
-summary = "72 bytes. Damage (f32) at +0x2C, kind at +0x30. EntityDamageDealer sends two null references at +4 and +0x0C, optional position vectors at +0x14 and +0x20, attribute 3 at +0x38. For observed NPC bullets, +4 referenced the gun and +0x0C the shooter."
-ru = "72 байта. Урон (f32) в +0x2C, вид в +0x30. EntityDamageDealer передаёт две пустые ссылки в +4 и +0x0C, положение при заданном флаге в +0x14 и +0x20, атрибут 3 в +0x38. У проверенных пуль NPC в +4 ссылка на оружие, в +0x0C на стрелка."
+summary = "72 bytes. Safe pointers at +4 and +0x0C, position vectors at +0x14 and +0x20, damage (f32) at +0x2C, kind at +0x30, parameter at +0x38, simulation time (ms) at +0x40, flags at +0x44 (the constructor sets bit 1). EntityDamageDealer sends two null references, optional positions and attribute 3 at +0x38. For observed NPC bullets, +4 referenced the gun and +0x0C the shooter. The meaning of +0x34 and +0x3C is not known."
+ru = "72 байта. Безопасные указатели в +4 и +0x0C, векторы положения в +0x14 и +0x20, урон (f32) в +0x2C, вид в +0x30, параметр в +0x38, время симуляции (мс) в +0x40, флаги в +0x44 (конструктор ставит бит 1). EntityDamageDealer передаёт две пустые ссылки, положение при заданном флаге и атрибут 3 в +0x38. У проверенных пуль NPC в +4 ссылка на оружие, в +0x0C на стрелка. Смысл +0x34 и +0x3C не установлен."
 conf = "exe"
-source = "0x0099DF8E, 0x00854AF7, docs/analysis/game-bench.md §139.2"
+source = "0x0084DD20, 0x0099DF8E, 0x00854AF7, 0x00803B90, docs/analysis/game-bench.md §139.2, §147.4"
 
 [data_type.explosion]
 table = "0x00D74E6C"
@@ -580,3 +580,174 @@ sent_by = ["engine: handled by 0x0090BA70; in the story a MultiManager of c64-r1
 sent_by_ru = ["движок: обрабатывает 0x0090BA70; в сюжете его шлёт MultiManager потока c64-r16-rendezvous16"]
 conf = "exe"
 source = "docs/analysis/message-bus.md §5, docs/analysis/crew.md §3"
+
+[class_data.TestBuildingOwnership]
+data = "none"
+conf = "exe"
+source = "0x006BE423"
+
+[class_data.TestCurrentCheckpoint]
+data = "none"
+conf = "exe"
+source = "0x008FF84B"
+
+[class_data.CSADestructible]
+data = "none"
+conf = "exe"
+source = "0x008B7014, 0x008B709E"
+
+[class_data.DemoPackage]
+data = "none"
+conf = "exe"
+source = "0x006EA219"
+
+[class_data.DemographicRegion]
+data = "none"
+conf = "exe"
+source = "0x0078D72B"
+
+[class_data.InGameVideoPlayer]
+data = "none"
+conf = "exe"
+source = "0x00850273"
+
+[class_data.CarConversation]
+data = "none"
+conf = "exe"
+source = "0x006EAD43"
+
+[class_data.ThresholdTrackingEventTransmitter]
+data = "none"
+conf = "exe"
+source = "0x008D4F39, 0x008D4F63, 0x008D4EB9, 0x008D4513, 0x008D454A"
+
+[class_data.ChaseConfig]
+data = "none"
+conf = "exe"
+source = "0x008FA41E"
+
+[class_data.ChaseManager]
+data = "none"
+conf = "exe"
+source = "0x008FACE1"
+
+[class_data.City]
+data = "none"
+conf = "exe"
+source = "0x008490B9"
+
+[class_data.Door]
+data = "none"
+conf = "exe"
+source = "0x00794DCD"
+
+[class_data.Family]
+data = "none"
+conf = "exe"
+source = "0x008C6BF2, 0x008C322D, 0x008C350B"
+
+[class_data.HitMission]
+data = "none"
+conf = "exe"
+source = "0x008FE9E7, 0x008FEA64"
+
+[class_data.MissionTimer]
+data = "none"
+conf = "exe"
+source = "0x0090E559, 0x0090EAC0, 0x0090EC48"
+
+[class_data.StreamSet]
+data = "none"
+conf = "exe"
+source = "0x0047FDA7"
+
+[class_data.UnlockCheck]
+data = "none"
+conf = "exe"
+source = "0x0090674F"
+
+[class_data.WorldGraphManualLoadSet]
+data = "none"
+conf = "exe"
+source = "0x0088EA42, 0x0088E1C8"
+
+[class_data.TrinityGameSequence]
+data = "none"
+conf = "exe"
+source = "0x00846348, 0x00847514, 0x00846325"
+
+[class_data.ClassMessageFilter]
+data = "forward"
+conf = "exe"
+source = "0x0089895E"
+
+[class_data.TestEntityExists]
+data = "forward"
+conf = "exe"
+source = "0x00901D41, 0x00901D58"
+
+[class_data.TestLastDamage]
+data = "forward"
+conf = "exe"
+source = "0x009020AC"
+
+[class_data.TestScore]
+data = "forward"
+conf = "exe"
+source = "0x008961BF (from 0x008961E6)"
+
+[class_data.CSACrewComponent]
+data = "object"
+who = "the character that uses the interaction point"
+who_ru = "персонаж, который пользуется точкой действия"
+conf = "exe"
+source = "0x00789780, 0x00789831"
+
+[class_data.HealthWatcher]
+data = "object"
+who = "the entity whose health is watched"
+who_ru = "сущность, за здоровьем которой следит объект"
+conf = "exe"
+source = "0x00901588"
+
+[class_data.HonorAdaptor]
+data = "object"
+who = "the player who got the honor"
+who_ru = "игрок, получивший награду"
+conf = "exe"
+source = "0x008A6D0B"
+
+[class_data.SpreeBonus]
+data = "object"
+who = "the local player"
+who_ru = "местный игрок"
+conf = "exe"
+source = "0x008B3377"
+
+[class_data.PlayerSpawn]
+data = "object"
+who = "the player placed at the point"
+who_ru = "игрок, поставленный в точку"
+conf = "exe"
+source = "0x008114F4"
+
+[class_data.NPC]
+data = "object"
+who = "the character itself"
+who_ru = "сам персонаж"
+conf = "exe"
+source = "0x007FFF40 (0x006F7C17, 0x006F7C27, 0x006F7C37, 0x007CAC57, 0x007CAC67, 0x0072E7EC, 0x00738219, 0x0076AF67, 0x0077EE47)"
+
+[class_data.Roadblock]
+data = "object"
+who = "the sender itself"
+who_ru = "сам отправитель"
+conf = "exe"
+source = "0x009091A0"
+
+[class_data.ForwardSender]
+data = "object"
+who = "each entity it was told to remember (input 0), one message for each"
+who_ru = "каждая сущность, которую велели запомнить (вход 0), по сообщению на каждую"
+conf = "exe"
+source = "0x0099E202 (from 0x0099E450)"

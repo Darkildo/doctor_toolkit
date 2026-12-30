@@ -36,6 +36,23 @@ pub enum What {
     Family,
     Owner,
     AllRackets,
+    /// The business nearest to the player, to the player's family.
+    MineNear,
+    /// Random recruits in the free places of the tree, or in all of them.
+    FillCrew,
+    NewCrew,
+    /// The one chosen in Don's view, to the player's family.
+    MineChosen,
+    /// The city chosen, by its number in `names::CITIES`, from 1.
+    City,
+    MineCity,
+    /// Whether the city chosen is open to the player and the families.
+    CityOpen,
+    OpenCities,
+    Travel,
+    MineAll,
+    /// The owners from before this menu took their businesses.
+    GiveBack,
     /// The family the vendetta of the chosen one is against.
     Enemy,
     Vendetta,
@@ -76,6 +93,7 @@ impl What {
                 | What::Recruit
                 | What::Family
                 | What::Enemy
+                | What::City
                 | What::Man
                 | What::ManState
                 | What::Favour
@@ -176,6 +194,7 @@ const REPLACE: usize = 5;
 const MEN: usize = 6;
 const TURNS: usize = 7;
 const FAVOURS: usize = 8;
+const TERRITORY: usize = 9;
 
 /// The pages of the menu (`PLAN-cheats.md`, stages 120–123). `ready` here is
 /// what needs no check of the game's code; the mod sets the rest.
@@ -190,6 +209,7 @@ pub fn pages() -> Vec<Page> {
                 item(T::Weapons, Page(WEAPONS), Open, true, false),
                 item(T::Crew, Page(CREW), Open, true, false),
                 item(T::Families, Page(FAMILIES), Open, true, false),
+                item(T::Territory, Page(TERRITORY), Open, true, false),
                 item(T::Remember, Remember, Toggle(false), true, false),
             ],
         },
@@ -311,6 +331,8 @@ pub fn pages() -> Vec<Page> {
             items: vec![
                 item(T::Recruit, Recruit, number(1.0, 1.0, 1.0, 1.0), true, false),
                 item(T::Replace, Replace, Action, false, true),
+                item(T::FillCrew, FillCrew, Action, false, true),
+                item(T::NewCrew, NewCrew, Action, false, true),
             ],
         },
         self::Page {
@@ -364,6 +386,20 @@ pub fn pages() -> Vec<Page> {
             items: vec![
                 item(T::Favour, Favour, number(1.0, 1.0, 1.0, 1.0), true, false),
                 item(T::GiveFavour, GiveFavour, Action, true, true),
+            ],
+        },
+        self::Page {
+            title: T::Territory,
+            items: vec![
+                item(T::MineNear, MineNear, Action, false, true),
+                item(T::MineChosen, MineChosen, Action, false, true),
+                item(T::City, City, number(1.0, 1.0, 3.0, 1.0), true, false),
+                item(T::MineCity, MineCity, Action, false, true),
+                item(T::CityOpen, CityOpen, Toggle(false), true, true),
+                item(T::Travel, Travel, Action, true, true),
+                item(T::OpenCities, OpenCities, Action, true, true),
+                item(T::MineAll, MineAll, Action, false, true),
+                item(T::GiveBack, GiveBack, Action, false, true),
             ],
         },
     ]
@@ -666,7 +702,7 @@ mod tests {
         let mut m = Menu::default();
         assert_eq!(m.here().0.title, T::Title);
         assert_eq!(m.press(Key::Up), Effect::Moved);
-        assert_eq!(m.here().1, 4);
+        assert_eq!(m.here().1, 5);
         assert_eq!(m.press(Key::Down), Effect::Moved);
         assert_eq!(m.press(Key::Enter), Effect::Moved);
         assert_eq!(m.here().0.title, T::Player);
