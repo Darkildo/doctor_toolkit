@@ -40,7 +40,7 @@ updated: 2026-12-29
 - [Какие зоны земли держит игра; коллизия воды, машин, людей](../questions/ground-zones-and-water-collision.md)
 - [Бит `0x1` флагов записи, морф-каналы `0x3A` и биты одежды материала](../questions/mesh-flag-bit-morph-cloth.md)
 - [`treemodel`: последнее поле вершин листьев и сборка новых деревьев](../questions/treemodel-open.md)
-- [Списки замен и третье слово пары](../questions/resource-format-materialswaplistresource.md)
+- [Списки замен и третье слово пары](../questions/resource-format-materialswaplistresource.md) — решён
 
 ## Правила этапа
 

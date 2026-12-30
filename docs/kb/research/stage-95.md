@@ -23,7 +23,7 @@ updated: 2026-12-29
 
 - [Оставшиеся поля `vfx`](../questions/resource-format-vfx.md)
 - [Вибрация `shk`](../questions/resource-format-shk.md) — решён
-- [Поля освещения и тень в сумерки](../questions/lighting-tod-message-attrs.md)
+- [Поля освещения и тень в сумерки](../questions/lighting-tod-message-attrs.md) — решён
 
 ## Правила этапа
 

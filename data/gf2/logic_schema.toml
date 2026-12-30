@@ -1388,7 +1388,15 @@ attrs = [
 [packet.ConversationExchange]
 hash = "bbf02f26"
 attrs = [
-  { i = 8, pin = "asset", conf = "data", kind = "guid" },
+  { i = 0, pin = "param", name = "count_mm", name_conf = "exe", kind = "int" },
+  { i = 1, pin = "param", name = "count_mf", name_conf = "exe", kind = "int" },
+  { i = 2, pin = "param", name = "count_fm", name_conf = "exe", kind = "int" },
+  { i = 3, pin = "param", name = "count_ff", name_conf = "exe", kind = "int" },
+  { i = 4, pin = "param", name = "player_distance", name_conf = "exe", kind = "float" },
+  { i = 5, pin = "param", name = "line_delay", name_conf = "exe", kind = "float" },
+  { i = 6, pin = "param", name = "pause", name_conf = "exe", kind = "float" },
+  { i = 7, pin = "param", name = "unknown_7", name_conf = "exe", kind = "float" },
+  { i = 8, pin = "asset", conf = "data", name = "car_chatter", name_conf = "exe", kind = "guid" },
 ]
 
 [packet.CrimeDefinitions]
@@ -1912,6 +1920,24 @@ attrs = [
   { i = 4, pin = "param", name = "venue", name_conf = "exe", kind = "int" },
 ]
 
+[packet.EARSLightMessage]
+hash = "82222d2e"
+attrs = [
+  { i = 0, pin = "param", name = "light", name_conf = "exe", kind = "guid" },
+  { i = 1, pin = "param", name = "light_cone_angle", name_conf = "exe", kind = "float" },
+  { i = 2, pin = "param", name = "radius", name_conf = "exe", kind = "float" },
+  { i = 3, pin = "param", name = "color", name_conf = "exe", kind = "hash" },
+  { i = 4, pin = "param", name = "intensity", name_conf = "exe", kind = "float" },
+  { i = 5, pin = "param", name = "fullbright_angle", name_conf = "exe", kind = "float" },
+  { i = 6, pin = "param", name = "fullbright_radius", name_conf = "exe", kind = "float" },
+  { i = 7, pin = "param", name = "diffuse_ambient", name_conf = "exe", kind = "float" },
+  { i = 8, pin = "param", name = "specular_scale", name_conf = "exe", kind = "float" },
+  { i = 10, pin = "param", name = "shadow_color", name_conf = "exe", kind = "hash" },
+  { i = 11, pin = "param", name = "shadow_density", name_conf = "exe", kind = "float" },
+  { i = 12, pin = "param", name = "rotation_hold", name_conf = "exe", kind = "float" },
+  { i = 13, pin = "param", name = "rotation_from_neighbours", name_conf = "exe", kind = "int" },
+]
+
 [packet.EnableDisableStreams]
 hash = "585bca8e"
 attrs = [
@@ -2417,9 +2443,9 @@ attrs = [
   { i = 2, pin = "in", conf = "exe", name = "enable", name_conf = "exe", kind = "string" },
   { i = 3, pin = "out", conf = "exe", name = "on_start", name_conf = "exe", kind = "string" },
   { i = 4, pin = "out", conf = "exe", name = "on_finish", name_conf = "exe", kind = "string" },
-  { i = 5, pin = "param", name = "name_hash_5", name_conf = "guess", kind = "string" },
-  { i = 6, pin = "param", name = "name_hash_6", name_conf = "guess", kind = "string" },
-  { i = 7, pin = "param", name = "name_hash_7", name_conf = "guess", kind = "string" },
+  { i = 5, pin = "param", name = "enter_clip", name_conf = "exe", kind = "string" },
+  { i = 6, pin = "param", name = "use_clip", name_conf = "exe", kind = "string" },
+  { i = 7, pin = "param", name = "exit_clip", name_conf = "exe", kind = "string" },
   { i = 8, pin = "param", name = "bank_key", name_conf = "exe", kind = "guid" },
   { i = 9, pin = "asset", conf = "data", name = "bank", name_conf = "exe", kind = "guid" },
   { i = 10, pin = "param", name = "overlap_shape", name_conf = "guess", kind = "int" },
@@ -2432,7 +2458,7 @@ attrs = [
   { i = 17, pin = "param", name = "use_radius", name_conf = "exe", kind = "float" },
   { i = 18, pin = "param", name = "max_height_diff", name_conf = "exe", kind = "float" },
   { i = 19, pin = "param", name = "arrive_radius", name_conf = "exe", kind = "float" },
-  { i = 20, pin = "param", name = "unknown_hash_20", name_conf = "guess", kind = "hash" },
+  { i = 20, pin = "param", name = "speech_event", name_conf = "exe", kind = "hash" },
   { i = 21, pin = "param", name = "unknown_21", name_conf = "guess", kind = "float" },
   { i = 22, pin = "param", name = "unknown_22", name_conf = "guess", kind = "float" },
   { i = 23, pin = "param", name = "unknown_23", name_conf = "guess", kind = "float" },
@@ -2511,6 +2537,8 @@ hash = "da70156a"
 attrs = [
   { i = 0, pin = "param", name = "shadow_density", name_conf = "exe", kind = "float" },
   { i = 1, pin = "param", name = "diffuse_wrap", name_conf = "exe", kind = "float" },
+  { i = 2, pin = "param", name = "unused_2", name_conf = "exe", kind = "float" },
+  { i = 3, pin = "param", name = "unused_3", name_conf = "exe", kind = "float" },
 ]
 
 [packet.LoadSpawnPoint]
@@ -2886,6 +2914,14 @@ attrs = [
   { i = 0, pin = "param", name = "lockout", name_conf = "exe", kind = "float" },
 ]
 
+[packet.PartedAnimated]
+hash = "07081ed5"
+attrs = [
+  { i = 0, pin = "param", name = "preset", name_conf = "exe", kind = "string" },
+  { i = 1, pin = "param", name = "preset_element", name_conf = "exe", kind = "string" },
+  { i = 2, pin = "param", name = "part_set", name_conf = "exe", kind = "string" },
+]
+
 [packet.PatrolRelay]
 hash = "619d7ee5"
 attrs = [
@@ -2962,6 +2998,8 @@ attrs = [
   { i = 40, pin = "param", name = "player_bullet_damage", name_conf = "exe", kind = "float" },
   { i = 41, pin = "param", name = "npc_bullet_damage", name_conf = "exe", kind = "float" },
   { i = 42, pin = "param", name = "offscreen_bullet_damage", name_conf = "exe", kind = "float" },
+  { i = 72, pin = "param", name = "reputation_chatter_min", name_conf = "exe", kind = "int" },
+  { i = 73, pin = "param", name = "reputation_chatter_max", name_conf = "exe", kind = "int" },
   { i = 79, pin = "param", name = "pressure_pause", name_conf = "exe", kind = "float" },
   { i = 112, pin = "param", name = "vehicle_bullet_damage", name_conf = "exe", kind = "float" },
   { i = 113, pin = "link", conf = "data", name = "weapon_rifle_level_01", name_conf = "data", kind = "guid" },
@@ -3441,7 +3479,10 @@ attrs = [
 [packet.TODMessage]
 hash = "20162d3e"
 attrs = [
-  { i = 4, pin = "link", conf = "data", kind = "guid" },
+  { i = 0, pin = "param", name = "hour", name_conf = "exe", kind = "int" },
+  { i = 1, pin = "param", name = "minute", name_conf = "exe", kind = "int" },
+  { i = 2, pin = "param", name = "second", name_conf = "exe", kind = "int" },
+  { i = 4, pin = "link", conf = "data", name = "sequencer", name_conf = "exe", kind = "guid" },
 ]
 
 [packet.TODSequencerAction]

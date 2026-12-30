@@ -3375,10 +3375,10 @@ summary = "Точка интереса для персонажей: стоит �
 update = "своего нет: только разовая подписка на iMsgRunningPreTick при бите 22 флагов (0x00726CA0); на iMsgRunningTick подписан общий реестр (0x00727E10), а не объект"
 fires = "Атрибут 3 — 0x00726E40 (0x00408A00 по адресу 0x00726E91), атрибут 4 — 0x00726EC0 (0x00726F21). Обе функции зовёт поведение персонажа 0x00740AD0: событие 0x27 — атрибут 3 (вызов 0x00740E04), событие 0x28 — атрибут 4 (0x00740E52, 0x00740E6C); атрибут 4 шлёт ещё конец поведения 0x0073FCE0, если он не был послан и бит 20 флагов снят. Данные: структура {0x00E31E2C, персонаж+0x48} — персонаж, который пользуется точкой (аргумент берётся из поведение+0x5C, сам объект — из поведение+0x70)."
 open = [
-  "Атрибуты 5, 6, 7 (хэши имён в +0x94, +0x98, +0x9C), 13, 14, 20, 21-28, 30: читатель их только сохраняет, использование не найдено (читает поведение персонажа, оно не разбиралось).",
+  "Атрибуты 13, 14, 21-28, 30: читатель их только сохраняет, использование не найдено (читает поведение персонажа, оно не разбиралось).",
   "Условия на персонажа в 0x00727450 (биты 8-14 и 25 флагов) прочитаны по форме: 0x006EB940, 0x007273F0, компоненты 0x01131040, 0x01131070, 0x01131018.",
   "Проверка занятости 0x007270A0 → 0x005F6E80 и проверка перекрытия 0x007277B0 прочитаны поверхностно.",
-  "Поведение персонажа 0x00740AD0 прочитано только в местах отправки сообщений 3 и 4.",
+  "Поведение персонажа 0x00740AD0 прочитано в случаях 0x23-0x28 и 0x2E. Кто шлёт ему эти события, не прочитано.",
   "Бит 22 флагов здания (+0x34) — что он значит, не прочитано.",
 ]
 
@@ -3474,32 +3474,32 @@ conf = "exe"
 [[class.InterestingObject.attr]]
 packet = "InterestingObject"
 i = 5
-name = "name_hash_5"
+name = "enter_clip"
 kind = "hash"
 field = "+0x94"
-does = "Строка превращается в хэш 0x004DAFD0. В игре имена вида csa_phone_booth_pickup. Использование не найдено."
-addr = "0x007260C0"
-conf = "guess"
+does = "Имя клипа входа (хэш 0x004DAFD0), например csa_phone_booth_pickup. Поведение персонажа 0x00740AD0 играет его по событию 0x24. Не задан — по событию 0x23 сразу идёт клип атрибута 6."
+addr = "0x00740AD0"
+conf = "exe"
 
 [[class.InterestingObject.attr]]
 packet = "InterestingObject"
 i = 6
-name = "name_hash_6"
+name = "use_clip"
 kind = "hash"
 field = "+0x98"
-does = "Строка превращается в хэш 0x004DAFD0. В игре задан у всех объектов: socialize_passive, ambient_eating_standing и подобные. Использование не найдено."
-addr = "0x007260C0"
-conf = "guess"
+does = "Имя клипа, пока персонаж пользуется точкой: socialize_passive, ambient_eating_standing и подобные. Запускает событие 0x23 поведения 0x00740AD0."
+addr = "0x00740AD0"
+conf = "exe"
 
 [[class.InterestingObject.attr]]
 packet = "InterestingObject"
 i = 7
-name = "name_hash_7"
+name = "exit_clip"
 kind = "hash"
 field = "+0x9C"
-does = "Строка превращается в хэш 0x004DAFD0. В игре имена с окончанием _exit. Использование не найдено."
-addr = "0x007260C0"
-conf = "guess"
+does = "Имя клипа выхода, оканчивается на _exit. Играет событие 0x25 поведения 0x00740AD0."
+addr = "0x00740AD0"
+conf = "exe"
 
 [[class.InterestingObject.attr]]
 packet = "InterestingObject"
@@ -3537,7 +3537,7 @@ i = 11
 name = "flags"
 kind = "flags"
 field = "+0x110"
-does = "Бит 0 (1) и бит 4 (0x10): при выдаче через реле персонаж сразу направляется к точке, если он не дальше атрибута 19 (0x0071D790). Бит 1 (2): там же персонаж сразу ставится в позицию точки. Бит 2 (4): при загрузке объект выключен. Биты 8, 9, 10, 11, 12, 13, 14 (0x100..0x4000) и 25 (0x2000000): условия на персонажа в 0x00727450. Бит 17 (0x20000): не проверять занятость места (0x007270A0). Бит 18 (0x40000): учёт зависит от здания атрибута 29. Бит 20 (0x100000): не слать атрибут 4 при обрыве поведения (0x0073FCE0). Бит 22 (0x400000): разовая проверка перекрытия на iMsgRunningPreTick с удалением объекта."
+does = "Бит 0 (1) и бит 4 (0x10): при выдаче через реле персонаж сразу направляется к точке, если он не дальше атрибута 19 (0x0071D790). Бит 1 (2): там же персонаж сразу ставится в позицию точки. Бит 2 (4): при загрузке объект выключен. Биты 8, 9, 10, 11, 12, 13, 14 (0x100..0x4000) и 25 (0x2000000): условия на персонажа в 0x00727450. Бит 17 (0x20000): не проверять занятость места (0x007270A0). Бит 18 (0x40000): учёт зависит от здания атрибута 29. Бит 19 (0x80000): персонажи у точки могут начать разговор пары ConversationExchange (0x00740AD0, событие 0x2E). Бит 20 (0x100000): не слать атрибут 4 при обрыве поведения (0x0073FCE0). Бит 22 (0x400000): разовая проверка перекрытия на iMsgRunningPreTick с удалением объекта."
 addr = "0x007260C0"
 conf = "exe"
 
@@ -3624,12 +3624,12 @@ conf = "exe"
 [[class.InterestingObject.attr]]
 packet = "InterestingObject"
 i = 20
-name = "unknown_hash_20"
+name = "speech_event"
 kind = "hash"
 field = "+0x90"
-does = "Сохраняется как есть; в игре значения вида 0x69074B93 (похоже на хэши). Использование не найдено."
-addr = "0x007260C0"
-conf = "guess"
+does = "Хэш имени события речи (sdbm нижнего регистра). По событию 0x26 поведения 0x00740AD0 персонаж, который пользуется точкой, говорит его через 0x007F96A0. 0 — молчит (8 840 из 17 857 объектов), CHATTER_IO_TALKING у 4 860, CHATTER_IO_MUTTERING у 1 913. Событие должно быть в наборе речи персонажа и в get."
+addr = "0x00740AD0"
+conf = "exe"
 
 [[class.InterestingObject.attr]]
 packet = "InterestingObject"
@@ -15170,6 +15170,26 @@ conf = "exe"
 
 [[class.Player.attr]]
 packet = "Player"
+i = 72
+name = "reputation_chatter_min"
+kind = "int"
+unit = "seconds"
+does = "Наименьшая пауза между темами прохожих, секунды. В миллисекундах пишется в менеджер тем *0x011298AC +0x75C. После успешной реплики следующая возможна через случайное время между атрибутами 72 и 73 (0x007E8C00). В игре 5."
+addr = "0x0079BDC6"
+conf = "exe"
+
+[[class.Player.attr]]
+packet = "Player"
+i = 73
+name = "reputation_chatter_max"
+kind = "int"
+unit = "seconds"
+does = "Наибольшая пауза между темами прохожих, секунды. В миллисекундах пишется в менеджер тем *0x011298AC +0x760. После успешной реплики следующая возможна через случайное время между атрибутами 72 и 73 (0x007E8C00). В игре 10."
+addr = "0x0079BDE9"
+conf = "exe"
+
+[[class.Player.attr]]
+packet = "Player"
 i = 79
 name = "pressure_pause"
 kind = "float"
@@ -20772,7 +20792,7 @@ summary = "Делает событие задания темой разгово�
 update = "нет: в читателе и обработчике подписок на тики нет"
 fires = "Ничего не шлёт."
 open = [
-  "На стенде не проверено, что прохожие заговорили о теме.",
+  "На стенде не проверено, что сообщение withdraw снимает тему.",
 ]
 
 [[class.PlayerReputationDesignerEvent.on]]
@@ -24540,15 +24560,13 @@ does = "GUID предмета. В таблице игры все заполне�
 addr = "0x00709F30"
 conf = "exe"
 [class.LightingTODMessage]
-status = "partial"
+status = "full"
 ctor = "0x009D3740"
 reader = "0x009D3680"
-summary = "Ключ освещения. Время и последовательность задаёт пакет TODMessage. Последовательность создаёт 0x0082DA00. Метод 0x0082DBA0 интерполирует четыре числа, до рендера прослежены первые два."
+summary = "Ключ освещения. Время и последовательность задаёт пакет TODMessage. Последовательность создаёт 0x0082DA00. Метод 0x0082DBA0 интерполирует четыре числа, до рендера доходят первые два."
 update = "0x00831B70 копирует значения в +0x7C…+0x88 последовательности, 0x0082DB00 применяет +0x7C и +0x80."
 fires = "Сам ключ сообщений не рассылает в разобранном пути."
-open = [
-  "Атрибуты 2 и 3 (+0x54 и +0x58) участвуют в интерполяции. Читатель результата за пределами последовательности не найден.",
-]
+open = []
 
 [[class.LightingTODMessage.attr]]
 packet = "LightingTODMessage"
@@ -24567,6 +24585,26 @@ name = "diffuse_wrap"
 kind = "float"
 field = "+0x50"
 does = "Добавка к скалярному произведению нормали и направления света перед ограничением в пределах 0…1. Через 0x0042C1A0 попадает в 0x0110AC30."
+addr = "0x009D3680"
+conf = "exe"
+
+[[class.LightingTODMessage.attr]]
+packet = "LightingTODMessage"
+i = 2
+name = "unused_2"
+kind = "float"
+field = "+0x54"
+does = "Не действует. Интерполируется и копируется в +0x84 последовательности, читателя там нет."
+addr = "0x009D3680"
+conf = "exe"
+
+[[class.LightingTODMessage.attr]]
+packet = "LightingTODMessage"
+i = 3
+name = "unused_3"
+kind = "float"
+field = "+0x58"
+does = "Не действует. Интерполируется и копируется в +0x88 последовательности, читателя там нет."
 addr = "0x009D3680"
 conf = "exe"
 
@@ -28195,4 +28233,338 @@ kind = "msg_out"
 field = "+0x390"
 does = "Сообщение при взрыве."
 addr = "0x0070A985"
+conf = "exe"
+[class.ConversationExchange]
+status = "partial"
+ctor = "0x006F6350"
+reader = "0x006F60C0"
+summary = "Разговоры двух прохожих. Один объект на игру, указатель *0x0112AA10. Когда персонажи стоят парой у точки интереса рядом с игроком, выбирает номер разговора и даёт первому событие CONVERSATION_XY_NN_STATEMENT, второму CONVERSATION_XY_NN_RESPONSE, где X и Y — пол говорящих (M или F), NN — номер."
+update = "Ход разговора по полям +0xE4 (идёт) и +0xE8 (режим: 1 прохожие, 2 машина, 3 люди игрока, 0x006F6590)."
+fires = "Сообщений шины не шлёт: просит речь у персонажей."
+open = [
+  "Бит 0x100 слова +0x574 игрока, при котором разговор не начинается, не назван.",
+  "Атрибут 7 (2) читатель не берёт.",
+]
+
+[[class.ConversationExchange.attr]]
+packet = "ConversationExchange"
+i = 0
+name = "count_mm"
+kind = "int"
+field = "+0xBC"
+does = "Сколько есть разговоров MM: первым говорит мужчина, отвечает мужчина. Номер выбирается случайно от 1 до этого числа. В игре 30. Новому разговору нужны номер 31, это число и события CONVERSATION_MM_31_STATEMENT и _RESPONSE."
+addr = "0x006F60C0"
+conf = "exe"
+
+[[class.ConversationExchange.attr]]
+packet = "ConversationExchange"
+i = 1
+name = "count_mf"
+kind = "int"
+field = "+0xC0"
+does = "Сколько есть разговоров MF: первым говорит мужчина, отвечает женщина. Номер выбирается случайно от 1 до этого числа. В игре 15. Новому разговору нужны номер 16, это число и события CONVERSATION_MF_16_STATEMENT и _RESPONSE."
+addr = "0x006F60C0"
+conf = "exe"
+
+[[class.ConversationExchange.attr]]
+packet = "ConversationExchange"
+i = 2
+name = "count_fm"
+kind = "int"
+field = "+0xC4"
+does = "Сколько есть разговоров FM: первым говорит женщина, отвечает мужчина. Номер выбирается случайно от 1 до этого числа. В игре 15. Новому разговору нужны номер 16, это число и события CONVERSATION_FM_16_STATEMENT и _RESPONSE."
+addr = "0x006F60C0"
+conf = "exe"
+
+[[class.ConversationExchange.attr]]
+packet = "ConversationExchange"
+i = 3
+name = "count_ff"
+kind = "int"
+field = "+0xC8"
+does = "Сколько есть разговоров FF: первым говорит женщина, отвечает женщина. Номер выбирается случайно от 1 до этого числа. В игре 30. Новому разговору нужны номер 31, это число и события CONVERSATION_FF_31_STATEMENT и _RESPONSE."
+addr = "0x006F60C0"
+conf = "exe"
+
+[[class.ConversationExchange.attr]]
+packet = "ConversationExchange"
+i = 4
+name = "player_distance"
+kind = "float"
+field = "+0xD4"
+does = "Наибольшее расстояние от первого говорящего до игрока в метрах, хранится квадрат. В игре 15."
+addr = "0x006F60C0"
+conf = "exe"
+
+[[class.ConversationExchange.attr]]
+packet = "ConversationExchange"
+i = 5
+name = "line_delay"
+kind = "float"
+unit = "seconds"
+field = "+0xD8"
+does = "Пауза перед репликой. В игре 0,06."
+addr = "0x006F60C0"
+conf = "exe"
+
+[[class.ConversationExchange.attr]]
+packet = "ConversationExchange"
+i = 6
+name = "pause"
+kind = "float"
+unit = "seconds"
+field = "+0xDC"
+does = "Наименьшая пауза между двумя разговорами, одна на всю игру. В игре 90."
+addr = "0x006F60C0"
+conf = "exe"
+
+[[class.ConversationExchange.attr]]
+packet = "ConversationExchange"
+i = 7
+name = "unknown_7"
+kind = "float"
+does = "Читатель пропускает его. В игре 2."
+addr = "0x006F60C0"
+conf = "exe"
+
+[[class.ConversationExchange.attr]]
+packet = "ConversationExchange"
+i = 8
+name = "car_chatter"
+kind = "guid"
+field = "+0x94"
+does = "Набор речи chv. Используется в разговоре в машине (режим 2, 0x006F66F0)."
+addr = "0x006F60C0"
+conf = "exe"
+[class.TODMessage]
+status = "partial"
+reader = "0x00833510"
+summary = "Общая часть всех ключей времени суток: когда действует ключ и какой последовательности принадлежит."
+update = "Своего обновления не найдено: ключи обходит последовательность."
+fires = "В разобранном пути сообщений не рассылает."
+open = [
+  "Конструктор и обработчик сообщений не разобраны.",
+  "Атрибут 3 читается как GUID в +0x2C, кто берёт его дальше — не выяснено.",
+]
+
+[[class.TODMessage.attr]]
+packet = "TODMessage"
+i = 0
+name = "hour"
+kind = "int"
+field = "+0x10"
+does = "Час ключа."
+addr = "0x00833552"
+conf = "exe"
+
+[[class.TODMessage.attr]]
+packet = "TODMessage"
+i = 1
+name = "minute"
+kind = "int"
+field = "+0x14"
+does = "Минута ключа."
+addr = "0x00833563"
+conf = "exe"
+
+[[class.TODMessage.attr]]
+packet = "TODMessage"
+i = 2
+name = "second"
+kind = "int"
+field = "+0x18"
+does = "Секунда ключа."
+addr = "0x00833574"
+conf = "exe"
+
+[[class.TODMessage.attr]]
+packet = "TODMessage"
+i = 4
+name = "sequencer"
+kind = "guid"
+field = "+0x3C"
+does = "TODSequencer, к которому относится ключ: улица или помещения города."
+addr = "0x0083358B"
+conf = "exe"
+
+[class.EARSLightMessage]
+status = "partial"
+ctor = "0x008208C0"
+reader = "0x008212C0"
+summary = "Ключ источника света по времени суток. Им движется солнце directional_key из gf2/globals_global и заполняющий свет sh_probe_fill. Поворот берётся из матрицы объекта (CSystemCommands 1). Последовательность создаёт 0x00821FE0."
+update = "0x00822490 выбирает два соседних ключа, 0x00820E30 смешивает: поворот по сфере, цвет и числа линейно. 0x00820AE0 пишет результат в источник."
+fires = "В разобранном пути сообщений не рассылает."
+open = [
+  "Атрибут 9 (+0x68) смешивается, но в источник не пишется, в файлах его нет.",
+  "Обработчик сообщений класса не разобран.",
+]
+
+[[class.EARSLightMessage.attr]]
+packet = "EARSLightMessage"
+i = 0
+name = "light"
+kind = "guid"
+field = "+0xA0"
+does = "GUID источника света (EARSLight), который меняет ключ. Источник ищет 0x00820DD0."
+addr = "0x008212C0"
+conf = "exe"
+
+[[class.EARSLightMessage.attr]]
+packet = "EARSLightMessage"
+i = 1
+name = "light_cone_angle"
+kind = "float"
+field = "+0x4C"
+does = "Угол внешнего конуса источника (0x004AADB0). У солнца на вид не влияет."
+addr = "0x00820AE0"
+conf = "exe"
+
+[[class.EARSLightMessage.attr]]
+packet = "EARSLightMessage"
+i = 2
+name = "radius"
+kind = "float"
+field = "+0x50"
+does = "Дальность источника (0x004AADD0)."
+addr = "0x00820AE0"
+conf = "exe"
+
+[[class.EARSLightMessage.attr]]
+packet = "EARSLightMessage"
+i = 3
+name = "color"
+kind = "hash"
+field = "+0x80"
+does = "Цвет, байты R, G, B, A от младшего."
+addr = "0x00820AE0"
+conf = "exe"
+
+[[class.EARSLightMessage.attr]]
+packet = "EARSLightMessage"
+i = 4
+name = "intensity"
+kind = "float"
+field = "+0x54"
+does = "Сила. Множитель цвета, смешивается отдельно от него (0x004AA8C0)."
+addr = "0x00820AE0"
+conf = "exe"
+
+[[class.EARSLightMessage.attr]]
+packet = "EARSLightMessage"
+i = 5
+name = "fullbright_angle"
+kind = "float"
+field = "+0x58"
+does = "Внутренний угол конуса в градусах (0x004AADF0)."
+addr = "0x00820AE0"
+conf = "exe"
+
+[[class.EARSLightMessage.attr]]
+packet = "EARSLightMessage"
+i = 6
+name = "fullbright_radius"
+kind = "float"
+field = "+0x5C"
+does = "Радиус полного света (0x004AAE10)."
+addr = "0x00820AE0"
+conf = "exe"
+
+[[class.EARSLightMessage.attr]]
+packet = "EARSLightMessage"
+i = 7
+name = "diffuse_ambient"
+kind = "float"
+field = "+0x60"
+does = "Доля рассеянного света источника (0x004AAF40)."
+addr = "0x00820AE0"
+conf = "exe"
+
+[[class.EARSLightMessage.attr]]
+packet = "EARSLightMessage"
+i = 8
+name = "specular_scale"
+kind = "float"
+field = "+0x64"
+does = "Сила бликов от источника (0x004AAF60)."
+addr = "0x00820AE0"
+conf = "exe"
+
+[[class.EARSLightMessage.attr]]
+packet = "EARSLightMessage"
+i = 10
+name = "shadow_color"
+kind = "hash"
+field = "+0x90"
+does = "Цвет тени от источника, байты как у цвета."
+addr = "0x00820AE0"
+conf = "exe"
+
+[[class.EARSLightMessage.attr]]
+packet = "EARSLightMessage"
+i = 11
+name = "shadow_density"
+kind = "float"
+field = "+0x6C"
+does = "Плотность тени источника, 0…1 (0x004AB080)."
+addr = "0x00820AE0"
+conf = "exe"
+
+[[class.EARSLightMessage.attr]]
+packet = "EARSLightMessage"
+i = 12
+name = "rotation_hold"
+kind = "float"
+field = "+0x70"
+does = "Порог поворота. Пока 1 − |cos| между прежним и новым кватернионом не больше этого числа, источник не поворачивается. 0,000004 — около 0,32 градуса."
+addr = "0x00820AE0"
+conf = "exe"
+
+[[class.EARSLightMessage.attr]]
+packet = "EARSLightMessage"
+i = 13
+name = "rotation_from_neighbours"
+kind = "bool"
+field = "+0x121"
+does = "1 — поворот этого ключа не свой, его считают по соседним ключам (0x008228A0)."
+addr = "0x0082175D"
+conf = "exe"
+
+[class.PartedAnimated]
+status = "partial"
+reader = "0x009C5750"
+summary = "Собранная из частей модель: персонаж по базе partsdb. Атрибуты выбирают набор частей и цвет. База приходит из свойства Assembly модели."
+update = "0x009C5660 собирает модель, когда она уже загружена, иначе сборка идёт после загрузки (0x0099C060)."
+fires = "В разобранном пути сообщений не рассылает."
+open = [
+  "Конструктор и обработчик сообщений не разобраны.",
+]
+
+[[class.PartedAnimated.attr]]
+packet = "PartedAnimated"
+i = 0
+name = "preset"
+kind = "string"
+field = "+0x2C0"
+does = "Имя пресета partsdb. Не задан — из каждого пресета набора берётся случайный элемент. Задан — действует только он (0x0099B320)."
+addr = "0x009C5750"
+conf = "exe"
+
+[[class.PartedAnimated.attr]]
+packet = "PartedAnimated"
+i = 1
+name = "preset_element"
+kind = "string"
+field = "+0x2D0"
+does = "Имя элемента в пресете из атрибута 0. Без атрибута 0 не действует."
+addr = "0x009C5750"
+conf = "exe"
+
+[[class.PartedAnimated.attr]]
+packet = "PartedAnimated"
+i = 2
+name = "part_set"
+kind = "string"
+field = "+0x2B0"
+does = "Имя набора partsdb или группы наборов. У группы набор случаен, неизвестное имя даёт первый набор (0x0099A480)."
+addr = "0x009C5750"
 conf = "exe"

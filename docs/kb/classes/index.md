@@ -106,7 +106,7 @@ updated: 2026-12-30
 | [DynamicJobChatterFiles](DynamicJobChatterFiles.md) | `0x982310cc` | action | 26 |
 | [DynamicJobInvoker](DynamicJobInvoker.md) | `0x9222fbbc` | job | 5 |
 | [DynamicObjectBehavior](DynamicObjectBehavior.md) | `0x4f3368d0` | — | 0 |
-| [EARSLightMessage](EARSLightMessage.md) | `0x82222d2e` | object | 12 |
+| [EARSLightMessage](EARSLightMessage.md) | `0x82222d2e` | object | 13 |
 | [EnableDisableStreams](EnableDisableStreams.md) | `0x585bca8e` | action | 9 |
 | [EnterExitTrigger](EnterExitTrigger.md) | `0xc8c5d222` | trigger | 7 |
 | [Entity](Entity.md) | `0x38523fc3` | object | 5 |

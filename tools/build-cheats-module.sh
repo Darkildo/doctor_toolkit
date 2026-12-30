@@ -44,7 +44,11 @@ if ! command -v i686-w64-mingw32-gcc >/dev/null; then
     exit 1
 fi
 
+# No paths of the machine that builds it in the module.
+remap="--remap-path-prefix=$root=doctor_toolkit --remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=cargo"
+remap="$remap --remap-path-prefix=$(rustc --print sysroot)=rust"
 CARGO_TARGET_I686_PC_WINDOWS_GNU_LINKER=i686-w64-mingw32-gcc \
+CARGO_TARGET_I686_PC_WINDOWS_GNU_RUSTFLAGS="$remap" \
     cargo build --release --target "$target" \
     --manifest-path crates/doctor-toolkit-cheats-asi/Cargo.toml \
     --target-dir "$root/target/cheats-module"

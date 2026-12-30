@@ -24,7 +24,7 @@ updated: 2026-12-29
 
 - [Свой пункт в меню паузы](../questions/apt-menu-entry.md) — решён
 - [Модель большой карты «Взгляда дона»](../questions/dons-view-map-model.md)
-- [Шрифты `ffn`: раскладка кернинга и метрики](../questions/ffn-kerning-and-metrics.md)
+- [Шрифты `ffn`: раскладка кернинга и метрики](../questions/ffn-kerning-and-metrics.md) — решён
 - [Карты действий `cec`](../questions/resource-format-cec.md) — решён
 
 ## Правила этапа

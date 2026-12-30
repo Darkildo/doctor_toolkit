@@ -184,3 +184,26 @@ l_haira
 l_hairb
 r_haira
 r_hairb
+
+# Found by solving the hash for a free middle part (research/sdbm_solve.py):
+# upper and lower arm twist bones (children of the shoulder and the elbow),
+# the crates of cuba_palace_props, the small airplane, the service cart, the fence.
+jo_busted
+jo_crate
+jo_crate2
+jo_crate3
+jo_intact
+jo_lft_f_flap
+jo_lft_r_flap
+jo_m_r_flap
+jo_m_wheel
+jo_napkins
+jo_pallatte
+jo_plates
+jo_rgt_f_flap
+jo_rgt_r_flap
+jo_silverware
+l_midarmtwist
+l_uparmtwist
+r_midarmtwist
+r_uparmtwist

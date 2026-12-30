@@ -86,6 +86,10 @@ original files are never lost.
   travels as one mod file; the mod manager installs its code only after
   the player has seen the files and their hashes and agreed, only into the
   edition 1.0.789.0, and takes it away with the mod (`docs/mods.md` §1.6).
+- **Elite guards:** `examples/elite-guards` builds a mod with four kinds of
+  strong guards for the five rival families: data for their health, weapons
+  and clothes, a small C module for the crests, the radar marks and the
+  bottles of fire.
 - **Developer menu:** the mod `doctor-cheats` (`doctor_cheats.asi`, a
   native mod) opens a menu over the game with `~` or Back + RB. The player:
   money, god mode, one hit and down, teleport, the hour of the day. Weapons:

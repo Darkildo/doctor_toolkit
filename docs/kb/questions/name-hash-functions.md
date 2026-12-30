@@ -4,7 +4,7 @@ status: partial
 confidence: data
 editions: ["1.0.789.0"]
 stages: [72]
-sources: ["research/export_paths.py", "research/mesh_paths.py", "docs/formats/geometry.md §1", "docs/formats/resource-types.md §1", "docs/formats/logic-types.md §1", "docs/navigation.md §2", "research/resource_tables.py"]
+sources: ["research/export_paths.py", "research/mesh_paths.py", "research/mesh_folders.py", "docs/formats/geometry.md §1", "docs/formats/resource-types.md §1", "docs/formats/logic-types.md §1", "docs/navigation.md §2", "research/resource_tables.py"]
 tags: [question, hash, names]
 updated: 2026-12-30
 ---
@@ -29,11 +29,19 @@ id мешей из 7 128, включая предыдущие 25. У 109 из н
 [геометрия](../../formats/geometry.md) §1.
 Для `smb` и `sbk` известен SDBM пути сборки.
 
+**Хэш папки меша известен и без текста пути.** SDBM обратим с конца: id
+меша и имя модели дают хэш папки. У 4 099 id он общий с мешем другого
+имени (1 909 папок), с повтором имени в пути правило подтверждено для
+4 627 id из 7 128. Проверка — `research/mesh_folders.py`. Для мода этого
+хватает: id нового меша в той же папке считается без её имени.
+
 ## Следующий шаг
 
 Проверить ключи одноимённых переменных с учётом пути исходного словаря.
 Проверить оставшиеся пути для `belt_police`, теней машин и колёс.
 Для метамоделей без прямых ссылок на меши пока не хватает имён каталогов.
+Сами тексты путей перебором больше не искать: нового правила для
+каталогов уровней не видно, а id для модов считаются и так.
 
 ## Связанное
 

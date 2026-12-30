@@ -3,7 +3,7 @@ type: exe
 status: partial
 confidence: exe
 editions: ["1.0.789.0"]
-stages: [83, 126]
+stages: [83, 126, 154]
 sources: ["docs/formats/dialogues.md §3.1", "docs/formats/dialogues.md §3.2", "docs/formats/dialogues.md §4", "docs/formats/dialogues.md §5.2", "docs/formats/dialogues.md §6", "docs/formats/audio.md §13", "docs/formats/audio.md §14"]
 tags: [exe, speech, audio, mixer]
 updated: 2026-12-30
@@ -68,6 +68,14 @@ updated: 2026-12-30
 | `0x007E8700` | выбор темы по весам и время успеха в `NPC+0x205C` | dialogues.md §6 |
 | `0x00800EE0` | проверка события речи у говорящего до выбора темы | dialogues.md §6 |
 | `0x007F96A0` | отправка выбранного события в компонент речи | dialogues.md §6 |
+| `0x007E4A20`, `0x007E3E30` | ящик ±4,05 м вокруг игрока; раз в 4 кадра — кто в нём, у вошедших просят тему | dialogues.md §6.3 |
+| `0x007E3A90`, `0x0071F3B0`, `0x007E8C00` | вошедший персонаж → общая пауза тем (`+0x764`, границы `+0x75C`, `+0x760`) → выбор темы | dialogues.md §6.3 |
+| `0x0072FBF0` | тема у точки интереса с вероятностью `NPC.4`, иначе `CREW_IDLE` | dialogues.md §6.3 |
+| `0x00740AD0` | поведение у точки интереса: случай 0x26 говорит событие `InterestingObject.20`, случай 0x2E начинает разговор пары | dialogues.md §6.3 |
+| `0x0112AA10`, `0x006F60C0`, `0x006F6EF0` | `ConversationExchange`: указатель, читатель атрибутов, начало разговора пары | dialogues.md §6.3 |
+| `0x007353A0`, `0x00732190` | поиск собеседника раз в 30 обновлений, запись его в `NPC+0x2680` | dialogues.md §6.3 |
+| `0x00772DE0` | реплика диалога с битом `0x100` слова 14: тема прохожих вместо своего события | dialogues.md §6.3 |
+| `0x006F5E20`, `0x006F5BD0` | обход всей таблицы `get`: берёт только хэши | dialogues.md §6.1 |
 | `0x007E8150`, `0x007E81F0` | блок `speech` сохранения: запись и чтение | save.md §16 |
 | `0x006F2FD0`, `0x006F24D0` | `SimpleChatterBox`: конструктор и читатель атрибутов | dialogues.md §3.2 |
 | `0x006F26D0`, `0x006F2890` | `SimpleChatterBox`: обработчик сообщений и «сказать» | dialogues.md §3.2 |
@@ -76,7 +84,7 @@ updated: 2026-12-30
 
 ## Что неизвестно
 
-Остаются вопросы о части уровней канала `mix`, структуре запроса воспроизведения, у `get` — о `+0x04` и старших байтах приоритета; см. [вопрос о полях](../questions/speech-bank-and-event-fields.md) и [о миксе](../questions/resource-format-mix.md).
+Остаются вопросы о части уровней канала `mix`, структуре запроса воспроизведения и состояниях двух поведений, которые начинают разговор пары (`0x007627D0`, `0x00774120`); см. [вопрос о полях](../questions/speech-bank-and-event-fields.md) и [о миксе](../questions/resource-format-mix.md).
 
 ## Подробнее
 

@@ -14,7 +14,7 @@ updated: 2026-12-30
 
 Каждая заметка — один вопрос, на который пока нет ответа, со следующим шагом. Вопрос, на который ответ найден, получает статус `known`, `partial` или `hypothesis` и остаётся в списке.
 
-Заметок: 142 (`known` — 95, `partial` — 41, `hypothesis` — 1, `unknown` — 5).
+Заметок: 142 (`known` — 100, `partial` — 36, `hypothesis` — 1, `unknown` — 5).
 
 | Заметка | Статус | Уверенность | Этапы |
 |---|---|---|---|
@@ -34,7 +34,7 @@ updated: 2026-12-30
 | [Почему у нового человека чести был портрет по умолчанию](crew-portrait-of-new-member.md) | known | bench | 82 |
 | [Что задают атрибуты 2 и 3 `CSystemCommands`](csystemcommands-attrs-2-3.md) | known | exe | 72, 79 |
 | [Кто запускает дорожку `aud_*` ролика; поля `underscoreSpecialEvents`; миксы `igc_*.mix`](cutscene-audio-tracks.md) | known | data | 72, 83, 97 |
-| [Слова `0x5C`–`0x68` команды `0x205` и хэш блока `0x08` роликов](cutscene-command-205-words.md) | partial | bench | 72, 97, 126 |
+| [Слова `0x5C`–`0x68` команды `0x205` и хэш блока `0x08` роликов](cutscene-command-205-words.md) | known | bench | 72, 97, 126, 154 |
 | [Режимы затемнения и состояния эффектов 1, 3, 4 роликов](cutscene-fade-modes.md) | known | exe | 72, 97, 126 |
 | [Какое состояние интерьера и какие зоны заданий игра держит во время ролика](cutscene-interior-state.md) | known | bench | 72, 97 |
 | [Анимация предметов в роликах](cutscene-prop-animation.md) | known | bench | 72, 93, 97 |
@@ -56,7 +56,7 @@ updated: 2026-12-30
 | [Чем на стенде выбрать вариант в меню разговора](f2f-choice-input-on-bench.md) | known | bench | 75 |
 | [`Family` 8 — урон пуль семьи по игроку](family-strength.md) | known | exe | 72, 86, 90 |
 | [Таймеры хода семьи: где они и какой атрибут `Family` 18–21 какой](family-turn-timers.md) | known | bench | 72, 85, 86 |
-| [Шрифты `ffn`: раскладка кернинга и метрики](ffn-kerning-and-metrics.md) | partial | exe | 72, 94 |
+| [Шрифты `ffn`: раскладка кернинга и метрики](ffn-kerning-and-metrics.md) | known | exe | 72, 94 |
 | [Вертикальный угол обзора: 36,0° в покое и 41,2° на бегу?](fov-run-camera-angle.md) | known | bench | 72, 58, 59 |
 | [Абсолютная частота кадров на свободной машине и на Windows](frame-rate-on-free-machine.md) | unknown | bench | 72, 58, 101 |
 | [Какие зоны земли держит игра; что происходит в воде](ground-zones-and-water-collision.md) | partial | bench | 72, 89, 96 |
@@ -65,7 +65,7 @@ updated: 2026-12-30
 | [Как игра отмечает способ убийства](kill-method-bits.md) | known | exe | 91 |
 | [Указатели выше 2 ГБ в коде игры с LAA](laa-pointers-above-2gb.md) | partial | bench | 72, 58, 100 |
 | [Ограничения просмотра и правки уровней в редакторе](level-viewer-limits.md) | known | data | 72 |
-| [Атрибуты 2 и 3 `LightingTODMessage` и тень игрока в сумерки](lighting-tod-message-attrs.md) | partial | exe | 72, 70, 95 |
+| [Атрибуты 2 и 3 `LightingTODMessage` и тень игрока в сумерки](lighting-tod-message-attrs.md) | known | exe | 72, 70, 95 |
 | [Используется ли состояние `+0x1C` менеджера Lua](logic-manager-state-1c.md) | known | exe | 72, 74 |
 | [Сопрограммы (`coroutine`) в ВМ тулкита не поддержаны](lua-coroutines-in-toolkit-vm.md) | known | bench | 72, 74 |
 | [Откуда скрипту Lua брать объекты игры (группы, функция `Base`)](lua-groups-and-objects.md) | known | bench | 72, 74, 75 |
@@ -119,7 +119,7 @@ updated: 2026-12-30
 | [Формат ресурса `grt`: звуки боли и смерти](resource-format-grt.md) | known | data | 72, 88, 98 |
 | [Как `ism` выбирает эффект по событию и поверхности](resource-format-ism.md) | known | exe | 72, 98 |
 | [Два массива источников света в `lighttoc`](resource-format-lighttoc.md) | known | exe | 72 |
-| [Как выбирается список `materialswaplistresource` и что означает третье слово](resource-format-materialswaplistresource.md) | partial | exe | 72, 96 |
+| [Как выбирается список `materialswaplistresource` и что означает третье слово](resource-format-materialswaplistresource.md) | known | exe | 72, 96 |
 | [Как микшер применяет уровни каналов `mix`](resource-format-mix.md) | partial | bench | 72, 83 |
 | [Номера материалов в `mnl`](resource-format-mnl.md) | known | exe | 72, 98 |
 | [Формат ресурса `pad`: мимика лица](resource-format-pad.md) | partial | exe | 72, 73, 88, 98 |
@@ -129,7 +129,7 @@ updated: 2026-12-30
 | [Формат ресурса `vfx`: что ещё не известно](resource-format-vfx.md) | partial | exe | 72, 95 |
 | [По какому правилу ресурс лежит в нескольких потоках](resource-placement-rule.md) | partial | data | 84, 89 |
 | [Подмена ресурсов в памяти на Windows и с большими модами](resources-in-memory-on-windows.md) | unknown | bench | 100 |
-| [Имена ригов, идентификаторы наборов и оставшиеся кости](rig-hash-inputs-and-bone-names.md) | partial | data | 72, 93, 126 |
+| [Имена ригов, идентификаторы наборов и оставшиеся кости](rig-hash-inputs-and-bone-names.md) | partial | data | 72, 93, 126, 154 |
 | [Какую точку возврата игрока хранит сохранение](save-player-position.md) | known | bench | 76, 24, 63 |
 | [Что лежит в неразобранных блоках сохранения](save-undecoded-chunks.md) | partial | exe | 76, 82, 85, 86, 90 |
 | [Смещённые коллизии реквизита заведений и террейна](shifted-prop-collisions.md) | known | bench | 72, 96 |
@@ -137,7 +137,7 @@ updated: 2026-12-30
 | [Слияние SimGroup двух модов по объектам](simgroup-merge-by-objects.md) | known | bench | 100 |
 | [Смысл байта 0x1D объекта SimGroup и бита 1 флагов](simgroup-object-byte-1d.md) | known | exe | 72, 79 |
 | [Точное деление значений атрибутов на int, float, hash и bool](simgroup-value-kinds.md) | partial | exe | 72, 73, 79 |
-| [Смысл параметров записи `smb` и полей записи `get`](speech-bank-and-event-fields.md) | partial | exe | 83, 126 |
+| [Смысл параметров записи `smb` и полей записи `get`](speech-bank-and-event-fields.md) | known | exe | 83, 126, 154 |
 | [Хранилище состояния объектов: что попадает в сохранение](state-store-records.md) | known | bench | 79 |
 | [Что осталось открытым в сюжете и заданиях](story-open-items.md) | partial | exe | 77 |
 | [GUID потоков кадров роликов и банков диалогов](stream-guid-cutscenes-dialogue-banks.md) | known | exe | 72, 84, 89 |

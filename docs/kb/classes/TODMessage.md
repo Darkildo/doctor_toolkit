@@ -1,10 +1,10 @@
 ---
 type: class
 status: partial
-confidence: data
+confidence: exe
 editions: ["1.0.789.0"]
-stages: [72, 73]
-sources: ["data/gf2/sim_classes.txt", "data/gf2/simgroup_schema.txt", "data/gf2/logic_schema.toml", "data/gf2/attr_types.toml"]
+stages: [72, 73, 79]
+sources: ["data/gf2/sim_classes.txt", "data/gf2/simgroup_schema.txt", "data/gf2/logic_schema.toml", "data/gf2/attr_types.toml", "data/gf2/class_behavior.toml"]
 tags: [simgroup, class]
 updated: 2026-12-30
 ---
@@ -15,7 +15,21 @@ updated: 2026-12-30
 - Хэш класса: `0x20162d3e` — SDBM имени `TODMessage` в нижнем регистре.
 - Объектов этого класса в схеме графа логики нет: это пакет атрибутов базового класса или компонента.
 - Пакет этого класса есть у объектов классов (13): [BloomTODMessage](BloomTODMessage.md), [EARSLightMessage](EARSLightMessage.md), [GlobalSHTODMessage](GlobalSHTODMessage.md), [LightingTODMessage](LightingTODMessage.md), [LUTTODMessage](LUTTODMessage.md), [NightDayControlTODMessage](NightDayControlTODMessage.md), [RimLightingTODMessage](RimLightingTODMessage.md), [SetFogMessage](SetFogMessage.md), [SetSkyLayerMessage](SetSkyLayerMessage.md), [SetSkyMessage](SetSkyMessage.md), [SheenTODMessage](SheenTODMessage.md), [ToneMappingTODMessage](ToneMappingTODMessage.md), и ещё 1.
-- Поведение класса (обработчики сообщений, обновление) здесь не описано: см. ручной раздел и карту [логики](../maps/logic.md).
+- Поведение прочитано в коде `godfather2.exe`: раздел «Поведение» ниже.
+
+## Поведение
+
+Общая часть всех ключей времени суток: когда действует ключ и какой последовательности принадлежит.
+
+- Код класса прочитан частично: что осталось — в списке ниже (`data/gf2/class_behavior.toml`; адреса — издание 1.0.789.0).
+- Код: читатель атрибутов `0x00833510`.
+- Обновление: Своего обновления не найдено: ключи обходит последовательность.
+- Когда срабатывает: В разобранном пути сообщений не рассылает.
+
+Что не выяснено:
+
+- Конструктор и обработчик сообщений не разобраны.
+- Атрибут 3 читается как GUID в +0x2C, кто берёт его дальше — не выяснено.
 
 ## Атрибуты
 
@@ -23,10 +37,21 @@ updated: 2026-12-30
 
 | № | Вид | Роль | Имя | Смысл | Уверенность | Значений |
 |---:|---|---|---|---|---|---:|
-| 0 | int | — | — | — | — | 2155 |
-| 1 | int | — | — | — | — | 2052 |
-| 2 | int | — | — | — | — | 1855 |
-| 4 | guid | ссылка на объект (GUID) | — | [`Ref<TODSequencer>`](TODSequencer.md) | роль: data, смысл: data | 2244 |
+| 0 | int | параметр | `hour` | — | имя: exe | 2155 |
+| 1 | int | параметр | `minute` | — | имя: exe | 2052 |
+| 2 | int | параметр | `second` | — | имя: exe | 1855 |
+| 4 | guid | ссылка на объект (GUID) | `sequencer` | [`Ref<TODSequencer>`](TODSequencer.md) | роль: data, имя: exe, смысл: data | 2244 |
+
+## Атрибуты по коду
+
+Как значение использует код читателя класса (`data/gf2/class_behavior.toml`): вид — `int`, `float`, `bool` (важно только «ноль или нет»), `flags` (проверяются отдельные биты), `enum`, `hash`, `string`, `guid`, `vec3`, `matrix`, `msg_in` (сообщение, которое объект слушает), `msg_out` (сообщение, которое он шлёт); поле — куда читатель кладёт значение в объекте. Атрибут, которого в пакете объекта нет, читатель получает как 0 или пустую строку. Уверенность `guess` — имя условное.
+
+| № | Имя | Вид по коду | Поле | Что делает | Код | Уверенность |
+|---:|---|---|---|---|---|---|
+| 0 | `hour` | int | `+0x10` | Час ключа. | `0x00833552` | exe |
+| 1 | `minute` | int | `+0x14` | Минута ключа. | `0x00833563` | exe |
+| 2 | `second` | int | `+0x18` | Секунда ключа. | `0x00833574` | exe |
+| 4 | `sequencer` | guid | `+0x3C` | TODSequencer, к которому относится ключ: улица или помещения города. | `0x0083358B` | exe |
 
 ## Подробнее
 

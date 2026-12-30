@@ -30,7 +30,7 @@ updated: 2026-12-30
 | [Части коллизии Havok у объектов мира](collision-parts.md) | known | exe | 72, 47 |
 | [Бой и ИИ людей: решения, чувства, укрытия, точность](combat-ai.md) | partial | exe | 88 |
 | [Перехват падений: фильтр исключений и места модуля](crash-handler.md) | known | bench | 99 |
-| [Ролики: секвенсор Trinity](cutscenes-sequencer.md) | partial | exe | 72, 29, 61, 97, 126 |
+| [Ролики: секвенсор Trinity](cutscenes-sequencer.md) | partial | exe | 72, 29, 61, 97, 126, 154 |
 | [Устройство Direct3D 9: создание, сброс, цели кадра](d3d-device.md) | known | exe | 72, 58, 59, 114 |
 | [Отладочные средства выпущенной сборки](debug-leftovers.md) | known | exe | 72, 32 |
 | [Диалоги: загрузчики dlg и chv, узлы](dialogues.md) | partial | exe | 72, 75 |
@@ -82,7 +82,7 @@ updated: 2026-12-30
 | [Шейдеры материалов: таблица в exe и обработчики параметров](shader-table.md) | known | exe | 72, 17, 58, 66 |
 | [SimManager: объекты, группы, приведение класса](sim-manager-objects.md) | known | exe | 72, 34, 49 |
 | [Реестр классов SimGroup и читатели атрибутов](simgroup-class-registry.md) | known | exe | 72, 34, 16, 32, 80 |
-| [Речь и микшер: банки smb, события get, auc, mix](speech.md) | partial | exe | 83, 126 |
+| [Речь и микшер: банки smb, события get, auc, mix](speech.md) | partial | exe | 83, 126, 154 |
 | [Классы сюжета: чекпоинты, цели, награды](story-classes.md) | partial | exe | 77 |
 | [Менеджер потоков: запрос, запись, выгрузка](stream-manager.md) | known | exe | 72, 34, 48, 45, 32, 84, 99 |
 | [Текстуры: таблица 4096 записей и загрузчик tg4](texture-table.md) | known | exe | 72, 35, 58 |
