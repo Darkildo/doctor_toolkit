@@ -4,11 +4,11 @@ version = 4
 
 [[package]]
 name = "doctor-toolkit-crash-asi"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "doctor-toolkit-live",
 ]
 
 [[package]]
 name = "doctor-toolkit-live"
-version = "2.0.0"
+version = "2.1.0"

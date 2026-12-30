@@ -10,15 +10,16 @@
 //! of its places is taken — it installs nothing and says why in its log.
 //! On PC 1.0.789.0 it
 //!
-//! 1. hooks the message bus and `luaD_throw` ([`hooks`]) to remember the
-//!    last messages and the last errors of Lua;
+//! 1. hooks the message bus, the delivery to one listener and `luaD_throw`
+//!    ([`hooks`]) to remember the last messages and the last errors of Lua;
 //! 2. installs the process's unhandled-exception filter ([`handler`]).
 //!
 //! When the game crashes, it writes into `_doctor_toolkit/crashes/` of the
 //! game folder a text report ([`report`]: the exception, the place by
 //! module and by the names of the knowledge base, registers, return
-//! addresses of the stack, the state of the game, the last errors of Lua
-//! and messages of the bus, the streams, the enabled mods as the toolkit
+//! addresses of the stack, the state of the game, the running scripts, the
+//! last errors of Lua and messages of the bus, those sent to one listener with
+//! their receivers and those that wait for their time, the streams, the enabled mods as the toolkit
 //! wrote them, the modules) and a minidump next to it, then lets the crash
 //! go on as it would have without the module.
 //!
@@ -50,9 +51,10 @@ static LOG: Mutex<Option<std::fs::File>> = Mutex::new(None);
 
 /// The game folder: where the executable of the process is.
 pub(crate) fn game_dir() -> PathBuf {
-    let mut buf = [0u16; 1024];
+    // The longest path the system knows.
+    let mut buf = vec![0u16; 0x8000];
     // SAFETY: fills `buf` with the path of the process's executable.
-    let n = unsafe { win::GetModuleFileNameW(std::ptr::null_mut(), buf.as_mut_ptr(), 1024) };
+    let n = unsafe { win::GetModuleFileNameW(std::ptr::null_mut(), buf.as_mut_ptr(), 0x8000) };
     let path = PathBuf::from(String::from_utf16_lossy(&buf[..n as usize]));
     path.parent().map(PathBuf::from).unwrap_or_default()
 }
@@ -111,9 +113,11 @@ pub unsafe extern "system" fn DllMain(module: *mut c_void, reason: u32, _: *mut 
             log(&format!("{MODULE_VERSION} loaded"));
             match installed {
                 Ok(failed) if failed.is_empty() => log(&format!(
-                    "edition {}; the exception filter is set; hooks: message bus at {:#010x}, luaD_throw at {:#010x}; reports go to {}",
+                    "edition {}; the exception filter is set; hooks: message bus at {:#010x}, delivery to one listener at {:#010x} and {:#010x}, luaD_throw at {:#010x}; reports go to {}",
                     edition::NAME,
                     crash::BUS_HOOK,
+                    crash::DIRECT_CALL,
+                    crash::QUEUE_HOOK,
                     crash::LUA_THROW,
                     crash::CRASH_DIR
                 )),

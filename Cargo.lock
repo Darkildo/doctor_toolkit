@@ -934,7 +934,7 @@ dependencies = [
 
 [[package]]
 name = "doctor-crash-protocol"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -942,7 +942,7 @@ dependencies = [
 
 [[package]]
 name = "doctor-crash-server"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -957,7 +957,7 @@ dependencies = [
 
 [[package]]
 name = "doctor-toolkit"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "bcdec_rs",
  "binrw",
@@ -998,7 +998,7 @@ dependencies = [
 
 [[package]]
 name = "doctor-toolkit-cli"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -1013,7 +1013,7 @@ dependencies = [
 
 [[package]]
 name = "doctor-toolkit-gui"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "bytemuck",
  "cpal",
@@ -1043,11 +1043,11 @@ dependencies = [
 
 [[package]]
 name = "doctor-toolkit-live"
-version = "2.0.0"
+version = "2.1.0"
 
 [[package]]
 name = "doctor-toolkit-mcp"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "doctor-toolkit",
  "png",
@@ -1066,7 +1066,7 @@ dependencies = [
 
 [[package]]
 name = "doctor-toolkit-mods"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "doctor-toolkit",
  "eframe",
@@ -1080,7 +1080,7 @@ dependencies = [
 
 [[package]]
 name = "doctor-toolkit-overlay"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "doctor-toolkit-sdk",
  "fontdue",
@@ -1088,7 +1088,7 @@ dependencies = [
 
 [[package]]
 name = "doctor-toolkit-py"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "doctor-toolkit",
  "pyo3",
@@ -1101,7 +1101,7 @@ dependencies = [
 
 [[package]]
 name = "doctor-toolkit-sdk"
-version = "2.0.0"
+version = "2.1.0"
 
 [[package]]
 name = "doctor-toolkit-unify"

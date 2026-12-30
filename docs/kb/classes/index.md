@@ -77,7 +77,7 @@ updated: 2026-12-30
 | [CrimeDefinitions](CrimeDefinitions.md) | `0x3379aa6e` | action | 205 |
 | [CrimeManager](CrimeManager.md) | `0x51179cbb` | action | 0 |
 | [CSABase](CSABase.md) | `0x84ecd042` | — | 2 |
-| [CSACrewComponent](CSACrewComponent.md) | `0x2a484ceb` | — | 26 |
+| [CSACrewComponent](CSACrewComponent.md) | `0x2a484ceb` | — | 27 |
 | [CSADestructible](CSADestructible.md) | `0x36cac259` | object | 8 |
 | [CSADoor](CSADoor.md) | `0xe8db49df` | object | 0 |
 | [CSAPhone](CSAPhone.md) | `0x8136ec1d` | object | 16 |

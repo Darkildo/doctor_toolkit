@@ -560,7 +560,7 @@ pub fn crash_reports(kit: &Toolkit, p: CrashReportsParams) -> ToolResult<Output>
             "no report `{which}` ({count} report(s); call without `report` for the list)"
         ))
     })?;
-    let text = std::fs::read_to_string(&report.path)
+    let text = crash::read_text(&report.path)
         .map_err(|e| ToolError(format!("cannot read {}: {e}", report.path.display())))?;
     let text = crash::annotate(&text);
     let chars: Vec<char> = text.chars().collect();

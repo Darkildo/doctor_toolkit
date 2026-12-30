@@ -362,23 +362,45 @@ pub fn prepare(game: &GameInstance, program: &str, source: &str, install: bool) 
 /// exited: the reports the module wrote into the mirror move to the game
 /// folder. Returns how many files moved.
 pub fn collect_from(mirror_root: &Path, game_root: &Path) -> usize {
+    collect(mirror_root, game_root, &|_| true)
+}
+
+/// The mirror of a launch that was stopped before it could collect the
+/// reports is about to go: they are taken out of it, and nothing else — its
+/// log and its list of mods are older than those of the game folder.
+/// Returns how many files moved.
+pub fn rescue_from(mirror_root: &Path, game_root: &Path) -> usize {
+    collect(mirror_root, game_root, &|name| {
+        let text = name.strip_suffix(".dmp").map(|stem| format!("{stem}.txt"));
+        doctor_toolkit_live::crash::is_report_name(text.as_deref().unwrap_or(name))
+    })
+}
+
+fn collect(mirror_root: &Path, game_root: &Path, wanted: &dyn Fn(&str) -> bool) -> usize {
     let from = dir(mirror_root);
     let Ok(entries) = std::fs::read_dir(&from) else {
         return 0;
     };
     let to = dir(game_root);
     let mut moved = 0;
-    for entry in entries.flatten() {
-        let path = entry.path();
+    // The minidumps first: a report in the list has its dump by then.
+    let mut paths: Vec<PathBuf> = entries.flatten().map(|e| e.path()).collect();
+    paths.sort_by_key(|p| p.extension().is_none_or(|e| e != "dmp"));
+    for path in paths {
         let Some(name) = path.file_name() else {
             continue;
         };
+        if !name.to_str().is_some_and(wanted) {
+            continue;
+        }
         // Links, symbolic or hard, are the game folder's own files, mirrored.
         let real = std::fs::symlink_metadata(&path).is_ok_and(|m| m.is_file())
             && !crate::play::links::same_file(&path, &to.join(name));
+        // Whole or not at all: a copy cut short under the name of a report
+        // would pass for one.
         if real
             && std::fs::create_dir_all(&to).is_ok()
-            && std::fs::copy(&path, to.join(name)).is_ok()
+            && crate::atomic::copy(&path, &to.join(name)).is_ok()
         {
             moved += 1;
         }
@@ -412,15 +434,34 @@ pub struct CrashReport {
     /// The file name without its extension: `crash-20261116-125500`.
     pub name: String,
     pub summary: Summary,
+    /// Whether the module wrote it to its end ([`Report::is_whole`]).
+    pub whole: bool,
 }
 
+/// How long after its last change an unfinished report may still grow: the
+/// minidump is written before the last section.
+const WRITING: std::time::Duration = std::time::Duration::from_secs(10);
+
 impl CrashReport {
+    /// Whether the module is probably at work on it: the end is not there
+    /// yet and the file has just changed. What shows or sends a new report by
+    /// itself waits for the rest.
+    pub fn is_being_written(&self) -> bool {
+        !self.whole
+            && std::fs::metadata(&self.path)
+                .and_then(|m| m.modified())
+                .is_ok_and(|t| t.elapsed().is_ok_and(|age| age < WRITING))
+    }
+
     /// One line: when, what and where.
     pub fn line(&self) -> String {
         let s = &self.summary;
         let mut out = format!("{}  {}", s.time, s.exception);
         if let Some(a) = s.address {
             out.push_str(&format!(" at {a:#010x} {}", s.place));
+        }
+        if !self.whole {
+            out.push_str(" (the report was cut short)");
         }
         out
     }
@@ -452,6 +493,7 @@ impl CrashReport {
             "known": s.known,
             "function": s.function,
             "module": s.module,
+            "whole": self.whole,
         })
     }
 }
@@ -468,6 +510,15 @@ pub fn pick(reports: Vec<CrashReport>, which: Option<&str>) -> Option<CrashRepor
                 .find(|r| r.name == w.trim_end_matches(".txt")),
         },
     }
+}
+
+/// The text of a report file. One that was cut short may end in the middle of
+/// a character; the rest of it is still a report.
+pub fn read_text(path: &Path) -> std::io::Result<String> {
+    Ok(match String::from_utf8(std::fs::read(path)?) {
+        Ok(text) => text,
+        Err(e) => String::from_utf8_lossy(e.as_bytes()).into_owned(),
+    })
 }
 
 /// The reports of the game in `root`, newest first. Files that are not
@@ -490,13 +541,13 @@ pub fn reports(root: &Path) -> Vec<CrashReport> {
         .into_iter()
         .filter_map(|file| {
             let path = dir.join(&file);
-            let text = std::fs::read_to_string(&path).ok()?;
-            let report = Report::parse(&text)?;
+            let report = Report::parse(&read_text(&path).ok()?)?;
             let dump = path.with_extension("dmp");
             Some(CrashReport {
                 dump: dump.is_file().then_some(dump),
                 name: file.trim_end_matches(".txt").to_owned(),
                 summary: report.summary(),
+                whole: report.is_whole(),
                 path,
             })
         })
@@ -510,13 +561,17 @@ pub fn last(root: &Path) -> Option<CrashReport> {
 
 /// The text of a report with the names of the messages added: the module
 /// knows the engine's names only, the toolkit knows those of the game's
-/// files too (`0x1234abcd` in `[messages]` becomes `0x1234abcd name`).
+/// files too (`0x1234abcd` in `[messages]`, `[direct messages]` and `[pending
+/// messages]` becomes `0x1234abcd name`).
 pub fn annotate(text: &str) -> String {
     let mut out = String::with_capacity(text.len() + 1024);
     let mut in_messages = false;
     for line in text.lines() {
         if line.starts_with('[') {
-            in_messages = line == "[messages]";
+            in_messages = matches!(
+                line,
+                "[messages]" | "[direct messages]" | "[pending messages]"
+            );
         }
         out.push_str(&named(line, in_messages).unwrap_or_else(|| line.to_owned()));
         out.push('\n');
@@ -530,7 +585,8 @@ fn named(line: &str, in_messages: bool) -> Option<String> {
     if !in_messages || line.starts_with('#') {
         return None;
     }
-    // `-0.001 s  #7  0xc2010fb7 [name]  data …`
+    // `-0.001 s  #7  0xc2010fb7 [name]  data …`,
+    // `+6.799 s  0xb9e21cd8 [name]  to …`
     let at = line.find("  0x")? + 2;
     let hash = u32::from_str_radix(line.get(at + 2..at + 10)?, 16).ok()?;
     let rest = line.get(at + 10..)?;
@@ -657,6 +713,90 @@ function: 0x004212b0 +0xdb; the knowledge base names 0x004212b0 in it: [resource
         assert!(all[1].place_name().unwrap().starts_with("[known-crashes]"));
     }
 
+    /// A report of a game that was stopped while the module wrote it, one cut
+    /// in the middle of a character, and one of a few bytes do not hide the
+    /// others; the first two are listed for what they are.
+    #[test]
+    fn a_report_cut_short_is_listed_and_said_to_be_so() {
+        let (_keep, root) = game();
+        let dir = dir(&root);
+        std::fs::create_dir_all(&dir).unwrap();
+        let whole = format!("{REPORT}\n[minidump]\nfile: x.dmp\n");
+        let put = |n: u32, bytes: &[u8]| {
+            std::fs::write(dir.join(format!("crash-20261116-12550{n}.txt")), bytes).unwrap();
+        };
+        put(1, whole.as_bytes());
+        put(2, REPORT.as_bytes());
+        let letter = REPORT.find('п').unwrap();
+        put(3, &REPORT.as_bytes()[..letter + 1]);
+        put(4, b"");
+        put(5, b"doctor_crash");
+        let all = reports(&root);
+        let listed: Vec<_> = all.iter().map(|r| (r.name.as_str(), r.whole)).collect();
+        assert_eq!(
+            listed,
+            [
+                ("crash-20261116-125503", false),
+                ("crash-20261116-125502", false),
+                ("crash-20261116-125501", true)
+            ]
+        );
+        assert!(all[0].line().ends_with("(the report was cut short)"));
+        // Just written: more may come. Not so after a while.
+        assert!(all[0].is_being_written() && !all[2].is_being_written());
+        let old = std::time::SystemTime::now() - 2 * WRITING;
+        std::fs::File::options()
+            .append(true)
+            .open(&all[0].path)
+            .and_then(|f| f.set_modified(old))
+            .unwrap();
+        assert!(!all[0].is_being_written());
+        assert_eq!(all[0].summary.address, Some(0x0042_138B));
+        assert_eq!(all[0].json()["whole"], false);
+        assert!(!all[2].line().contains("cut short"));
+    }
+
+    /// The reports of a launch in a mirror come whole or not at all, and those
+    /// of a launch that was stopped are taken from its mirror later.
+    #[test]
+    fn the_reports_of_a_mirror_are_collected_whole() {
+        let (_keep, root) = game();
+        let mirror = tempfile::tempdir().unwrap();
+        let from = dir(mirror.path());
+        std::fs::create_dir_all(&from).unwrap();
+        for name in [
+            "crash-20261116-125500.txt",
+            "crash-20261116-125500.dmp",
+            "crash-000-notes.txt",
+            LOG_FILE,
+            CONTEXT_FILE,
+        ] {
+            std::fs::write(from.join(name), format!("{name} of the mirror")).unwrap();
+        }
+        let to = dir(&root);
+        std::fs::create_dir_all(&to).unwrap();
+        std::fs::write(to.join(LOG_FILE), "newer").unwrap();
+        let text = to.join("crash-20261116-125500.txt");
+        // The disk is full when the text is copied: nothing has its name.
+        crate::atomic::FULL_DISK.set(true);
+        assert_eq!(rescue_from(mirror.path(), &root), 0);
+        crate::atomic::FULL_DISK.set(false);
+        assert!(reports(&root).is_empty() && !text.exists());
+        assert_eq!(rescue_from(mirror.path(), &root), 2);
+        assert_eq!(
+            std::fs::read_to_string(&text).unwrap(),
+            "crash-20261116-125500.txt of the mirror"
+        );
+        assert_eq!(std::fs::read_to_string(to.join(LOG_FILE)).unwrap(), "newer");
+        assert!(!to.join(CONTEXT_FILE).exists() && !to.join("crash-000-notes.txt").exists());
+        // A launch that ends as it should brings all of it.
+        assert_eq!(collect_from(mirror.path(), &root), 5);
+        assert_ne!(std::fs::read_to_string(to.join(LOG_FILE)).unwrap(), "newer");
+        // The leftover of a copy that was killed is no report.
+        std::fs::write(crate::atomic::temp_path(&text).unwrap(), REPORT).unwrap();
+        assert!(reports(&root).is_empty());
+    }
+
     #[test]
     fn the_names_of_game_messages_are_added() {
         let hash = crate::game_types::MessageCatalog::gf2()
@@ -669,6 +809,30 @@ function: 0x004212b0 +0xdb; the knowledge base names 0x004212b0 in it: [resource
             out.contains(&format!("0x{:08x} {}  data", hash.hash, hash.name)),
             "{out}"
         );
+        // Those of the other sections about messages too.
+        for (section, line) in [
+            (
+                "direct messages",
+                format!(
+                    "-0.001 s  #7  {:#010x}  to TriggerBox 53cd  data 0x0",
+                    hash.hash
+                ),
+            ),
+            (
+                "pending messages",
+                format!("+6.799 s  {:#010x}  to everyone  data 0x0", hash.hash),
+            ),
+        ] {
+            let named = annotate(&format!("[{section}]\n{line}\n"));
+            assert!(
+                named.contains(&format!("{:#010x} {}  to ", hash.hash, hash.name)),
+                "{named}"
+            );
+            assert_eq!(
+                annotate(&format!("[stack]\n{line}\n")),
+                format!("[stack]\n{line}\n")
+            );
+        }
         // Named lines and other sections stay as they were.
         assert!(out.contains("0xc2010fb7 iMsgStreamBeginLoad  data"));
         assert!(out.contains("loaded: gf2\\cuba.str"));

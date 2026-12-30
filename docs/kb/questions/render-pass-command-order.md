@@ -1,12 +1,12 @@
 ---
 type: question
-status: partial
+status: known
 confidence: bench
 editions: ["1.0.789.0"]
 stages: [72, 58, 101]
-sources: ["docs/analysis/renderer.md §3", "docs/analysis/renderer.md §11.2", "research/d3d9_frame_trace.py", "docs/analysis/renderer.md §12.1", "docs/analysis/render-v8.md §22", "research/render_commands.py", "docs/analysis/game-bench.md §129.4", "research/render_trace_groups.py"]
+sources: ["docs/analysis/renderer.md §3", "docs/analysis/renderer.md §11.2", "research/d3d9_frame_trace.py", "docs/analysis/renderer.md §12.1", "docs/analysis/render-v8.md §22", "research/render_commands.py", "docs/analysis/game-bench.md §129.4", "research/render_trace_groups.py", "docs/analysis/game-bench.md §156.3"]
 tags: [question, render]
-updated: 2026-12-30
+updated: 2026-12-31
 ---
 # Порядок команд внутри проходов кадра
 
@@ -20,9 +20,13 @@ updated: 2026-12-30
 
 Массив перед исполнением может сортироваться по беззнаковому ключу команды `+8`. При режиме 1 сортировка по возрастанию, при 2 по убыванию. В `0x0040D813` охвачены номера 0–24, хотя исполняются 0–25. Вложенный обход `0x0041FEBA` проходит 13–22, после него глобальные номера не восстанавливаются.
 
-## Следующий шаг
+**Вложенные проходы.** Вызовы с нулевым списком после вложенного обхода принадлежат той же команде внешнего прохода. `research/render_trace_groups.py TRACE --compare OTHER` относит их к нему и кладёт проходы нескольких кадров рядом.
 
-Восстановить стек вложенных проходов вместо выборки только текущего номера. Проверить `hud_` в прицеле и в ролике. Демонстрировать кадры с фильтром до HUD только после такой проверки.
+**Прицел** ([§156.3](../../analysis/game-bench.md)). Проходы основного вида те же, что в покое. Маска оптики и перекрестие рисуются в проходе 24. Первый распознанный вызов HUD совпал с первым вызовом прохода 24 и у пистолета, и у винтовки.
+
+**Ролик.** Прохода 24 в пяти кадрах нет, HUD не рисуется. Добавляется проход 0: `0x004EEF20` рисует чёрные полосы с записью глубины. После постобработки они рисуются ещё раз (`0x0040AFE7`). В проходе 20 появляются вызовы в 512×384.
+
+Прочие меню, кроме паузы, и карта не снимались.
 
 ## Связанное
 

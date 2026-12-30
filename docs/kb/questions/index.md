@@ -14,7 +14,7 @@ updated: 2026-12-30
 
 Каждая заметка — один вопрос, на который пока нет ответа, со следующим шагом. Вопрос, на который ответ найден, получает статус `known`, `partial` или `hypothesis` и остаётся в списке.
 
-Заметок: 142 (`known` — 100, `partial` — 36, `hypothesis` — 1, `unknown` — 5).
+Заметок: 142 (`known` — 104, `partial` — 33, `unknown` — 5).
 
 | Заметка | Статус | Уверенность | Этапы |
 |---|---|---|---|
@@ -45,9 +45,9 @@ updated: 2026-12-30
 | [Точки останова и счётчики не видят доставку одному слушателю](direct-delivery-breakpoints.md) | partial | bench | 78 |
 | [Какие дополнения планировали и что из них лежит в файлах PC](dlc-content.md) | partial | exe | 82 |
 | [Модель большой карты «Взгляда дона»](dons-view-map-model.md) | known | bench | 72, 94, 84 |
-| [Инстансинг одинакового реквизита](draw-instancing.md) | partial | bench | 101 |
+| [Инстансинг одинакового реквизита](draw-instancing.md) | known | bench | 101 |
 | [Окупается ли объединение вызовов отрисовки на Direct3D 9 драйвера](draw-merge-on-native-d3d9.md) | unknown | bench | 101 |
-| [Почему DXVK не выделил буфер в первом кадре потока рендера](dxvk-buffer-allocation-failure.md) | hypothesis | bench | 101 |
+| [Почему DXVK не выделил буфер в первом кадре потока рендера](dxvk-buffer-allocation-failure.md) | known | bench | 101 |
 | [Динамические тела: масса, инерция, разрушаемые предметы](dynamic-bodies.md) | known | data | 72, 96 |
 | [Слова `EAMaterial` и поля тела 0x34–0x4C в `hkx`](eamaterial-words.md) | known | bench | 72, 96 |
 | [Где хранятся доходы предприятий и рэкета, цены улучшений, взятки](economy-income-and-prices.md) | known | bench | 72, 85 |
@@ -102,7 +102,7 @@ updated: 2026-12-30
 | [Сообщения, которые посылают не SimGroup: Lua, ролики, `score`](non-simgroup-message-senders.md) | partial | exe | 72, 73, 28, 29, 78 |
 | [Кто ставит теги скрытия частей у NPC](npc-hide-tags.md) | known | exe | 72, 96 |
 | [Деньги с убитых NPC: атрибуты `NPC` 19–22](npc-money-drop.md) | known | bench | 72, 85 |
-| [Что игра проверяет запросами видимости](occlusion-queries.md) | partial | exe | 101 |
+| [Что игра проверяет запросами видимости](occlusion-queries.md) | known | bench | 101 |
 | [Порядок пакетов после удаления и возврата атрибута](packet-order-after-attribute-removal.md) | known | data | 72 |
 | [Поиск пути по навигационному графу](pathfinding-on-navigation-graph.md) | known | exe | 72, 88 |
 | [Капсула игрока из кода игры (прокси Havok) и её параметры](player-capsule.md) | known | bench | 72, 96 |
@@ -112,7 +112,7 @@ updated: 2026-12-30
 | [Привязки Python: открытые вопросы](python-open-items.md) | known | data | 72 |
 | [Поля `0x44/0x48` и поворот локаторов в `rcb`](rcb-container-ids-and-locators.md) | known | bench | 72, 93 |
 | [Какой бонус даёт `Reduced Law Costs` и что он умножает](reduced-law-costs.md) | known | bench | 72, 85, 90 |
-| [Порядок команд внутри проходов кадра](render-pass-command-order.md) | partial | bench | 72, 58, 101 |
+| [Порядок команд внутри проходов кадра](render-pass-command-order.md) | known | bench | 72, 58, 101 |
 | [Формат ресурса `auc` не разобран](resource-format-auc.md) | known | exe | 72, 73, 98, 83 |
 | [Формат ресурса `bricknmortarres` не разобран](resource-format-bricknmortarres.md) | known | exe | 72, 85 |
 | [Карты действий `cec`](resource-format-cec.md) | known | exe | 72, 94 |

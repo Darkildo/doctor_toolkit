@@ -189,7 +189,7 @@ impl Trace {
         }
         .into();
         if let Some(r) = super::last(&self.root)
-            && let Ok(text) = fs::read_to_string(&r.path)
+            && let Ok(text) = super::read_text(&r.path)
             && let Some(report) = Report::parse(&text)
             && belongs(&report, &self.entry.id)
         {

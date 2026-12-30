@@ -67,6 +67,8 @@ fn local_reports(root: Option<&Path>) -> Vec<Local> {
         reports.extend(
             crash::reports(root)
                 .into_iter()
+                // What is offered is the whole report.
+                .filter(|r| !r.is_being_written())
                 .map(|r| Local::Game(Box::new(r))),
         );
     }

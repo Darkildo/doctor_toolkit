@@ -48,7 +48,8 @@ pub enum CrashCommand {
         game_dir: PathBuf,
         /// read: a read of address 0x14 on a thread of the game; jump: a
         /// call of 0x6E756F7B, an address in no module; thread: a read of
-        /// address 0 on the module's own thread
+        /// address 0 on the module's own thread; stack: calls without an end
+        /// on a thread of the game until its stack is full
         #[arg(long, default_value = "read")]
         kind: String,
     },
@@ -95,7 +96,7 @@ pub fn run(command: &CrashCommand) -> Result<()> {
                 )?;
                 return Ok(());
             }
-            let text = std::fs::read_to_string(&report.path)
+            let text = crash::read_text(&report.path)
                 .with_context(|| report.path.display().to_string())?;
             if *raw {
                 write!(out, "{text}")?;

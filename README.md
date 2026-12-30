@@ -86,16 +86,21 @@ original files are never lost.
   travels as one mod file; the mod manager installs its code only after
   the player has seen the files and their hashes and agreed, only into the
   edition 1.0.789.0, and takes it away with the mod (`docs/mods.md` §1.6).
-- **Elite guards:** `examples/elite-guards` builds a mod with four kinds of
+- **Elite guards** ★ `examples/elite-guards` builds a mod with four kinds of
   strong guards for the five rival families: data for their health, weapons
   and clothes, a small C module for the crests, the radar marks and the
   bottles of fire.
+- **Player skills** ★ `examples/player-skills` builds a native mod that lets the
+  player do the work of the crew alone: safes and locks, bombs, fire, fences,
+  doors.
 - **Developer menu:** the mod `doctor-cheats` (`doctor_cheats.asi`, a
   native mod) opens a menu over the game with `~` or Back + RB. The player:
   money, god mode, one hit and down, teleport, the hour of the day. Weapons:
   any gun, infinite ammo, no reload, damage, rate of fire, spread. The crew:
   places of the family tree, who stands in them, specialties, licences. The
-  families: vendettas, favours, owners of businesses, their men. The world
+  families: vendettas, favours, owners of businesses, their men. The cities ★:
+  open them, travel, take businesses or a whole city and give them back; fill
+  the family tree at random. The world
   stands while the menu is open; what goes into the save is marked; in a
   network game nothing that changes the rules works
   (`docs/guide/07-mods-players.md` §7.7).
@@ -107,7 +112,7 @@ original files are never lost.
 
 ## What the editor can do
 
-**★** marks what is new in 2.0.0.
+**★** marks what is new in 2.1.0.
 
 <details>
 <summary><b>Browsing and search</b> — 212,000+ resources of the game in one place</summary>
@@ -116,7 +121,7 @@ original files are never lost.
 - Search by name, hash, type and text, a command palette, favourites and type filters.
 - For any resource, what it uses and what uses it.
 - Viewers for models, characters, textures, materials, animations, sound, movies, strings, scripts and logic.
-- Building search across New York, Miami and Havana: dimensions, materials, collision, possible entrances ★
+- Building search across New York, Miami and Havana: dimensions, materials, collision, possible entrances
 - A read-only viewer of save games.
 - A built-in knowledge base about the engine and name lookup for hashes.
 
@@ -147,11 +152,11 @@ original files are never lost.
 - A first-person walk with collision, without starting the game.
 - Paths of pedestrians, vehicles and patrols, with a check whether characters reach a place.
 - Cover points.
-- Alignment and distribution, shared properties, object groups and camera bookmarks ★
-- Object templates to exchange between projects ★
-- Lasso selection of a street, moving and removing buildings with a check of references ★
-- A walkability check that knows doors and floors ★
-- Diagnostic overlays, a before/after performance comparison along a camera route ★
+- Alignment and distribution, shared properties, object groups and camera bookmarks
+- Object templates to exchange between projects
+- Lasso selection of a street, moving and removing buildings with a check of references
+- A walkability check that knows doors and floors
+- Diagnostic overlays, a before/after performance comparison along a camera route
 
 </details>
 
@@ -159,12 +164,12 @@ original files are never lost.
 <summary><b>City building</b> — from one house to a new part of the city</summary>
 
 - New zones, new districts with land, roads and pavements, world grid cells.
-- Slopes, road connections to the existing city, new land on the minimap ★
-- **Building designer** ★ 1–4 floors, stairs, windows, lockable doors, furniture, lights, cover, a route for NPCs.
-- **Block generator** ★ three building layouts, nine street kits, pinned houses, comparison of variants, 3D preview.
-- **City project** ★ up to 32 blocks in one operation.
-- **Brooklyn, ready-made** ★ 21 blocks, 159 buildings, 10 businesses, 6 missions.
-- Traffic and pedestrian density by district ★
+- Slopes, road connections to the existing city, new land on the minimap
+- **Building designer:** 1–4 floors, stairs, windows, lockable doors, furniture, lights, cover, a route for NPCs.
+- **Block generator:** three building layouts, nine street kits, pinned houses, comparison of variants, 3D preview.
+- **City project:** up to 32 blocks in one operation.
+- **Brooklyn, ready-made:** 21 blocks, 159 buildings, 10 businesses, 6 missions.
+- Traffic and pedestrian density by district
 
 </details>
 
@@ -175,8 +180,8 @@ original files are never lost.
 - **World:** an object in a level, a zone, a district, a venue, a sound, a car (in traffic too).
 - **Story:** a mission, a character, a conversation, a cut-scene, a voice line.
 - **Other:** game parameters, texts, a Lua script, menu items, HUD and screens, packaging a mod.
-- **More for missions** ★ branching goals, hostage rescue, capture and defence, waves of enemies.
-- **More for venues** ★ a quick copy of a place, an income forecast by family.
+- **More for missions:** branching goals, hostage rescue, capture and defence, waves of enemies.
+- **More for venues:** a quick copy of a place, an income forecast by family.
 
 </details>
 
@@ -186,10 +191,10 @@ original files are never lost.
 - The mission graph: who sends and who hears each message, with links and nodes to edit.
 - Mission runs without the game: steps, breakpoints, variables, a journal.
 - Why a mission stands still, and a comparison with a recording of the running game.
-- Saved reference runs and the first divergence between two runs ★
+- Saved reference runs and the first divergence between two runs
 - Blueprint-like visual scripts with 77 kinds of nodes, compiled to Lua 5.0.
 - The game's own Lua scripts, decompiled and editable.
-- Game logic projects with search in their sources ★
+- Game logic projects with search in their sources
 
 </details>
 
@@ -210,7 +215,8 @@ original files are never lost.
 
 - Tables of weapons, people, families, venues, prices, vehicles and police.
 - Bulk edits, CSV for Excel, a comparison with another mod.
-- **Family tree** ★ the crew of a save, a chart of ranks, equipment of recruits, an influence map,
+- **Family members in a save** ★ their state, post, hints and skills.
+- **Family tree:** the crew of a save, a chart of ranks, equipment of recruits, an influence map,
   starting owners and guards.
 
 </details>
@@ -226,8 +232,9 @@ original files are never lost.
 - Objects moved in the running game and taken back into the project.
 - The graphics module: 60 fps instead of 30, field of view, FXAA, sharpening, 4 GB of address space.
 - Copies of save games, crash reports.
-- F5 builds the project and runs it in a separate copy of the game, with test profiles ★
-- Streaming budgets and distances, a comparison of two drives ★
+- Crash reports name the running script and line, the receivers of the last messages and the messages that still wait ★
+- F5 builds the project and runs it in a separate copy of the game, with test profiles
+- Streaming budgets and distances, a comparison of two drives
 
 </details>
 
@@ -241,9 +248,9 @@ original files are never lost.
 - A release check that installs the mod into a copy of the game.
 - A mod manager, import of old `.vpat` patches, mods with native code.
 - An asset database: a compact snapshot of the game that works without the game installed.
-- A library of snapshots, origins of a resource, a search for overlapping objects ★
-- Recovery of unsaved edits after a crash ★
-- A starter wizard for native mods (SDK) ★
+- A library of snapshots, origins of a resource, a search for overlapping objects
+- Recovery of unsaved edits after a crash
+- A starter wizard for native mods (SDK)
 
 </details>
 
@@ -251,7 +258,7 @@ original files are never lost.
 <summary><b>Interface and automation</b></summary>
 
 - Panels, layouts, tabs, keyboard shortcuts, the interface in English and Russian.
-- Lessons and the user guide inside the editor (the guide is in Russian) ★
+- Lessons and the user guide inside the editor (the guide is in Russian)
 - A command line and a Python module for almost all of the same actions.
 - An MCP server for AI assistants with about 190 tools.
 
@@ -282,7 +289,7 @@ documentation of this tool only.
 
 ## Quick start
 
-1. Download `doctor_toolkit-2.0.0-windows-x86_64.zip` from the
+1. Download `doctor_toolkit-2.1.0-windows-x86_64.zip` from the
    [latest release](https://github.com/Darkildo/doctor_toolkit/releases).
    Releases are built for Windows x86_64 only; on Linux and macOS
    [build from source](#building-from-source) (Linux:
@@ -502,7 +509,7 @@ which puts `dist/doctor_toolkit-<version>-linux-x86_64.tar.gz`, then unpack
 it anywhere and run the programs from that folder:
 
 ```sh
-tar xzf doctor_toolkit-2.0.0-linux-x86_64.tar.gz && cd doctor_toolkit-2.0.0-linux-x86_64
+tar xzf doctor_toolkit-2.1.0-linux-x86_64.tar.gz && cd doctor_toolkit-2.1.0-linux-x86_64
 ./doctor-toolkit-gui "/path/to/The Godfather II"     # the editor
 ./open-mod-manager "/path/to/The Godfather II"       # Open Mod Manager, for players
 ./doctor-toolkit --help                              # the command line

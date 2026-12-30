@@ -50,7 +50,7 @@ impl BrowserApp {
         let result = picked
             .ok_or_else(|| trf("crashes.none_such", &[("which", &which), ("count", &count)]))
             .and_then(|report| {
-                std::fs::read_to_string(&report.path)
+                crash::read_text(&report.path)
                     .map(|text| (report.name.clone(), text))
                     .map_err(|e| {
                         trf(

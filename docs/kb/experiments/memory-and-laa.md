@@ -4,9 +4,9 @@ status: partial
 confidence: bench
 editions: ["1.0.789.0"]
 stages: [72, 58, 59]
-sources: ["docs/analysis/game-bench.md §130", "docs/analysis/performance.md §5", "docs/analysis/performance.md §10.5", "docs/analysis/game-bench.md §27", "docs/analysis/game-bench.md §29"]
+sources: ["docs/analysis/game-bench.md §157", "docs/analysis/game-bench.md §130", "docs/analysis/performance.md §5", "docs/analysis/performance.md §10.5", "docs/analysis/game-bench.md §27", "docs/analysis/game-bench.md §29"]
 tags: [performance, memory, laa, wine, vulkan]
-updated: 2026-12-30
+updated: 2026-12-31
 ---
 # Память и Large Address Aware: опыты на стенде
 
@@ -43,9 +43,14 @@ updated: 2026-12-30
 В частности, в `laa1` адреса, занятые библиотеками и другими
 отображениями процесса Wine, могут входить в свободный регион профиля.
 
-Долгая игра, миссии, сохранения с LAA и Windows остаются без проверки.
+**Большой мод** ([стенд](../../analysis/game-bench.md) §157): Бруклин,
+«Элитная охрана» и меню вместе, сеансы до 262 с. Куча игры занята на
+184–202 МиБ из 384 и от круга к кругу не растёт, ни без LAA, ни с кучей выше
+2 ГиБ. Начатая миссия 3, автосохранение и загрузка с LAA прошли без падений.
+
+Не проверены игра дольше пяти минут подряд, миссия до конца и Windows.
 
 ## Подробнее
 
 - [Производительность](../../analysis/performance.md) §5, §10.5, §10.6
-- [Стенд проверки в игре](../../analysis/game-bench.md) §27, §29
+- [Стенд проверки в игре](../../analysis/game-bench.md) §27, §29, §157

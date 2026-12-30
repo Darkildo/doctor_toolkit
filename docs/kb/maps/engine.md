@@ -27,11 +27,11 @@ updated: 2026-11-16
 - [Файлы](../engine/file-system.md) — как игра открывает и читает файлы, архивы; адреса: [файловая система](../exe/game-filesystem.md), перехваты [открытия](../exe/file-open-hooks.md) и [чтения](../exe/file-read-hooks.md).
 - [Зоны мира](../engine/zones.md) — мировая сетка `wgi`, выбор зон по положению игрока, `ZoneStreamEnable`, свой поток в сетке; адреса: [мировая сетка](../exe/world-grid.md); опыт: [новый поток в сетке](../experiments/world-grid-new-zone.md).
 - [Прибытие зоны и видимость потоков](../exe/zone-arrival.md) — планировщик главного потока, коробки потоков; общий разбор — [мир: зоны, трафик, вода](../../analysis/world.md).
-- [Память](../engine/memory.md) — политики памяти ресурсов, LAA.
+- [Память](../engine/memory.md) — политики памяти ресурсов, LAA; адреса: [куча игры](../exe/game-heap.md).
 
 ## Картинка и звук
 
-- [Рендер](../engine/render.md) — D3D9, поток рендера, шейдеры, цепочка кадра; адреса: [устройство D3D](../exe/d3d-device.md), [поток рендера](../exe/render-thread.md), [вызовы отрисовки](../exe/draw-calls.md), [показ кадра](../exe/frame-present.md), [vsync](../exe/vsync-limiter.md), [текстуры](../exe/texture-table.md), [меши](../exe/mesh-buffers.md), [шейдеры](../exe/shader-table.md), [байткод шейдеров](../exe/shader-bytecode-offsets.md), [свет и тон](../exe/lighting-tone-lut.md), [камера](../exe/camera-views.md).
+- [Рендер](../engine/render.md) — D3D9, поток рендера, шейдеры, цепочка кадра; адреса: [устройство D3D](../exe/d3d-device.md), [поток рендера](../exe/render-thread.md), [вызовы отрисовки](../exe/draw-calls.md), [показ кадра](../exe/frame-present.md), [vsync](../exe/vsync-limiter.md), [текстуры](../exe/texture-table.md), [меши](../exe/mesh-buffers.md), [списки отрисовки](../exe/draw-lists.md), [шейдеры](../exe/shader-table.md), [байткод шейдеров](../exe/shader-bytecode-offsets.md), [свет и тон](../exe/lighting-tone-lut.md), [камера](../exe/camera-views.md).
 - [Время суток, свет и погода](../engine/time-of-day.md) — адреса: [время суток](../exe/time-of-day.md), [погода](../exe/weather.md).
 - [Анимация](../engine/animation.md) — скелеты, клипы, граф; адреса: [клипы](../exe/anim-clips.md), [узлы графа](../exe/anim-graph-nodes.md).
 - [Звук](../engine/audio.md) — банки, потоки, речь; адреса: [банки звука](../exe/audio-banks.md).

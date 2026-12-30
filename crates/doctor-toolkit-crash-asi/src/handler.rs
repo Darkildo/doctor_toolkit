@@ -4,8 +4,9 @@
 //! that broke — so it only hands the exception to the module's writer
 //! thread and waits for it. The writer was started with the game: its
 //! buffer, the folder's path and `dbghelp.dll` are ready before anything
-//! crashes. It writes the text report first, then the minidump
-//! (`MiniDumpWriteDump`), then the last section of the text. The thread
+//! crashes. It writes the text report first, part by part, then the minidump
+//! (`MiniDumpWriteDump`), then the last section of the text: a report without
+//! that section was cut short. The thread
 //! that crashed may hold the lock of the heap, so the writer neither
 //! allocates nor frees anything from the crash to the end of the report.
 //!
@@ -43,6 +44,8 @@ static DONE: AtomicUsize = AtomicUsize::new(0);
 static POINTERS: AtomicUsize = AtomicUsize::new(0);
 /// The thread whose crash the report is about.
 static THREAD: AtomicU32 = AtomicU32::new(0);
+/// Where the stack of that thread ends.
+static STACK_END: AtomicU32 = AtomicU32::new(0);
 /// The writer thread.
 static WRITER: AtomicU32 = AtomicU32::new(0);
 static WRITER_READY: AtomicBool = AtomicBool::new(false);
@@ -54,7 +57,7 @@ struct Ready {
     buffer: String,
     /// The section `[minidump]` and the line of the log, likewise.
     tail: String,
-    /// `…\_doctor_toolkit\crashes\` in UTF-16, no terminator.
+    /// `…\_doctor_toolkit\crashes\` in UTF-16, no terminator ([`verbatim`]).
     dir: Vec<u16>,
     context: String,
     cmd_txt: String,
@@ -71,6 +74,10 @@ const WAIT_MS: u32 = 60_000;
 const BUFFER: usize = 512 * 1024;
 /// Reserved for the last section.
 const TAIL: usize = 1024;
+/// Room for the path of a report. Most of it is on the stack of the writer.
+const PATH: usize = 2048;
+/// Left for the filter on a thread whose stack is full.
+const STACK_GUARANTEE: u32 = 32 * 1024;
 /// Most reports of one second.
 const SAME_SECOND: u32 = 100;
 
@@ -86,6 +93,7 @@ unsafe extern "system" fn filter(info: *mut ExceptionPointers) -> i32 {
     if !HANDLING.swap(true, Ordering::SeqCst) {
         POINTERS.store(info as usize, Ordering::SeqCst);
         THREAD.store(thread, Ordering::SeqCst);
+        STACK_END.store(win::stack().1, Ordering::SeqCst);
         if WRITER_READY.load(Ordering::SeqCst) && !request.is_null() && !done.is_null() {
             // SAFETY: events of the module.
             unsafe {
@@ -140,31 +148,44 @@ fn wide(text: &str) -> Vec<u16> {
     text.encode_utf16().collect()
 }
 
-/// `dir` + `name` with a terminator, in a buffer on the stack.
-fn path(dir: &[u16], name: &str) -> [u16; 600] {
-    let mut out = [0u16; 600];
+/// A path the system takes whatever its length: `C:\…` becomes `\\?\C:\…`
+/// when a file in it could pass the limit of 260.
+fn verbatim(path: Vec<u16>) -> Vec<u16> {
+    const LIMIT: usize = 180;
+    let starts = |with: &str| path.starts_with(&wide(with));
+    if path.len() < LIMIT || starts(r"\\?\") || starts(r"\\.\") {
+        return path;
+    }
+    let (start, rest) = if starts(r"\\") {
+        (r"\\?\UNC\", &path[2..])
+    } else if path.get(1) == Some(&u16::from(b':')) {
+        (r"\\?\", &path[..])
+    } else {
+        return path;
+    };
+    let mut out = wide(start);
+    out.extend_from_slice(rest);
+    out
+}
+
+/// `dir` + `name` with a terminator, in a buffer on the stack; `None` when it
+/// does not fit.
+fn path(dir: &[u16], name: &str) -> Option<[u16; PATH]> {
+    let mut out = [0u16; PATH];
     // The last word stays zero.
-    let room = out.len() - 1;
-    for (slot, &c) in out[..room]
+    let whole = dir.len() + name.len() < PATH;
+    for (slot, c) in out
         .iter_mut()
-        .zip(dir.iter().chain(wide_ascii(name).iter()))
+        .zip(dir.iter().copied().chain(name.bytes().map(u16::from)))
     {
         *slot = c;
     }
-    out
-}
-
-/// An ASCII name in UTF-16, without allocating.
-fn wide_ascii(name: &str) -> [u16; 64] {
-    let mut out = [0u16; 64];
-    for (i, b) in name.bytes().take(63).enumerate() {
-        out[i] = u16::from(b);
-    }
-    out
+    whole.then_some(out)
 }
 
 /// Makes a new file; `Err(true)` when there is one of this name.
-fn create(path: &[u16; 600]) -> Result<Handle, bool> {
+fn create(path: Option<[u16; PATH]>) -> Result<Handle, bool> {
+    let path = path.ok_or(false)?;
     // SAFETY: a NUL-terminated path.
     let file = unsafe {
         win::CreateFileW(
@@ -243,13 +264,15 @@ impl Name {
 fn create_report(dir: &[u16], t: &win::SystemTime) -> (u32, Option<Handle>) {
     let mut free = None;
     for n in 1..=SAME_SECOND {
-        let dump = path(dir, Name::new(t, n, ".dmp").as_str());
+        let Some(dump) = path(dir, Name::new(t, n, ".dmp").as_str()) else {
+            break;
+        };
         // SAFETY: a NUL-terminated path.
         if unsafe { win::GetFileAttributesW(dump.as_ptr()) } != win::INVALID_FILE_ATTRIBUTES {
             continue;
         }
         free = free.or(Some(n));
-        match create(&path(dir, Name::new(t, n, ".txt").as_str())) {
+        match create(path(dir, Name::new(t, n, ".txt").as_str())) {
             Ok(file) => return (n, Some(file)),
             Err(true) => {}
             Err(false) => break,
@@ -310,6 +333,7 @@ fn write_report(info: *mut ExceptionPointers, thread: u32) {
         record,
         context,
         thread,
+        stack_end: STACK_END.load(Ordering::SeqCst),
         utc,
         local,
         tick,
@@ -321,14 +345,16 @@ fn write_report(info: *mut ExceptionPointers, thread: u32) {
         hooks_failed: &ready.hooks_failed,
         cmd_txt: &ready.cmd_txt,
     };
-    report::write(&mut text, &crash, &startup);
-
     let (n, file) = create_report(dir, &utc);
-    if let Some(file) = file {
-        write_all(file, text.as_bytes());
-        // SAFETY: the file just made.
-        unsafe { win::FlushFileBuffers(file) };
-    }
+    let mut saved = 0;
+    report::write(&mut text, &crash, &startup, &mut |text| {
+        if let Some(file) = file {
+            write_all(file, &text.as_bytes()[saved..]);
+            saved = text.len();
+            // SAFETY: the file just made.
+            unsafe { win::FlushFileBuffers(file) };
+        }
+    });
 
     // The minidump, after the text is on the disk.
     use std::fmt::Write;
@@ -339,7 +365,7 @@ fn write_report(info: *mut ExceptionPointers, thread: u32) {
     if dump == 0 {
         tail.push_str("# Not written: dbghelp.dll or its MiniDumpWriteDump is not available.\n");
     } else {
-        match create(&path(dir, dump_name)) {
+        match create(path(dir, dump_name)) {
             Err(_) => tail.push_str("# Not written: the file cannot be made.\n"),
             Ok(dump_file) => {
                 // SAFETY: `MiniDumpWriteDump` of dbghelp.dll, found when the
@@ -505,6 +531,7 @@ fn test_crash(dir: &std::path::Path) {
     log(&format!("{TEST_FILE}: a crash on purpose, kind `{kind}`"));
     match kind {
         "jump" => hooks::TEST.store(2, Ordering::Relaxed),
+        "stack" => hooks::TEST.store(3, Ordering::Relaxed),
         "thread" => {
             // SAFETY: none — a crash on purpose, on this thread.
             unsafe { std::ptr::read_volatile(std::ptr::null::<u32>()) };
@@ -517,7 +544,7 @@ unsafe extern "system" fn keeper(_: *mut c_void) -> u32 {
     let _ = std::panic::catch_unwind(|| {
         let dir = crate::crash_dir();
         let trigger = {
-            let mut p = wide(&dir.join(TEST_FILE).to_string_lossy());
+            let mut p = verbatim(wide(&dir.join(TEST_FILE).to_string_lossy()));
             p.push(0);
             p
         };
@@ -564,6 +591,11 @@ fn spawn(start: unsafe extern "system" fn(*mut c_void) -> u32) {
 pub fn install(hooks_failed: &[&str], loaded_tick: u32) {
     let mut dir = wide(&crate::crash_dir().to_string_lossy());
     dir.push(u16::from(b'\\'));
+    let dir = verbatim(dir);
+    let mut guarantee = STACK_GUARANTEE;
+    // SAFETY: a plain Win32 call. The main thread of the game loads the
+    // module: a part of its stack is kept for the filter when it is full.
+    unsafe { win::SetThreadStackGuarantee(&mut guarantee) };
     let _ = STARTUP.set((dir, hooks_failed.join(", "), loaded_tick));
     // SAFETY: plain Win32 calls; events without names. `REQUEST` resets
     // itself; `DONE` stays set: any number of threads may wait for it.
@@ -625,6 +657,7 @@ mod tests {
     unsafe extern "system" {
         fn ResetEvent(event: Handle) -> i32;
         fn RtlCaptureContext(context: *mut Context);
+        fn TerminateProcess(process: Handle, code: u32) -> i32;
     }
 
     /// Calls the filter as the system does for a crash on this thread.
@@ -657,7 +690,7 @@ mod tests {
         *READY.lock().unwrap() = Some(Ready {
             buffer: String::with_capacity(BUFFER),
             tail: String::with_capacity(TAIL),
-            dir: wide_dir,
+            dir: verbatim(wide_dir),
             context: String::new(),
             cmd_txt: String::new(),
             hooks_failed: String::new(),
@@ -693,9 +726,136 @@ mod tests {
         assert!(tail.contains(&format!("size: {size}")), "{tail}");
     }
 
+    /// The state of the module and its folder are one for the process.
+    static ONE: Mutex<()> = Mutex::new(());
+    /// How a child process ends after its report.
+    const LEFT: u32 = 77;
+
+    /// Stands for what the system does with a crash nobody handles.
+    unsafe extern "system" fn leave(_: *mut ExceptionPointers) -> i32 {
+        // SAFETY: a plain Win32 call.
+        unsafe { TerminateProcess(win::GetCurrentProcess(), LEFT) };
+        0
+    }
+
+    unsafe extern "system" fn overflow(_: *mut c_void) -> u32 {
+        hooks::fill_the_stack(0)
+    }
+
+    /// Not a test by itself: [`a_real_crash_leaves_a_whole_report`] runs it
+    /// in a process of its own and lets it crash.
+    #[test]
+    fn child() {
+        let (Some(dir), Ok(kind)) = (
+            std::env::var_os("DOCTOR_CRASH_CHILD_DIR"),
+            std::env::var("DOCTOR_CRASH_CHILD"),
+        ) else {
+            return;
+        };
+        install(&[], 0);
+        while !WRITER_READY.load(Ordering::SeqCst) {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        rearm(std::path::Path::new(&dir));
+        hooks::INSTALLED.store(15, Ordering::SeqCst);
+        PREVIOUS.store(leave as Filter as usize, Ordering::SeqCst);
+        // A thread of the system's own making: those of Rust have room kept
+        // on their stacks for this.
+        let start = match kind.as_str() {
+            "stack" => overflow,
+            _ => read_nothing,
+        };
+        spawn(start);
+        std::thread::sleep(Duration::from_secs(30));
+    }
+
+    unsafe extern "system" fn read_nothing(_: *mut c_void) -> u32 {
+        // SAFETY: none — a crash on purpose.
+        unsafe { std::ptr::read_volatile(0x14 as *const u32) }
+    }
+
+    #[test]
+    fn a_real_crash_leaves_a_whole_report() {
+        let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+        let base = crate::game_dir().join("child-crashes");
+        let _ = std::fs::remove_dir_all(&base);
+        // A folder whose files pass the limit of 260 for a path.
+        let mut long = base.clone();
+        while long.as_os_str().len() < 300 {
+            long.push("a folder with a long name of its own");
+        }
+        for (kind, dir) in [
+            ("read", base.join("short")),
+            ("stack", base.join("short")),
+            ("read", long),
+        ] {
+            std::fs::create_dir_all(&dir).unwrap();
+            let before = reports(&dir);
+            let status = std::process::Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", "handler::tests::child", "--nocapture"])
+                .env("DOCTOR_CRASH_CHILD", kind)
+                .env("DOCTOR_CRASH_CHILD_DIR", &dir)
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .status()
+                .unwrap();
+            assert_eq!(status.code(), Some(LEFT as i32), "{kind}");
+            let new: Vec<_> = reports(&dir)
+                .into_iter()
+                .filter(|n| !before.contains(n))
+                .collect();
+            assert_eq!(new.len(), 1, "{kind}: {new:?}");
+            check(&dir, &new[0]);
+            let text = std::fs::read_to_string(dir.join(&new[0])).unwrap();
+            let report = doctor_toolkit_live::crash::Report::parse(&text).unwrap();
+            assert!(report.is_whole());
+            for section in [
+                "exception",
+                "stack",
+                "lua stack",
+                "direct messages",
+                "pending messages",
+                "modules",
+            ] {
+                assert!(!report.section(section).is_empty(), "{section}:\n{text}");
+            }
+            let code = report.summary().exception;
+            if kind == "stack" {
+                assert!(code.contains("STACK_OVERFLOW"), "{code}");
+                assert!(report.section("stack start").len() > 2, "{text}");
+            } else {
+                assert!(code.contains("read of 0x00000014"), "{code}");
+                assert!(report.section("stack start").is_empty(), "{text}");
+            }
+        }
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn long_paths_are_given_to_the_system_as_they_are() {
+        let long = "x".repeat(200);
+        for (path, given) in [
+            (r"C:\Games\GF2\".to_owned(), r"C:\Games\GF2\".to_owned()),
+            (format!(r"C:\{long}\"), format!(r"\\?\C:\{long}\")),
+            (
+                format!(r"\\server\share\{long}\"),
+                format!(r"\\?\UNC\server\share\{long}\"),
+            ),
+            (format!(r"\\?\C:\{long}\"), format!(r"\\?\C:\{long}\")),
+        ] {
+            assert_eq!(String::from_utf16_lossy(&verbatim(wide(&path))), given);
+        }
+        // A path that does not fit is no path, not half of one.
+        let dir = wide(&"d".repeat(PATH - 10));
+        assert!(path(&dir, "123456789").is_some());
+        assert!(path(&dir, "1234567890").is_none());
+        assert!(matches!(create(None), Err(false)));
+    }
+
     // One test: the state of the module is one for the process.
     #[test]
     fn a_report_is_whole_whatever_else_crashes() {
+        let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
         let dir = crate::crash_dir();
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();

@@ -4,7 +4,7 @@ status: partial
 confidence: bench
 editions: ["1.0.789.0"]
 stages: [72, 73, 23, 48, 63, 82]
-sources: ["docs/analysis/crew.md", "docs/analysis/game-bench.md §44", "research/crew_survey.py", "crates/doctor-toolkit/tests/corpus/crew.rs", "docs/analysis/live-link.md §13.5", "docs/analysis/tunables.md §2, §3", "data/gf2/class_behavior.toml", "data/gf2/enums.toml"]
+sources: ["docs/analysis/crew.md", "docs/analysis/game-bench.md §44", "docs/analysis/game-bench.md §152", "research/crew_survey.py", "crates/doctor-toolkit/tests/corpus/crew.rs", "docs/analysis/live-link.md §13.5", "docs/analysis/tunables.md §2, §3", "data/gf2/class_behavior.toml", "data/gf2/enums.toml"]
 tags: [crew, family, player, made-men, recruits, live-link, upgrades]
 updated: 2026-12-30
 ---
@@ -24,12 +24,13 @@ updated: 2026-12-30
 - Раненый возвращается; навсегда убирает только приговор «Mark for Death» (бит 29 флагов `SimNpc`, `0x0090B820`).
 - Оружейная лицензия (1 Basic … 4 Master) — байт записи заслуг человека: начальная — по флагам `SimNpc`, растёт с заслугами 10, 25, 70 ([weapon_licence](../enums/weapon_licence.md), [сохранения](saves.md)).
 - Рекруты дополнений (Tommy Cipolla, Jimmy Lira и семь запасных шаблонов) лежат в тех же данных и закрыты объектами [UnlockCheck](../classes/UnlockCheck.md) по флагу в объекте денег игрока.
+- Специальность в деле: место работы — [CSACrewComponent](../classes/CSACrewComponent.md) с маской специальностей, предмет и последствия — [CSADestructible](../classes/CSADestructible.md). Игрок сам такие места не видит, но нужные автомат и анимации в одиночной игре у него есть ([адреса](../exe/crew-work.md)).
 - Параметры: `crew.corleone_associates.health` (200 шаблонов `corleoneassociate_*`), множители [UpgradeData](../classes/UpgradeData.md) для команды — см. [параметры](parameters.md), [улучшения](upgrades.md); речь — события `CREW_*` ([диалоги](dialogues.md)).
 
 ## Что неизвестно
 
 - Портрет — кадр клипа интерфейса с хэшем имени: [ответ](../questions/crew-portrait-of-new-member.md).
-- Специальность в деле (`CSACrewComponent`), таймеры больницы и тюрьмы, кто шлёт `iMsgCrewDeath`.
+- Таймеры больницы и тюрьмы, кто шлёт `iMsgCrewDeath`.
 - Фактическое время помощи при изменении `NPCCrewComponent.1`, атрибуты `SimNpc` 2–7.
 - На что действуют множители `Jail Break` и Specialty Focus.
 

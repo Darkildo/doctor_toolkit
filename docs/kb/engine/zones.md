@@ -4,9 +4,9 @@ status: known
 confidence: bench
 editions: ["1.0.789.0"]
 stages: [72, 5, 24, 45, 48, 58, 60, 63, 84, 89]
-sources: ["docs/formats/resource-tables.md §3", "docs/analysis/game-bench.md §124", "docs/formats/wgi.md", "docs/analysis/new-resources.md §3.5", "docs/analysis/new-resources.md §3.6", "docs/analysis/game-bench.md §33", "docs/analysis/queens.md §1", "docs/analysis/queens.md §3", "docs/analysis/performance.md §4", "docs/analysis/performance.md §6", "docs/levels.md §1", "docs/levels.md §11.1", "docs/analysis/live-link.md §13.3", "docs/formats/metamodel.md §1", "docs/formats/simgroup.md §5", "docs/analysis/live-link.md §5", "docs/analysis/live-link.md §12.2"]
+sources: ["docs/analysis/game-bench.md §157", "docs/formats/resource-tables.md §3", "docs/analysis/game-bench.md §124", "docs/formats/wgi.md", "docs/analysis/new-resources.md §3.5", "docs/analysis/new-resources.md §3.6", "docs/analysis/game-bench.md §33", "docs/analysis/queens.md §1", "docs/analysis/queens.md §3", "docs/analysis/performance.md §4", "docs/analysis/performance.md §6", "docs/levels.md §1", "docs/levels.md §11.1", "docs/analysis/live-link.md §13.3", "docs/formats/metamodel.md §1", "docs/formats/simgroup.md §5", "docs/analysis/live-link.md §5", "docs/analysis/live-link.md §12.2"]
 tags: [zones, wgi, world-grid, lod, streaming]
-updated: 2026-12-30
+updated: 2026-12-31
 ---
 # Зоны мира и их подгрузка
 
@@ -19,6 +19,7 @@ updated: 2026-12-30
 - Выбор зон раз в кадр (`0x0088D6E0`): приоритет ячейки `(1 − d / R) · 100` по расстоянию `d` от **игрока** (не камеры) до центра; ячейки грузятся по убыванию приоритета, пока он не ниже 10, а сумма `data_size` из TOC не больше бюджета раздела и число потоков не больше 64; остальные выгружаются. Загруженным +5 — зона не мигает на границе.
 - Радиус раздела `R` на PC ставится по маске мер: 200 м (высокая), 500 м (средняя), 2 000 м (низкая), 5 000 м (карта); порог приоритета даёт 180 / 450 / 1 800 / 4 500 м. Атрибут 2 раздела (150, 300 в Нью-Йорке) PC не читает. Бюджеты (атрибут 4 мер, МБ): Нью-Йорк 25 / 20 / 8 / 8, Гавана 25 / 20 / 10 / 8. Сверено чтением памяти игры.
 - На деле дальность ограничивает бюджет: у ворот аэропорта Гаваны загружена 21 зона `high` до 138 м, в месте с мелкими зонами — 18 до 175,5 м.
+- Бюджет ограничен не памятью, а [списками отрисовки](../exe/draw-lists.md): при 37 / 30 / 12 МБ в Нью-Йорке список на 10 000 записей полон, и часть загруженного не рисуется ([стенд](../../analysis/game-bench.md) §157).
 - В Майами 18 ячеек `high` ссылаются на 11 ячеек `medium`. Если цель уже загружена, приоритет запроса источника растёт на 200. В [опыте](../../analysis/game-bench.md) §124 это не изменило состав загруженных зон.
 - Виды ячеек: 0 — зоны мира, включены всегда; 2 и 5 (и редкие 1, 4) — потоки заданий, заказов, укреплений и интерьеры, выключены, пока их не включит `ZoneStreamEnable`.
 - `ZoneStreamEnable`: атрибут 0 — имя ячейки (SDBM в нижнем регистре, обычно последний компонент пути потока); пока игрок внутри коробки объекта (масштаб и поворот его матрицы), ячейка включена. Объект с именем, которого нет в сетке, ничего не делает.

@@ -4,13 +4,13 @@ status: known
 confidence: bench
 editions: ["1.0.789.0"]
 stages: [99]
-sources: ["docs/analysis/crash-reports.md §3", "docs/analysis/crash-reports.md §4", "docs/analysis/game-bench.md §37", "crates/doctor-toolkit-live/src/crash.rs", "crates/doctor-toolkit-crash-asi/src/hooks.rs", "godfather2.exe 0x00BB527B, 0x00408A11, 0x00635A80"]
+sources: ["docs/analysis/crash-reports.md §3", "docs/analysis/crash-reports.md §4", "docs/analysis/game-bench.md §37", "docs/analysis/game-bench.md §158", "crates/doctor-toolkit-live/src/crash.rs", "crates/doctor-toolkit-crash-asi/src/hooks.rs", "godfather2.exe 0x00BB527B, 0x00408A11, 0x00408C15, 0x004407C4, 0x00635A80"]
 tags: [exe, crashes, hooks]
-updated: 2026-11-16
+updated: 2026-12-31
 ---
 # Перехват падений: фильтр исключений и места модуля
 
-Адреса — виртуальные, издание PC 1.0.789.0. Модуль `doctor_crash.asi` ставит фильтр необработанных исключений процесса и два своих перехвата — шины сообщений и ошибок Lua — в местах, которые модуль связи и графический модуль не правят и не сверяют. По ним он пишет отчёт о падении. Места сверяются при проверке издания.
+Адреса — виртуальные, издание PC 1.0.789.0. Модуль `doctor_crash.asi` ставит фильтр необработанных исключений процесса и четыре своих перехвата — рассылки, доставки одному слушателю, очереди отложенных сообщений и ошибок Lua — в местах, которые модуль связи и графический модуль не правят и не сверяют. По ним он пишет отчёт о падении. Места сверяются при проверке издания.
 
 | Адрес | Что это | Источник |
 |---|---|---|
@@ -18,6 +18,14 @@ updated: 2026-11-16
 | `0x00BB52B8` | место со ссылкой на `0x00BB527B` (установка фильтра рантаймом) | crash-reports.md §3 |
 | `0x00408A11` | `and esi, 0xFFF` в отправке шины `0x00408A00`: хэш в `ECX`, сообщение в `EDX`, адрес возврата отправки — `[esp+0xC]`; перехват модуля падений (6 байт), продолжение — `0x00408A17` | crash-reports.md §4; crates/doctor-toolkit-live/src/crash.rs |
 | `0x00408A17` | продолжение шины после перехвата модуля падений | crates/doctor-toolkit-live/src/crash.rs |
+| `0x00408C15` | `call 0x00407D70` в доставке одному слушателю `0x00408BF0`: сообщение в `EBP`, слушатель в `EDI`; на стеке `ESI`, `EBX`, `EBP`, `EDI` вызывающего и адрес возврата. Модуль падений меняет цель вызова | crash-reports.md §4; crates/doctor-toolkit-live/src/crash.rs |
+| `0x00408C1C` | чтение состояния записи сообщения (`+0x16`); здесь падает доставка сообщения, которое нигде не зарегистрировано: записи нет, `ESI` = 0 | crash-reports.md §4 |
+| `0x00407D70` | поиск записи сообщения по хэшу, `ECX` — сообщение | crash-reports.md §4 |
+| `0x00440695` | взятие списка очереди отложенных сообщений: номер списка `+0x16`, массив списков `+0x18`; у списка сторожевой узел `+0x18` и число узлов `+0x1C` | crash-reports.md §5; crates/doctor-toolkit-live/src/crash/inspect.rs |
+| `0x0046C6D7` | обработчик слушателя, общий для всех объектов (`0x0046C6A0`), раздаёт сообщение компонентам объекта вызовом `0x00482A50`: слушатель в `ESI` | crash-reports.md §4 |
+| `0x00482A8B` | возврат из доставки очередному компоненту: номер компонента в `ESI`; по этому адресу модуль падений сводит раздачу в одну строку | crash-reports.md §4 |
+| `0x004407C4` | взятие слушателя у узла очереди (`mov ecx,[edi+8]; test ecx,ecx`): узел в `EDI`, хэш `+0xC`, срок `+0x14`, данные `+0x18`; перехват модуля падений (5 байт), продолжение — `0x004407C9` | crash-reports.md §4; crates/doctor-toolkit-live/src/crash.rs |
+| `0x004407C9` | продолжение очереди после перехвата модуля падений; флаги `test` нужны до `0x004407D2` | crates/doctor-toolkit-live/src/crash.rs |
 | `0x00635A85` | продолжение `luaD_throw` (`0x00635A80`) после пяти байт, занятых переходом модуля падений | crash-reports.md §4; crates/doctor-toolkit-live/src/crash.rs |
 
 ## Что известно

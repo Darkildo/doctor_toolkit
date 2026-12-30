@@ -4,9 +4,9 @@ status: partial
 confidence: bench
 editions: ["1.0.789.0"]
 stages: [72, 5, 58, 59]
-sources: ["docs/analysis/game-bench.md §130", "docs/analysis/performance.md §5", "docs/analysis/performance.md §10.5", "docs/formats/stream.md §6.4", "data/gf2/mem_policies.txt", "docs/analysis/new-resources.md §1.2", "docs/analysis/gf2-pc-verification.md §3", "docs/analysis/renderer.md §6", "crates/doctor-toolkit-live/src/profile.rs", "crates/doctor-toolkit-live-asi/src/profile.rs", "crates/doctor-toolkit-render-asi/src/memory.rs"]
+sources: ["docs/analysis/game-bench.md §157", "docs/analysis/game-bench.md §130", "docs/analysis/performance.md §5", "docs/analysis/performance.md §10.5", "docs/formats/stream.md §6.4", "data/gf2/mem_policies.txt", "docs/analysis/new-resources.md §1.2", "docs/analysis/gf2-pc-verification.md §3", "docs/analysis/renderer.md §6", "crates/doctor-toolkit-live/src/profile.rs", "crates/doctor-toolkit-live-asi/src/profile.rs", "crates/doctor-toolkit-render-asi/src/memory.rs"]
 tags: [memory, laa, mem-policy, address-space]
-updated: 2026-12-30
+updated: 2026-12-31
 ---
 # Память
 
@@ -22,6 +22,8 @@ updated: 2026-12-30
 - Сколько занято (Нью-Йорк, Wine 9.0, DXVK): игра закоммитила 727 МБ; по городу за 8 телепортов 705–728 МБ, роста нет. Без LAA в нижних 2 ГБ не отображено 505 МБ (самый большой кусок 362 МБ): ещё около 550 МБ занимают библиотеки Linux (все установленные драйверы Vulkan). Только нужный драйвер (`VK_DRIVER_FILES`) — минус 300 МБ.
 - Текстуры: таблица на 4096 записей, занято 2 674–2 795, оценка 160,6–164,2 МБ; все текстуры потоков в пуле `MANAGED` — копия каждой в памяти процесса (DXVK держит отображёнными не больше 128 МБ). См. [рендер](render.md).
 - LAA работает: копия `exe` с `Characteristics` `0x103` → `0x123` в зеркале папки игры (`play --laa`); проверка издания модулей на флаг не смотрит. С резервом нижней памяти (`low_memory`) кучи игры (384 МБ) легли выше 2 ГБ; 8 телепортов по Нью-Йорку без ошибок. Флаг читает загрузчик ОС — модуль внутри игры его не поменяет.
+- **Своя куча игры — 384 МиБ, взятые сразу при старте** ([код](../exe/game-heap.md)). В Нью-Йорке занято 161–198 МиБ, с Бруклином, охраной и меню — до 202. Общий расход процесса от этого не меняется, и утечку по нему не видно. Чего нет места положить в кучу, игра берёт у системы отдельным блоком и потом возвращает.
+- От круга к кругу по городу расход не растёт: пять кругов за 258–261 с без модов и с большим модом, разброс до 1 МиБ ([стенд](../../analysis/game-bench.md) §157).
 - Телепорт на 800 м читает 24–26 МБ потоков зон.
 - Статистика памяти движка печатается через `OutputDebugStringA` (`0x0064D030`), на стенде в уровне игра её не зовёт.
 
@@ -32,8 +34,8 @@ updated: 2026-12-30
 ## Что неизвестно
 
 - Имена трёх политик памяти; где регистрируются `volatile` и `0x58B1F4D8` (в списке `0x0067E140` их нет).
-- Как устроены кучи игры и где проходят их границы внутри отображений процесса.
-- С LAA не проверены долгая игра, миссии, сохранения; риск — сравнения указателей со знаком.
+- С LAA не проверены игра дольше пяти минут подряд и миссия до конца. [Сравнений адресов со знаком](../questions/laa-pointers-above-2gb.md), которые бы ломались, в коде не нашлось.
+- Как игра ведёт себя, когда память кончилась совсем: загрузчик ресурсов ответ «нет места» не проверяет.
 - Таблица текстур больше 4096 — не делалась.
 
 ## Подробнее

@@ -5,10 +5,11 @@
 //! The module is a third, small DLL for the ASI loader, independent of the
 //! live module and the graphics module: it works with either, with both and
 //! with none (a player who only plays mods). On PC 1.0.789.0 it installs
-//! the process's unhandled-exception filter and two hooks of its own —
-//! places neither other module checks or patches ([`CHECKS`]): the message
-//! bus after its first instructions ([`BUS_HOOK`]) and `luaD_throw`
-//! ([`LUA_THROW`]). On a crash it writes a minidump and a text report into
+//! the process's unhandled-exception filter and four hooks of its own —
+//! places no other module checks or patches ([`CHECKS`]): the message bus
+//! after its first instructions ([`BUS_HOOK`]), the delivery to one listener
+//! ([`DIRECT_CALL`]), the same from the delayed queue ([`QUEUE_HOOK`]) and
+//! `luaD_throw` ([`LUA_THROW`]). On a crash it writes a minidump and a text report into
 //! `_doctor_toolkit/crashes/` of the game folder — the only folder it
 //! writes to. On another build it installs nothing.
 //!
@@ -21,7 +22,11 @@
 //!   the same one;
 //! - [`function_start`]: the start of the function around an address, by
 //!   the padding the compiler left between functions;
+//! - [`inspect`]: what the module reads from the memory of the game for a
+//!   report — the calls of Lua, who gets a message, the delayed messages;
 //! - [`Report`]: the text report, parsed back for the tools.
+
+pub mod inspect;
 
 use crate::edition::Check;
 
@@ -42,9 +47,10 @@ pub const CONTEXT_FILE: &str = "context.txt";
 pub const TEST_FILE: &str = "crash-now.txt";
 /// Kinds of a crash on purpose: a read of address 0x14 from the message
 /// bus hook on a thread of the game, a call of an address outside every
-/// module (`0x6E756F7B`, the known crash) from the same place, and a read
-/// of address 0 on the module's own thread.
-pub const TEST_KINDS: [&str; 3] = ["read", "jump", "thread"];
+/// module (`0x6E756F7B`, the known crash) from the same place, a read of
+/// address 0 on the module's own thread, and calls without an end from the
+/// message bus hook until the stack of the game's thread is full.
+pub const TEST_KINDS: [&str; 4] = ["read", "jump", "thread", "stack"];
 /// Start of the names of a report's files: `crash-YYYYMMDD-HHMMSS.txt` and
 /// `.dmp` (UTC); a second report of the same second is
 /// `crash-YYYYMMDD-HHMMSS-2.txt` and so on.
@@ -77,6 +83,36 @@ pub const LUA_THROW: u32 = 0x0063_5A80;
 pub const LUA_THROW_BYTES: [u8; 5] = [0x8B, 0x41, 0x50, 0x85, 0xC0];
 pub const LUA_THROW_RETURN: u32 = 0x0063_5A85;
 
+/// The delivery of a message to one listener (`0x00408BF0(message, listener,
+/// force)`): `call 0x00407D70`, the search for the record of the message,
+/// after the listener was found to be there and switched on. The message is
+/// in `EBP`, the listener in `EDI`; on the stack the caller's `ESI`, `EBX`,
+/// `EBP`, `EDI` and the return address. The module replaces the target of
+/// this call, so a message without a record still crashes where it does
+/// without the module (`0x00408C1C`), and is in the report.
+pub const DIRECT_CALL: u32 = 0x0040_8C15;
+pub const DIRECT_CALL_TARGET: u32 = 0x0040_7D70;
+/// Return addresses of the wrappers of that delivery (`0x00408B80`,
+/// `0x00408BB0`, `0x00408C70`): the place that sent the message is their
+/// caller, seven words above.
+pub const DIRECT_WRAPPERS: [u32; 3] = [0x0040_8BAB, 0x0040_8BDD, 0x0040_8C9F];
+/// Where the delivery returns to in `0x00440590` when the delay is not above
+/// zero: that function keeps its frame in `EBP`.
+pub const DIRECT_AT_ONCE: u32 = 0x0044_05DA;
+/// Where the delivery returns to in the loop that gives a message to every
+/// component of an object (`0x00482A50`), and where that returns to in the
+/// handler every object has from `Base` (`0x0046C6A0`, the only caller): the
+/// same message once more for each part, with the listener of the object in
+/// `ESI`.
+pub const DIRECT_COMPONENT: u32 = 0x0048_2A8B;
+pub const DIRECT_COMPONENTS: u32 = 0x0046_C6DC;
+/// The delayed queue taking an entry whose time has come (`0x00440760`):
+/// `mov ecx, [edi+8]; test ecx, ecx` — the listener it is for, in `EDI` the
+/// entry. The next instructions test those flags.
+pub const QUEUE_HOOK: u32 = 0x0044_07C4;
+pub const QUEUE_HOOK_BYTES: [u8; 5] = [0x8B, 0x4F, 0x08, 0x85, 0xC9];
+pub const QUEUE_HOOK_RETURN: u32 = 0x0044_07C9;
+
 /// The places the crash module checks before it installs anything (after
 /// the PE header, [`crate::edition::check_with`]).
 pub const CHECKS: &[Check] = &[
@@ -92,6 +128,39 @@ pub const CHECKS: &[Check] = &[
             0x8B, 0x41, 0x50, 0x85, 0xC0, 0x74, 0x11, 0x89, 0x50, 0x44, 0x8B, 0x41, 0x50, 0x6A,
             0x01, 0x83, 0xC0, 0x04, 0x50, 0xE8, 0xB4, 0xB0, 0x56, 0x00,
         ],
+    },
+    Check {
+        address: 0x0040_8C11,
+        what: "delivery to one listener: the message in EBP and the listener in EDI when the record of the message is looked for",
+        bytes: &[0x53, 0x56, 0x8B, 0xCD, 0xE8, 0x56, 0xF1, 0xFF, 0xFF],
+    },
+    Check {
+        address: 0x0046_C6C9,
+        what: "an object gives a message to its components: its listener in ESI",
+        bytes: &[
+            0x8B, 0x54, 0x24, 0x0C, 0x57, 0x8B, 0x7E, 0xF8, 0x52, 0x50, 0x8B, 0x46, 0xFC, 0x50,
+            0xE8,
+        ],
+    },
+    Check {
+        address: 0x0048_2A83,
+        what: "the loop over the components: the number of the component in ESI",
+        bytes: &[
+            0x55, 0x51, 0x52, 0xE8, 0x65, 0x61, 0xF8, 0xFF, 0x83, 0xC4, 0x0C,
+        ],
+    },
+    Check {
+        address: 0x0044_07BA,
+        what: "delayed messages: an entry in EDI — listener +8, hash +0xC, data +0x18",
+        bytes: &[
+            0x8B, 0x4F, 0x18, 0x8B, 0x47, 0x0C, 0x89, 0x4C, 0x24, 0x20, 0x8B, 0x4F, 0x08, 0x85,
+            0xC9, 0x89, 0x44, 0x24, 0x1C,
+        ],
+    },
+    Check {
+        address: 0x0044_0695,
+        what: "delayed messages: the list in use — number +0x16, array +0x18",
+        bytes: &[0x0F, 0xBF, 0x41, 0x16, 0x8B, 0x49, 0x18, 0x8B, 0x34, 0x81],
     },
     Check {
         address: 0x0040_5F40,
@@ -364,6 +433,16 @@ impl Report {
         Some(out)
     }
 
+    /// Whether the report was written to its end. The module saves a report
+    /// part by part and ends it with the section about the minidump; one
+    /// without it is of a game that was stopped meanwhile (or is still being
+    /// written).
+    pub fn is_whole(&self) -> bool {
+        self.sections
+            .last()
+            .is_some_and(|(name, body)| name == "minidump" && !body.is_empty())
+    }
+
     /// The lines of a section.
     pub fn section(&self, name: &str) -> &[String] {
         self.sections
@@ -542,10 +621,13 @@ mod tests {
         let mine = [
             (BUS_HOOK, BUS_HOOK_BYTES.len() as u32),
             (LUA_THROW, LUA_THROW_BYTES.len() as u32),
+            (DIRECT_CALL + 1, 4),
+            (QUEUE_HOOK, QUEUE_HOOK_BYTES.len() as u32),
         ];
         let theirs = crate::edition::CHECKS
             .iter()
-            .chain(crate::render::CHECKS.iter());
+            .chain(crate::render::CHECKS.iter())
+            .chain(crate::platform::CHECKS.iter());
         for check in theirs {
             let (start, end) = (check.address, check.address + check.bytes.len() as u32);
             for (at, len) in mine {
@@ -557,6 +639,18 @@ mod tests {
                 );
             }
         }
+        // The replaced call goes where the module's thunk goes on.
+        let call = &CHECKS
+            .iter()
+            .find(|c| c.address == 0x0040_8C11)
+            .unwrap()
+            .bytes[4..];
+        assert_eq!(call[0], 0xE8);
+        let target = u32::from_le_bytes(call[1..5].try_into().unwrap());
+        assert_eq!((DIRECT_CALL + 5).wrapping_add(target), DIRECT_CALL_TARGET);
+        let entry = CHECKS.iter().find(|c| c.address == 0x0044_07BA).unwrap();
+        let at = (QUEUE_HOOK - entry.address) as usize;
+        assert_eq!(entry.bytes[at..at + 5], QUEUE_HOOK_BYTES);
         for (check, bytes) in [
             (&CHECKS[0], &BUS_HOOK_BYTES[..]),
             (&CHECKS[1], &LUA_THROW_BYTES[..]),
@@ -655,6 +749,9 @@ known: [known-crashes] чтение по адресу 0x14\n\n[streams]\ngf2\\cu
         assert_eq!(s.known, ["[known-crashes] чтение по адресу 0x14"]);
         assert!(s.exception.starts_with("0xC0000005"));
         assert_eq!(report.section("streams"), ["gf2\\cuba.str"]);
+        assert!(!report.is_whole());
+        let ended = format!("{text}\n[minidump]\nfile: crash-20261116-140322.dmp\n");
+        assert!(Report::parse(&ended).unwrap().is_whole());
         assert!(Report::parse("something else").is_none());
     }
 }

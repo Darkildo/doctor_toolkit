@@ -9,11 +9,18 @@
 use std::fmt::Write;
 
 use doctor_toolkit_live::addr;
+use doctor_toolkit_live::crash::inspect::{self, Named, Runs, Waiting};
 use doctor_toolkit_live::crash::{self, SYMBOLS};
 use doctor_toolkit_live::edition::{IMAGE_BASE, NAME};
 
-use crate::hooks::{self, Counted, DISTINCT, ERRORS, RECENT, Sent};
+use crate::hooks::{
+    self, Counted, DIRECT_DISTINCT, DIRECT_RECENT, DISTINCT, Delivered, ERRORS, RECENT, Record,
+    Sent,
+};
 use crate::win::{self, Context, ExceptionRecord, Mem};
+
+/// `STATUS_STACK_OVERFLOW`.
+const STACK_OVERFLOW: u32 = 0xC000_00FD;
 
 /// A loaded module.
 #[derive(Clone, Copy)]
@@ -121,6 +128,8 @@ pub struct Crash<'a> {
     pub record: &'a ExceptionRecord,
     pub context: &'a Context,
     pub thread: u32,
+    /// Where the stack of that thread ends; 0: unknown.
+    pub stack_end: u32,
     pub utc: win::SystemTime,
     pub local: win::SystemTime,
     pub tick: u32,
@@ -434,9 +443,64 @@ fn call_before(m: &mut Mem, ret: u32) -> Option<Option<u32>> {
     found.then_some(None)
 }
 
-fn stack(out: &mut String, m: &mut Mem, modules: &Modules, c: &Context) {
+/// Writes the word `value` of the stack at `esp + offset` when it is a return
+/// address.
+fn return_address(
+    out: &mut String,
+    m: &mut Mem,
+    modules: &Modules,
+    offset: u32,
+    value: u32,
+) -> bool {
+    if modules.of(value).is_none() || !m.executable(value) {
+        return false;
+    }
+    let Some(target) = call_before(m, value) else {
+        return false;
+    };
+    let _ = write!(out, "esp+{offset:#06x} ");
+    described(out, m, modules, value);
+    if let Some(target) = target {
+        let _ = write!(out, "; after call {target:#010x}");
+        name(out, m, target);
+    }
+    out.push('\n');
+    true
+}
+
+/// The other end of a stack that is full of the same calls: who started
+/// them says more than the calls themselves. A section of its own, so what
+/// the player may send of `[stack]` stays what it was.
+fn stack_start(out: &mut String, m: &mut Mem, modules: &Modules, crash: &Crash) {
+    let (esp, end) = (crash.context.words[Context::ESP], crash.stack_end);
+    if crash.record.code != STACK_OVERFLOW || end <= esp {
+        return;
+    }
+    let _ = writeln!(
+        out,
+        "\n[stack start]\n# The stack is full: {} KB in use. Its return addresses from the other end: what led to the calls above.",
+        (end - esp) / 1024
+    );
+    const WORDS: u32 = 1024;
+    const LINES: usize = 24;
+    let mut lines = 0;
+    for i in 1..=WORDS {
+        let at = end.wrapping_sub(i * 4);
+        if at <= esp || lines == LINES {
+            break;
+        }
+        if let Some(value) = m.u32(at)
+            && return_address(out, m, modules, at - esp, value)
+        {
+            lines += 1;
+        }
+    }
+}
+
+fn stack(out: &mut String, m: &mut Mem, modules: &Modules, crash: &Crash) {
     const WORDS: u32 = 2048;
     const LINES: usize = 64;
+    let c = crash.context;
     let esp = c.words[Context::ESP];
     out.push_str("\n[stack]\n");
     out.push_str(
@@ -449,19 +513,9 @@ fn stack(out: &mut String, m: &mut Mem, modules: &Modules, c: &Context) {
             break;
         };
         read = i + 1;
-        if modules.of(value).is_none() || !m.executable(value) {
+        if !return_address(out, m, modules, i * 4, value) {
             continue;
         }
-        let Some(target) = call_before(m, value) else {
-            continue;
-        };
-        let _ = write!(out, "esp+{:#06x} ", i * 4);
-        described(out, m, modules, value);
-        if let Some(target) = target {
-            let _ = write!(out, "; after call {target:#010x}");
-            name(out, m, target);
-        }
-        out.push('\n');
         lines += 1;
         if lines == LINES {
             out.push_str("# (more below: see the minidump)\n");
@@ -471,6 +525,7 @@ fn stack(out: &mut String, m: &mut Mem, modules: &Modules, c: &Context) {
     if read == 0 {
         let _ = writeln!(out, "# The stack at {esp:#010x} cannot be read.");
     }
+    stack_start(out, m, modules, crash);
 
     out.push_str("\n[frames]\n");
     out.push_str(
@@ -577,6 +632,138 @@ fn game(out: &mut String, m: &mut Mem, crash: &Crash, startup: &Startup) {
     }
 }
 
+/// Whether the word `value` is on the stack between `from` and `end`.
+fn on_stack(m: &mut Mem, value: u32, from: u32, end: u32) -> bool {
+    let mut at = from & !3;
+    let end = end.min(at.saturating_add(16 << 20));
+    while at < end {
+        // Up to the end of a page: the next one may not be there.
+        let mut page = [0u8; 4096];
+        let len = (0x1000 - (at & 0xFFF)).min(end - at) as usize;
+        if !m.bytes(at, &mut page[..len]) {
+            return false;
+        }
+        if page[..len]
+            .chunks_exact(4)
+            .any(|w| w == value.to_le_bytes().as_slice())
+        {
+            return true;
+        }
+        at += len as u32;
+    }
+    false
+}
+
+/// One call of Lua: `m01_intro.lua:34 in the function from line 12, called
+/// as OnEnter`.
+fn lua_call(out: &mut String, m: &mut Mem, modules: &Modules, call: &inspect::Call) {
+    match &call.runs {
+        Runs::C(at) => described(out, m, modules, *at),
+        Runs::Script {
+            file,
+            line,
+            defined,
+        } => {
+            out.push_str(
+                file.as_ref()
+                    .map_or("(a script without a file name)", |f| f.as_str()),
+            );
+            if let Some(line) = line {
+                let _ = write!(out, ":{line}");
+            }
+            if *defined == 0 {
+                out.push_str(" in the main chunk");
+            } else {
+                let _ = write!(out, " in the function from line {defined}");
+            }
+        }
+        Runs::Unknown => out.push_str("(cannot be read)"),
+    }
+    if let Some(named) = &call.named {
+        let (kind, text) = match named {
+            Named::Global(t) => ("", t),
+            Named::Field(t) => ("field ", t),
+            Named::Method(t) => ("method ", t),
+            Named::Local(t) => ("local ", t),
+        };
+        let _ = write!(out, ", called as {kind}{}", text.as_str());
+    }
+    if call.tail_calls > 0 {
+        let _ = write!(out, " (after {} tail call(s))", call.tail_calls);
+    }
+}
+
+/// The calls of the Lua state `at`, and of the coroutine it runs.
+fn lua_state(out: &mut String, m: &mut Mem, modules: &Modules, crash: &Crash, what: &str, at: u32) {
+    const INNERMOST: u32 = 24;
+    const OUTERMOST: u32 = 8;
+    let mut at = at;
+    let mut what = what;
+    // A coroutine that runs another one, and so on; few do.
+    for _ in 0..4 {
+        let Some(calls) = inspect::calls(&mut |a, b| m.bytes(a, b), at) else {
+            let _ = writeln!(out, "{what}: the calls cannot be read (state {at:#010x})");
+            return;
+        };
+        if calls.count == 0 {
+            let _ = writeln!(out, "{what}: no script was running");
+            return;
+        }
+        let esp = crash.context.words[Context::ESP];
+        let _ = writeln!(
+            out,
+            "{what}: {} call(s) under way, {}",
+            calls.count,
+            if on_stack(m, at, esp, crash.stack_end) {
+                "run by the thread that crashed"
+            } else {
+                "not run by the thread that crashed"
+            }
+        );
+        for i in 0..calls.count {
+            if i == INNERMOST && calls.count > INNERMOST + OUTERMOST {
+                let _ = writeln!(out, "# ({} more)", calls.count - INNERMOST - OUTERMOST);
+            }
+            if i >= INNERMOST && i + OUTERMOST < calls.count {
+                continue;
+            }
+            let _ = write!(out, "{:>3}  ", i + 1);
+            match calls.call(&mut |a, b| m.bytes(a, b), i) {
+                Some(call) => lua_call(out, m, modules, &call),
+                None => out.push_str("(cannot be read)"),
+            }
+            out.push('\n');
+        }
+        let Some(coroutine) = calls.coroutine(&mut |a, b| m.bytes(a, b)) else {
+            return;
+        };
+        at = coroutine;
+        what = "coroutine";
+    }
+}
+
+/// Which scripts and functions were running.
+fn lua_calls(out: &mut String, m: &mut Mem, modules: &Modules, crash: &Crash) {
+    out.push_str("\n[lua stack]\n");
+    let Some(manager) = m.ptr(addr::LUA_MANAGER) else {
+        out.push_str("# No Lua yet.\n");
+        return;
+    };
+    out.push_str(
+        "# The calls of Lua when the game crashed, innermost first (a script: file, line, function; a function of the game: address).\n",
+    );
+    match m.ptr(manager + addr::LUA_MANAGER_STATE) {
+        Some(state) => lua_state(out, m, modules, crash, "scripts", state),
+        None => out.push_str("scripts: no state of Lua yet\n"),
+    }
+    // The state the game makes when it starts runs no script of the game.
+    if let Some(state) = m.ptr(manager + addr::LUA_MANAGER_STATE + 4)
+        && inspect::calls(&mut |a, b| m.bytes(a, b), state).is_none_or(|c| c.count > 0)
+    {
+        lua_state(out, m, modules, crash, "start-up state", state);
+    }
+}
+
 fn lua_errors(out: &mut String, crash: &Crash) {
     out.push_str("\n[lua errors]\n");
     if hooks::INSTALLED.load(std::sync::atomic::Ordering::Relaxed) & 2 == 0 {
@@ -620,7 +807,9 @@ fn lua_errors(out: &mut String, crash: &Crash) {
     }
 }
 
-fn sent(out: &mut String, m: &mut Mem, modules: &Modules, crash: &Crash, s: &Sent, count: u32) {
+/// `-0.012 s  #7  0xc2010fb7 iMsgStreamBeginLoad  x3`: how the line of a
+/// message starts.
+fn message(out: &mut String, crash: &Crash, s: &Sent, count: u32) {
     ago(out, crash.tick, s.tick);
     let _ = write!(out, "  #{}  {:#010x}", s.seq, s.hash);
     if let Some(n) = crash::engine_message(s.hash) {
@@ -629,6 +818,10 @@ fn sent(out: &mut String, m: &mut Mem, modules: &Modules, crash: &Crash, s: &Sen
     if count > 1 {
         let _ = write!(out, "  x{count}");
     }
+}
+
+fn sent(out: &mut String, m: &mut Mem, modules: &Modules, crash: &Crash, s: &Sent, count: u32) {
+    message(out, crash, s, count);
     let _ = write!(
         out,
         "  data {:#010x}  thread {:#x}  from ",
@@ -646,8 +839,11 @@ fn messages(out: &mut String, m: &mut Mem, modules: &Modules, crash: &Crash) {
     }
     // Copied out first: naming the senders takes time, and the game's
     // other threads still send.
-    let mut recent = [Sent::default(); RECENT];
-    let mut distinct = [Counted::default(); DISTINCT];
+    let mut recent = [Sent::NONE; RECENT];
+    let mut distinct = [Counted {
+        last: Sent::NONE,
+        count: 0,
+    }; DISTINCT];
     let Some(total) = hooks::BUS.with(5_000_000, |bus| {
         recent = bus.recent;
         distinct = bus.distinct;
@@ -671,6 +867,144 @@ fn messages(out: &mut String, m: &mut Mem, modules: &Modules, crash: &Crash) {
     distinct.sort_unstable_by_key(|c| std::cmp::Reverse(c.last.seq));
     for c in distinct.iter().filter(|c| c.count != 0).take(96) {
         sent(out, m, modules, crash, &c.last, c.count);
+    }
+}
+
+fn delivered(
+    out: &mut String,
+    m: &mut Mem,
+    modules: &Modules,
+    crash: &Crash,
+    d: &Delivered,
+    count: u32,
+) {
+    let s = &d.sent;
+    message(out, crash, s, count);
+    let _ = write!(out, "  to {}", d.to.who());
+    if d.to.who() == inspect::Who::Other {
+        let _ = write!(out, " at {:#010x}", d.listener);
+    }
+    if d.parts > 0 {
+        let _ = write!(out, " and {} of its components", d.parts);
+    }
+    let _ = write!(
+        out,
+        "  data {:#010x}  thread {:#x}  from ",
+        s.data, s.thread
+    );
+    if s.caller == 0 {
+        out.push_str("the delayed queue");
+    } else if d.inside {
+        // The same few handlers for every class: the name says nothing.
+        let _ = write!(
+            out,
+            "{:#010x}, the receiver's own handler: who called it was not seen",
+            s.caller
+        );
+    } else {
+        described(out, m, modules, s.caller);
+    }
+    if let Some(sender) = inspect::sender(&mut |a, b| m.bytes(a, b), &d.registers, &d.to) {
+        let _ = write!(out, ", perhaps by {}", sender.who());
+    }
+    out.push('\n');
+}
+
+/// The messages sent to one listener.
+fn direct(out: &mut String, m: &mut Mem, modules: &Modules, crash: &Crash) {
+    out.push_str("\n[direct messages]\n");
+    let installed = hooks::INSTALLED.load(std::sync::atomic::Ordering::Relaxed);
+    if installed & 4 == 0 {
+        out.push_str("# Not recorded: the delivery to one listener is not hooked.\n");
+        return;
+    }
+    if installed & 8 == 0 {
+        out.push_str("# Without those of the delayed queue: it is not hooked.\n");
+    }
+    // Copied out first, as those of the bus.
+    let mut recent = [Delivered::NONE; DIRECT_RECENT];
+    let mut distinct = [Counted {
+        last: Delivered::NONE,
+        count: 0,
+    }; DIRECT_DISTINCT];
+    let Some(total) = hooks::DIRECT.with(5_000_000, |log| {
+        recent = log.recent;
+        distinct = log.distinct;
+        log.seq
+    }) else {
+        out.push_str("# Not read: the table was busy (the crash came inside its hook).\n");
+        return;
+    };
+    let _ = writeln!(
+        out,
+        "# {total} message(s) sent to one listener since the game started. After the name: the receiver as it was then (class, GUID), data, thread, sender (the place in the code; the object is a guess from its registers)."
+    );
+    let _ = writeln!(
+        out,
+        "# The last {DIRECT_RECENT} in order, newest first (what an object passed to its components without a delivery the module saw is only in the second list):"
+    );
+    recent.sort_unstable_by_key(|d| std::cmp::Reverse(d.sent.seq));
+    for d in recent.iter().filter(|d| d.sent.seq != 0) {
+        delivered(out, m, modules, crash, d, 1);
+    }
+    out.push_str(
+        "# Each message once, by its last send, newest first (xN: times sent, to any receiver):\n",
+    );
+    distinct.sort_unstable_by_key(|c| std::cmp::Reverse(c.last.sent.seq));
+    for c in distinct.iter().filter(|c| c.count != 0).take(64) {
+        delivered(out, m, modules, crash, &c.last, c.count);
+    }
+}
+
+/// The messages that wait for their time.
+fn pending(out: &mut String, m: &mut Mem) {
+    const SHOWN: usize = 24;
+    out.push_str("\n[pending messages]\n");
+    let mut soonest = [Waiting::default(); SHOWN];
+    let Some(queue) = inspect::queue(&mut |a, b| m.bytes(a, b), &mut soonest) else {
+        out.push_str("# No queue of delayed messages yet.\n");
+        return;
+    };
+    out.push_str(
+        "# Messages sent with a delay whose time had not come, the soonest first: time left (of the game's clock), hash and name, receiver, data. Who sent them is not kept by the game.\n",
+    );
+    let _ = writeln!(
+        out,
+        "waiting: {}, places in the queue: {}",
+        queue.count, queue.places
+    );
+    let now = m.u32(addr::SIM_TIME_MS).unwrap_or(0);
+    for w in &soonest[..queue.read] {
+        let left = i64::from(w.due) - i64::from(now);
+        let _ = write!(
+            out,
+            "{}{}.{:03} s  {:#010x}",
+            if left < 0 { '-' } else { '+' },
+            left.abs() / 1000,
+            left.abs() % 1000,
+            w.hash
+        );
+        if let Some(n) = crash::engine_message(w.hash) {
+            let _ = write!(out, " {n}");
+        }
+        out.push_str("  to ");
+        if w.listener == 0 {
+            out.push_str("everyone");
+        } else {
+            let object = w.listener.wrapping_sub(addr::OBJECT_LISTENER);
+            match inspect::Identity::read(&mut |a, b| m.bytes(a, b), object).map(|o| o.who()) {
+                Some(inspect::Who::Other) | None => {
+                    let _ = write!(out, "(not an object of SimGroup) at {:#010x}", w.listener);
+                }
+                Some(who) => {
+                    let _ = write!(out, "{who}");
+                }
+            }
+        }
+        let _ = writeln!(out, "  data {:#010x}", w.data);
+    }
+    if queue.count as usize > queue.read {
+        let _ = writeln!(out, "# ({} more)", queue.count as usize - queue.read);
     }
 }
 
@@ -785,9 +1119,12 @@ fn modules_section(out: &mut String, modules: &Modules) {
     }
 }
 
-/// Writes the whole report but its last section (the minidump is written
-/// after the text is safe on the disk).
-pub fn write(out: &mut String, crash: &Crash, startup: &Startup) {
+/// Writes the report but its last section (the minidump is written after the
+/// text is safe on the disk). `save` is called with the text so far when a
+/// part of it is ready: first with the exception, the registers and the
+/// stack, which need the least of the memory of the game — should reading
+/// the rest go wrong, that much is on the disk.
+pub fn write(out: &mut String, crash: &Crash, startup: &Startup, save: &mut dyn FnMut(&str)) {
     let mut m = Mem::default();
     let modules = Modules::read(&mut m);
     let _ = writeln!(out, "{} on {NAME}", startup.version);
@@ -801,11 +1138,18 @@ pub fn write(out: &mut String, crash: &Crash, startup: &Startup) {
     }
     exception(out, &mut m, &modules, crash);
     registers(out, &mut m, &modules, crash.context);
-    stack(out, &mut m, &modules, crash.context);
+    stack(out, &mut m, &modules, crash);
+    save(out);
     game(out, &mut m, crash, startup);
+    lua_calls(out, &mut m, &modules, crash);
     lua_errors(out, crash);
     messages(out, &mut m, &modules, crash);
+    save(out);
+    direct(out, &mut m, &modules, crash);
+    pending(out, &mut m);
+    save(out);
     streams(out, &mut m);
     mods(out, startup);
     modules_section(out, &modules);
+    save(out);
 }

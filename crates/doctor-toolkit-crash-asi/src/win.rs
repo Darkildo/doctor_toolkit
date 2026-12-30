@@ -95,6 +95,8 @@ pub type MiniDumpWriteDump = unsafe extern "system" fn(
 ) -> i32;
 
 pub const MEM_COMMIT: u32 = 0x1000;
+/// Memory of a loaded module: it stays while the module does.
+pub const MEM_IMAGE: u32 = 0x0100_0000;
 pub const PAGE_NOACCESS: u32 = 0x01;
 pub const PAGE_GUARD: u32 = 0x100;
 pub const PAGE_EXECUTE_READWRITE: u32 = 0x40;
@@ -125,6 +127,14 @@ unsafe extern "system" {
     ) -> usize;
     pub fn VirtualProtect(address: *mut c_void, size: usize, new: u32, old: *mut u32) -> i32;
     pub fn FlushInstructionCache(process: Handle, address: *const c_void, size: usize) -> i32;
+    pub fn ReadProcessMemory(
+        process: Handle,
+        address: *const c_void,
+        out: *mut c_void,
+        len: usize,
+        read: *mut usize,
+    ) -> i32;
+    pub fn SetThreadStackGuarantee(bytes: *mut u32) -> i32;
     pub fn GetCurrentProcess() -> Handle;
     pub fn GetCurrentProcessId() -> u32;
     pub fn GetCurrentThreadId() -> u32;
@@ -177,9 +187,18 @@ unsafe extern "system" {
     pub fn GetFileAttributesW(name: *const u16) -> u32;
 }
 
-/// Whether `[address, address + len)` is committed, readable memory; the
-/// region it starts in and that region's protection.
-fn region(address: u32) -> Option<(usize, usize, u32)> {
+/// A region of committed, readable memory.
+#[derive(Default, Clone, Copy)]
+struct Region {
+    start: usize,
+    end: usize,
+    protect: u32,
+    /// Of a loaded module.
+    image: bool,
+}
+
+/// The region `address` lies in, when it can be read.
+fn region(address: u32) -> Option<Region> {
     if address < 0x1_0000 {
         return None;
     }
@@ -200,11 +219,12 @@ fn region(address: u32) -> Option<(usize, usize, u32)> {
     {
         return None;
     }
-    Some((
-        info.base_address,
-        info.base_address.saturating_add(info.region_size),
-        info.protect,
-    ))
+    Some(Region {
+        start: info.base_address,
+        end: info.base_address.saturating_add(info.region_size),
+        protect: info.protect,
+        image: info.kind == MEM_IMAGE,
+    })
 }
 
 /// What `VirtualQuery` says about the region of an address.
@@ -221,12 +241,62 @@ pub fn query(address: u32) -> Option<MemoryBasicInformation> {
     (got != 0).then_some(info)
 }
 
+/// Copies the process's memory; `false` when a part of it is not there.
+fn copy(address: u32, out: &mut [u8]) -> bool {
+    let mut got = 0usize;
+    // SAFETY: the system checks the source; `out` is ours.
+    let ok = unsafe {
+        ReadProcessMemory(
+            GetCurrentProcess(),
+            address as usize as *const c_void,
+            out.as_mut_ptr().cast(),
+            out.len(),
+            &mut got,
+        )
+    };
+    ok != 0 && got == out.len()
+}
+
+/// The stack of this thread: its lowest address so far and its end.
+pub fn stack() -> (u32, u32) {
+    let (end, low): (u32, u32);
+    // SAFETY: two fields of the TEB of this thread.
+    unsafe {
+        std::arch::asm!(
+            "mov {end}, fs:[4]",
+            "mov {low}, fs:[8]",
+            end = out(reg) end,
+            low = out(reg) low,
+            options(nostack, readonly, preserves_flags)
+        )
+    };
+    (low, end)
+}
+
 /// Reads the process's memory, checking each range first (one
-/// `VirtualQuery` per region, remembered).
-#[derive(Default)]
+/// `VirtualQuery` per region, remembered). The other threads of the game run
+/// on while a report is written and may give memory back between the check
+/// and the read, so only modules are read directly: the rest is copied by
+/// the system, which fails where a read would fault — a page at a time, for
+/// the copy costs Wine a call of its server.
 pub struct Mem {
-    /// Last region found readable, and its protection.
-    ok: (usize, usize, u32),
+    /// Last region found readable.
+    ok: Region,
+    /// Address of the page in `page`; 0: none.
+    at: u32,
+    page: [u8; PAGE as usize],
+}
+
+const PAGE: u32 = 0x1000;
+
+impl Default for Mem {
+    fn default() -> Self {
+        Self {
+            ok: Region::default(),
+            at: 0,
+            page: [0; PAGE as usize],
+        }
+    }
 }
 
 impl Mem {
@@ -239,13 +309,13 @@ impl Mem {
             return false;
         }
         while at < end {
-            if !(at >= self.ok.0 && at < self.ok.1) {
+            if !(at >= self.ok.start && at < self.ok.end) {
                 match region(at as u32) {
                     Some(r) => self.ok = r,
                     None => return false,
                 }
             }
-            at = self.ok.1;
+            at = self.ok.end;
         }
         true
     }
@@ -254,7 +324,41 @@ impl Mem {
         if !self.check(address, out.len()) {
             return false;
         }
-        // SAFETY: the range is committed and readable (checked above).
+        if !self.ok.image {
+            let offset = (address % PAGE) as usize;
+            if offset + out.len() > PAGE as usize {
+                return copy(address, out);
+            }
+            if self.at != address - address % PAGE {
+                self.at = 0;
+                if !copy(address - address % PAGE, &mut self.page) {
+                    return copy(address, out);
+                }
+                self.at = address - address % PAGE;
+            }
+            out.copy_from_slice(&self.page[offset..offset + out.len()]);
+            return true;
+        }
+        // SAFETY: the range is committed and readable (checked above) and
+        // belongs to a module.
+        unsafe {
+            std::ptr::copy_nonoverlapping(
+                address as usize as *const u8,
+                out.as_mut_ptr(),
+                out.len(),
+            )
+        };
+        true
+    }
+
+    /// The same for memory the caller knows to stay while it reads: without
+    /// the copy by the system, which costs Wine a call of its server.
+    pub fn bytes_that_stay(&mut self, address: u32, out: &mut [u8]) -> bool {
+        if !self.check(address, out.len()) {
+            return false;
+        }
+        // SAFETY: the range is committed and readable (checked above) and,
+        // says the caller, stays so.
         unsafe {
             std::ptr::copy_nonoverlapping(
                 address as usize as *const u8,
@@ -286,7 +390,7 @@ impl Mem {
 
     /// Whether `address` is readable memory the processor may run.
     pub fn executable(&mut self, address: u32) -> bool {
-        self.check(address, 1) && self.ok.2 & PAGE_EXECUTABLE != 0
+        self.check(address, 1) && self.ok.protect & PAGE_EXECUTABLE != 0
     }
 }
 
@@ -359,5 +463,43 @@ impl<T> Spin<T> {
         let out = f(unsafe { &mut *self.value.get() });
         self.held.store(false, Ordering::Release);
         Some(out)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn VirtualAlloc(at: *mut c_void, size: usize, kind: u32, protect: u32) -> *mut c_void;
+        fn VirtualFree(at: *mut c_void, size: usize, kind: u32) -> i32;
+    }
+
+    #[test]
+    fn memory_that_goes_away_between_the_check_and_the_read_is_no_fault() {
+        // SAFETY: two pages of our own, taken away below; the addresses stay
+        // ours, so nothing else can come to lie there.
+        let at = unsafe { VirtualAlloc(std::ptr::null_mut(), 0x2000, 0x3000, 4) };
+        let address = at as usize as u32;
+        let mut m = Mem::default();
+        assert_eq!(m.u32(address), Some(0));
+        // SAFETY: as above.
+        unsafe { std::ptr::write_bytes((at as *mut u8).add(0xFFE), 7, 4) };
+        // Over the end of a page, and on the next one.
+        assert_eq!(m.u32(address + 0xFFE), Some(0x0707_0707));
+        assert_eq!(m.u32(address + 0x1000), Some(0x0707));
+        // SAFETY: as above.
+        assert_ne!(unsafe { VirtualFree(at, 0x2000, 0x4000) }, 0);
+        // The region is remembered as readable, a read of it would fault.
+        // Windows does not make the copy; Wine reads the pages it keeps
+        // behind the addresses as zeros.
+        assert!(matches!(m.u32(address), None | Some(0)));
+        assert_eq!(Mem::default().u32(address), None);
+        assert_eq!(m.u32(0x14), None);
+        assert_eq!(m.u32(u32::MAX - 1), None);
+        let (low, end) = stack();
+        let here = std::ptr::from_ref(&low) as usize as u32;
+        assert!(low <= here && here < end);
     }
 }

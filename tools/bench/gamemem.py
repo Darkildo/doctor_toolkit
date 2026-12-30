@@ -18,6 +18,11 @@ SOCKET OP [ARGS...]`, one per connection) are:
     words LO HI         aligned words with a value in LO..HI (hexadecimal;
                         who points into these addresses), "address value"
     bytes ADDRESS SIZE  bytes of the game (hexadecimal ADDRESS), as hexadecimal
+    heap                the game's own heap as JSON: used, free and untouched
+                        bytes of every block, large blocks taken from the
+                        system past it, small pools (game-bench.md §157)
+    lists               how full the six draw lists are, "kind count capacity";
+                        what does not fit is not drawn (game-bench.md §157)
     watch ADDRESS[,ADDRESS...] SECONDS [SIZE]
                         the instructions that read or write these words while
                         the game runs (tools/bench/watch.py)
@@ -161,12 +166,103 @@ def read_matrices(pid, addrs):
     return out
 
 
+def draw_lists(pid):
+    """The draw lists of *(*0x012233A8 + 4): 0x6A0 bytes each from +0x1230,
+    the capacity at +0x34 and the count at +0x38 (0x004C4BA0 adds)."""
+    with open(f"/proc/{pid}/mem", "rb", buffering=0) as mem:
+        word = lambda at: struct.unpack("<I", read(mem, at, 4))[0]
+        first = word(word(0x012233A8) + 4) + 0x1230
+        rows = [(kind, word(first + kind * 0x6A0 + 0x38), word(first + kind * 0x6A0 + 0x34)) for kind in range(6)]
+    return "".join("%d %d %d\n" % row for row in rows)
+
+
+def heap(pid):
+    """Walk of the game's heap, as JSON.
+
+    The allocator is EA's PPMalloc at *0x01131610: a list of cores at +0x460
+    (first chunk, size, reserved size, next at +0x18), chunks with the size of
+    the previous one and their own size; bit 0 of a size says that the
+    previous chunk is in use. The game is stopped while its cores are copied.
+    """
+
+    def u32(data, offset=0):
+        return struct.unpack_from("<I", data, offset)[0]
+
+    os.kill(pid, signal.SIGSTOP)
+    try:
+        with open(f"/proc/{pid}/mem", "rb", buffering=0) as mem:
+            at = u32(read(mem, 0x01131610, 4))
+            head = read(mem, at, 0x520)
+            cores, core = [], u32(head, 0x460)
+            while core != at + 0x448 and len(cores) < 200:
+                h = read(mem, core, 0x20)
+                size = u32(h, 4)
+                parts = [read(mem, a, min(16 << 20, core + size - a)) for a in range(core, core + size, 16 << 20)]
+                cores.append((core, u32(h, 0), size, u32(h, 8), b"".join(parts)))
+                core = u32(h, 0x18)
+            pools = []
+            for q in sorted(set(struct.unpack("<128I", read(mem, 0x01131690, 512))) - {0}):
+                item, start, end, first = struct.unpack("<4I", read(mem, q, 16))
+                data = read(mem, start, end - start)
+                free = 0
+                while first and free * item < end - start:
+                    free += 1
+                    first = u32(data, first - start)
+                pools.append({"item": item, "count": (end - start) // item, "free": free})
+    finally:
+        os.kill(pid, signal.SIGCONT)
+    top_at = u32(head, 0x440)
+    out = []
+    for core, start, size, reserved, data in cores:
+        w = memoryview(data[: len(data) // 4 * 4]).cast("I")
+        i = (start - core) // 4
+        used = free = nused = nfree = top = 0
+        largest, bad = [], None
+        chunk = w[i + 1] & 0x7FFFFFF8
+        while chunk != 8:  # the fence at the end of a core
+            j = i + chunk // 4
+            if chunk < 16 or j + 1 >= len(w):
+                bad = hex(core + i * 4)
+                break
+            following = w[j + 1]
+            if core + i * 4 == top_at:
+                top = chunk
+            elif following & 1:
+                used += chunk
+                nused += 1
+            else:
+                free += chunk
+                nfree += 1
+                largest.append(chunk)
+            i, chunk = j, following & 0x7FFFFFF8
+        out.append(
+            {
+                "at": hex(core),
+                "size": size,
+                "reserved": reserved,
+                "used": used,
+                "free": free,
+                "top": top,
+                "nused": nused,
+                "nfree": nfree,
+                "largest": sorted(largest, reverse=True)[:3],
+                "bad": bad,
+            }
+        )
+    direct = {"count": u32(head, 0x488), "bytes": u32(head, 0x48C)}  # blocks taken past the cores (0x00648610)
+    return json.dumps({"cores": out, "direct": direct, "pools": pools}) + "\n"
+
+
 def handle(pid, request):
     op = request[0]
     if op == "scan":
         centre = [float(v) for v in request[1].split(",")]
         radius = float(request[2]) if len(request) > 2 else 30.0
         return "".join(f"{a:#x} {x:.3f} {y:.3f} {z:.3f} {uy:.4f}\n" for a, x, y, z, uy in scan(pid, centre, radius))
+    if op == "heap":
+        return heap(pid)
+    if op == "lists":
+        return draw_lists(pid)
     if op == "bytes":
         with open(f"/proc/{pid}/mem", "rb", buffering=0) as mem:
             return read(mem, int(request[1], 16), int(request[2])).hex() + "\n"

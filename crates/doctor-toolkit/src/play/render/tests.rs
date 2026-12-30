@@ -301,3 +301,23 @@ fn distant_shadow_experiment_runs_only_without_merging() {
         Mode::Off
     );
 }
+
+/// A launch that was stopped has left its crash report in the mirror: the
+/// next one takes the mirror away, not the report.
+#[test]
+fn the_reports_of_a_stopped_launch_outlive_its_mirror() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let Some(mirror) = laa_dir(root) else {
+        return;
+    };
+    let name = "crash-20261116-125500.txt";
+    let from = crate::crash::dir(&mirror.join("game"));
+    fs::create_dir_all(&from).unwrap();
+    fs::write(from.join(name), "a report").unwrap();
+    assert!(remove_stale_mirror(root).unwrap());
+    assert!(!mirror.exists());
+    let kept = crate::crash::dir(root).join(name);
+    assert_eq!(fs::read_to_string(kept).unwrap(), "a report");
+    assert!(!remove_stale_mirror(root).unwrap());
+}

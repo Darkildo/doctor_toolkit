@@ -339,13 +339,16 @@ pub fn laa_dir(root: &Path) -> Option<PathBuf> {
     Some(dir.with_file_name(format!("{name}-laa")))
 }
 
-/// Removes the mirror of an earlier launch. Returns whether there was one.
+/// Removes the mirror of an earlier launch. Returns whether there was one. A
+/// launch that was stopped has not collected its crash reports: they go to
+/// the game folder first.
 pub fn remove_stale_mirror(root: &Path) -> Result<bool> {
     let Some(dir) = laa_dir(root) else {
         return Ok(false);
     };
     let found = std::fs::symlink_metadata(&dir).is_ok();
     if found {
+        crate::crash::rescue_from(&dir.join("game"), root);
         std::fs::remove_dir_all(&dir).map_err(|e| Error::io(&dir, e))?;
     }
     Ok(found)

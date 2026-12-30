@@ -68,7 +68,8 @@ impl CrashWatch {
     }
 
     /// Looks for a new report (at most every two seconds; `now` skips the
-    /// wait, for the moment the game exits). Returns it once.
+    /// wait, for the moment the game exits). Returns it once, when the module
+    /// is done with it.
     pub fn poll(&mut self, now: bool) -> Option<&CrashReport> {
         if !now && self.checked.elapsed() < INTERVAL {
             return None;
@@ -76,7 +77,11 @@ impl CrashWatch {
         self.checked = Instant::now();
         self.last = crash::last(&self.root);
         let name = self.last.as_ref().map(|r| r.name.clone());
-        if name.is_some() && name != self.told {
+        let writing = self
+            .last
+            .as_ref()
+            .is_some_and(CrashReport::is_being_written);
+        if name.is_some() && name != self.told && (now || !writing) {
             self.told = name;
             return self.last.as_ref();
         }
@@ -247,6 +252,9 @@ known: [known-crashes] падение при `-stream` с двумя и боле
         assert!(watch.poll(true).is_none());
         std::fs::write(crashes.join("crash-20261116-130000.txt"), REPORT).unwrap();
         // Not looked at before the interval passed.
+        assert!(watch.poll(false).is_none());
+        // Nor announced while the module writes it.
+        watch.checked -= INTERVAL;
         assert!(watch.poll(false).is_none());
         let new = watch.poll(true).expect("the new report");
         assert_eq!(new.name, "crash-20261116-130000");

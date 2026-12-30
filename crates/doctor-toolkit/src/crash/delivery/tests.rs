@@ -80,6 +80,38 @@ fn grant_before_example(q: &Queue) {
     .unwrap()
 }
 
+/// The sections about scripts, receivers and waiting messages are for the
+/// player and the author of the mod: what is sent does not know them.
+#[test]
+fn the_sections_about_scripts_and_receivers_are_not_sent() {
+    let more = TEXT.replace(
+        "[lua errors]",
+        "[stack start]\nesp+0x0ff0 0x00401000 godfather2.exe+0x00001000\n\n\
+         [lua stack]\nscripts: 1 call(s) under way, run by the thread that crashed\n  \
+         1  secret_mod.lua:3 in the function from line 1, called as OnEnter\n\n[lua errors]",
+    );
+    let more = more.replace(
+        "[streams]",
+        "[direct messages]\n-0.001 s  #6  0x12345678  to TriggerBox \
+         53cdb758d1dee3c1444f43544f52544b  data 0x00000000  thread 0x24  from 0x00408c1a\n\n\
+         [pending messages]\nwaiting: 1, places in the queue: 1024\n\
+         +6.799 s  0x23456789  to everyone  data 0x00000000\n\n[streams]",
+    );
+    let old = Report::parse(TEXT).unwrap();
+    let new = Report::parse(&more).unwrap();
+    assert_eq!(new.section("lua stack").len(), 2);
+    assert_eq!(new.section("pending messages").len(), 2);
+    assert_eq!(old.summary(), new.summary());
+    for names in [false, true] {
+        let json = |r| {
+            let mut e = serde_json::to_value(game::event(r, names).unwrap()).unwrap();
+            e["event_id"] = serde_json::Value::Null;
+            e
+        };
+        assert_eq!(json(&old), json(&new));
+    }
+}
+
 #[test]
 fn report_parsing_preserves_evidence_but_never_forwards_free_text() {
     let (dir, _) = setup();

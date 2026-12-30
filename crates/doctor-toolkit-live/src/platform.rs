@@ -359,6 +359,12 @@ pub const CLAIMS: &[Claim] = &{
         // doctor_crash.
         code(Crash, crash::BUS_HOOK, crash::BUS_HOOK_BYTES.len() as u32),
         code(Crash, crash::LUA_THROW, crash::LUA_THROW_BYTES.len() as u32),
+        code(Crash, crash::DIRECT_CALL + 1, 4),
+        code(
+            Crash,
+            crash::QUEUE_HOOK,
+            crash::QUEUE_HOOK_BYTES.len() as u32,
+        ),
         // doctor_platform: `PATCHES`.
         code(Platform, addr::START_CALL + 1, 4),
         code(Platform, addr::LUA_MANAGER_CALL + 1, 4),
@@ -917,7 +923,13 @@ mod tests {
         assert_eq!(of(Owner::Platform), PATCHES);
         assert_eq!(
             of(Owner::Crash),
-            [(crate::crash::BUS_HOOK, 6), (crate::crash::LUA_THROW, 5)]
+            [
+                (crate::crash::BUS_HOOK, 6),
+                (crate::crash::LUA_THROW, 5),
+                // The target of a call.
+                (crate::crash::DIRECT_CALL + 1, 4),
+                (crate::crash::QUEUE_HOOK, 5),
+            ]
         );
     }
 

@@ -1645,9 +1645,12 @@ pub mod merge {
         unlock(buffer)
     }
 
-    /// Makes the module's index buffer, when the hooks go in: once, early
-    /// (on the bench a buffer made later, in the first frame of the render
-    /// thread while the level loads, made DXVK fail to allocate and fall).
+    /// Makes the module's index buffer, when the hooks go in: once, and
+    /// while no draw is held back. `CreateIndexBuffer` of DXVK calls
+    /// `AddRef` of the device through the hooked vtable, the hook sends
+    /// what is held back, and a buffer made for that run would be made
+    /// again inside itself until the addresses of the process run out
+    /// (docs/analysis/game-bench.md §156.5).
     /// `false`: there is none, and nothing is joined.
     ///
     /// # Safety

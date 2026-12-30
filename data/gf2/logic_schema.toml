@@ -860,20 +860,37 @@ attrs = [
 [packet.CSACrewComponent]
 hash = "2a484ceb"
 attrs = [
-  { i = 9, pin = "asset", conf = "data", name = "crew_object_effect", name_conf = "data", kind = "guid" },
-  { i = 10, pin = "out", conf = "exe", kind = "string" },
-  { i = 13, pin = "link", conf = "data", kind = "guid" },
-  { i = 14, pin = "link", conf = "data", kind = "guid" },
-  { i = 25, pin = "out", conf = "exe", kind = "string" },
-  { i = 26, pin = "asset", conf = "data", name = "damage50_effect", name_conf = "data", kind = "guid" },
+  { i = 0, pin = "param", name = "specialty_mask", name_conf = "exe", kind = "int" },
+  { i = 1, pin = "param", name = "start_animation", name_conf = "exe", kind = "hash" },
+  { i = 2, pin = "param", name = "loop_animation", name_conf = "exe", kind = "hash" },
+  { i = 3, pin = "param", name = "finish_animation", name_conf = "exe", kind = "hash" },
+  { i = 4, pin = "param", name = "work_duration", name_conf = "exe", kind = "float" },
+  { i = 9, pin = "asset", conf = "data", name = "crew_object_effect", name_conf = "exe", kind = "guid" },
+  { i = 10, pin = "out", conf = "exe", name = "on_success", name_conf = "exe", kind = "string" },
+  { i = 11, pin = "param", name = "options", name_conf = "exe", kind = "int" },
+  { i = 12, pin = "param", name = "bomb_fuse", name_conf = "exe", kind = "float" },
+  { i = 13, pin = "link", conf = "data", name = "success_stim", name_conf = "exe", kind = "guid" },
+  { i = 14, pin = "link", conf = "data", name = "work_stim", name_conf = "guess", kind = "guid" },
+  { i = 15, pin = "param", name = "stand_point", name_conf = "exe", kind = "vec3" },
+  { i = 16, pin = "param", name = "stand_point_2", name_conf = "exe", kind = "vec3" },
+  { i = 17, pin = "param", name = "help_name", name_conf = "exe", kind = "string" },
+  { i = 18, pin = "param", name = "talk_before", name_conf = "exe" },
+  { i = 19, pin = "param", name = "talk_work", name_conf = "exe", kind = "hash" },
+  { i = 20, pin = "param", name = "talk_done", name_conf = "exe", kind = "hash" },
+  { i = 24, pin = "param", name = "prompt", name_conf = "exe", kind = "hash" },
+  { i = 25, pin = "out", conf = "exe", name = "on_finish", name_conf = "exe", kind = "string" },
+  { i = 26, pin = "asset", conf = "data", name = "fire_effect", name_conf = "exe", kind = "guid" },
 ]
 
 [packet.CSADestructible]
 hash = "36cac259"
 attrs = [
-  { i = 2, pin = "link", conf = "data", name = "cash_item", name_conf = "data", kind = "guid" },
-  { i = 6, pin = "out", conf = "exe", kind = "string" },
-  { i = 7, pin = "in", conf = "exe", kind = "string" },
+  { i = 0, pin = "param", name = "bombed_venue", name_conf = "exe", kind = "int" },
+  { i = 1, pin = "param", name = "options", name_conf = "exe", kind = "int" },
+  { i = 2, pin = "link", conf = "data", name = "contents", name_conf = "exe", kind = "guid" },
+  { i = 3, pin = "param", name = "contents_chance", name_conf = "exe", kind = "float" },
+  { i = 6, pin = "out", conf = "exe", name = "bomb_message", name_conf = "exe", kind = "string" },
+  { i = 7, pin = "in", conf = "exe", name = "bomb_confirm", name_conf = "exe", kind = "string" },
 ]
 
 [packet.CSAPhone]

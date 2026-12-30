@@ -4,9 +4,9 @@ status: partial
 confidence: bench
 editions: ["1.0.789.0"]
 stages: [72, 58, 100]
-sources: ["docs/analysis/game-bench.md §130", "docs/analysis/performance.md §9", "docs/analysis/game-bench.md §42", "docs/analysis/resources-in-memory.md §9", "docs/analysis/performance.md §10.5", "docs/analysis/game-bench.md §29", "crates/doctor-toolkit-live/src/profile.rs", "crates/doctor-toolkit-render-asi/src/memory.rs"]
+sources: ["docs/analysis/game-bench.md §157", "docs/analysis/game-bench.md §130", "docs/analysis/performance.md §9", "docs/analysis/game-bench.md §42", "docs/analysis/resources-in-memory.md §9", "docs/analysis/performance.md §10.5", "docs/analysis/game-bench.md §29", "crates/doctor-toolkit-live/src/profile.rs", "crates/doctor-toolkit-render-asi/src/memory.rs"]
 tags: [question, memory, laa]
-updated: 2026-12-30
+updated: 2026-12-31
 ---
 # Указатели выше 2 ГБ в коде игры с LAA
 
@@ -18,9 +18,13 @@ updated: 2026-12-30
 
 В [повторе с обновлёнными модулями](../../analysis/game-bench.md) §130 скрипт `18c220d3` по адресу `0xDCB08660` совпал с исходными 8393 байтами. При телепорте и возврате в том же диапазоне выше 2 ГиБ обнаружены данные метамоделей двух зон. Во всех четырёх точках верхняя часть `MEM_COMMIT` по профилю заняла 384 МиБ, столько же заняла анонимная область в обеих картах Linux вокруг каждого замера. С одним флагом LAA и без него выбранные указатели оставались внизу. На живом пересечении границы одним регионом `MEM_COMMIT` разделение пока не проверено.
 
+**Сравнений, которые ломаются на обычном адресе выше 2 ГиБ, в коде не нашлось** ([стенд](../../analysis/game-bench.md) §157). `research/signed_addresses.py` прошёл весь `exe`: проверок знака адреса и флагов в его старшем бите нет, 95 сравнений со знаком идут с таблицами внутри самого `exe`. Ещё пять циклов ошиблись бы лишь на блоке, который пересекает `0x80000000`; под Wine эти страницы заняты системой. Просмотр не видит адресов, которые только сравнивают и рядом не читают, и адресов из памяти.
+
+Большой мод (Бруклин, охрана, меню) с кучей выше 2 ГиБ прошёл пять с лишним кругов по городу за 258 с, два круга с начатой миссией 3, автосохранение, загрузку и повторное сохранение. Падений нет.
+
 ## Следующий шаг
 
-Проверить долгое прохождение, миссии и сохранения в изолированной копии. Для Windows нужен отдельный прогон.
+Пройти миссию до конца и сыграть дольше пяти минут подряд. Для Windows нужен отдельный прогон.
 
 ## Связанное
 

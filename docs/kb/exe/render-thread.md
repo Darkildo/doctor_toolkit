@@ -6,7 +6,7 @@ editions: ["1.0.789.0"]
 stages: [72, 58, 35]
 sources: ["docs/analysis/renderer.md §1", "docs/analysis/renderer.md §3", "docs/analysis/live-link.md §2", "docs/analysis/live-link.md §12.2", "docs/analysis/live-link.md §12.3", "crates/doctor-toolkit-live/src/addr.rs", "docs/analysis/live-link.md §18.2", "docs/analysis/renderer.md §12", "research/render_commands.py"]
 tags: [exe, render, threads, commands]
-updated: 2026-12-30
+updated: 2026-12-31
 ---
 # Поток рендера и буферы команд кадра
 
@@ -55,7 +55,7 @@ updated: 2026-12-30
 
 ## Что неизвестно
 
-Граница интерфейса в прицеле и роликах, полный учёт вложенных проходов — [вопрос](../questions/render-pass-command-order.md).
+Граница интерфейса в меню, кроме паузы, и на карте. Прицел, ролики и вложенные проходы разобраны — [порядок команд](../questions/render-pass-command-order.md).
 
 ## Подробнее
 

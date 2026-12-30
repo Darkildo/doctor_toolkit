@@ -1,10 +1,14 @@
 """Inspect matrix-only neighbours and pass IDs in a local GF2DRAW1 trace.
 
     python3 research/render_trace_groups.py TRACE.bin [--passes]
+    python3 research/render_trace_groups.py TRACE.bin --compare OTHER.bin ...
 
 Regular traces carry only D3D9 calls and metadata. The optional local
 probe inserts record 0x10D before every SetRenderTarget and Draw* with
 three u32 words (list, pass, command). See docs/analysis/game-bench.md §129.
+`--compare` puts the passes of several such traces side by side; draws of
+a pass list run inside a command (`0x0041FEBA`) count for the outer pass
+(§156).
 No process addresses or shader bytes are written by this script.
 """
 import argparse
@@ -162,11 +166,76 @@ def passes(frame, calls):
                 print(f'{addr:08X}', ordinal, d['args'], stencil, frame.shader_constants(d['ps']))
 
 
+def outer_passes(frame, calls):
+    """Draws of the frame by (list, pass) of the outer walk, in order.
+
+    The inner walk of `0x0041FEBA` runs passes 13-22 of another list and
+    leaves the globals empty: what follows with an empty list still belongs
+    to the command that was running before the inner list came up.
+    """
+    labels, rows, order = {}, {}, []
+    outer = None
+    inner = 0
+    draws = iter(frame.draws)
+    for (ptr, num, _), op, _ in calls:
+        if ptr:
+            if outer and ptr != outer[0] and (ptr == inner or ptr not in labels and 13 <= num <= 22):
+                inner = ptr
+            else:
+                outer = (ptr, num)
+                labels.setdefault(ptr, len(labels) + 1)
+        if op == 37:
+            continue
+        d = next(draws)
+        key = (labels[outer[0]], outer[1]) if outer else ('-', '-')
+        if key not in rows:
+            rows[key] = [0, 0, Counter()]
+            order.append(key)
+        row = rows[key]
+        row[0] += 1
+        row[1] += not ptr or ptr != outer[0]
+        surface = frame.passes[d['pass']]['rt'].get(0)
+        row[2][frame.surface_name(surface) if surface else '-'] += 1
+    return order, rows
+
+
+def compare(paths):
+    results = []
+    for path in paths:
+        raw = path.read_bytes()
+        frame = Frame(raw)
+        _, calls = groups(raw, frame)
+        if not calls:
+            raise ValueError(f'{path}: no 0x10D pass samples')
+        order, rows = outer_passes(frame, calls)
+        results.append(rows)
+        print(f'{path.name}: draws={len(frame.draws)} SetRenderTarget={frame.calls[37]} '
+              f'order={" ".join(f"{a}/{b}" for a, b in order)}')
+    names = sorted({k[1] for rows in results for k in rows if k[1] != '-'})
+    print('pass: draws in each trace (inside inner lists); targets of the last trace that has the pass')
+    for num in names:
+        cells = []
+        targets = Counter()
+        for rows in results:
+            found = [r for k, r in rows.items() if k[1] == num]
+            total = sum(r[0] for r in found)
+            nested = sum(r[1] for r in found)
+            cells.append(f'{total}({nested})' if nested else str(total))
+            if found:
+                targets = sum((r[2] for r in found), Counter())
+        where = ', '.join(f'{t}:{n}' for t, n in targets.most_common(4))
+        print(f'{num:3}', ' '.join(f'{c:>12}' for c in cells), ' ', where)
+
+
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('trace', type=Path)
     parser.add_argument('--passes', action='store_true')
+    parser.add_argument('--compare', type=Path, nargs='+')
     args = parser.parse_args()
+    if args.compare:
+        compare([args.trace, *args.compare])
+        raise SystemExit
     data = args.trace.read_bytes()
     decoded = Frame(data)
     pairs, calls = groups(data, decoded)

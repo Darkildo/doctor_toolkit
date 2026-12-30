@@ -14,7 +14,7 @@ updated: 2026-12-30
 
 Функции и данные `godfather2.exe` по темам. Адреса — виртуальные, издание PC 1.0.789.0.
 
-Заметок: 78 (`known` — 50, `partial` — 28).
+Заметок: 81 (`known` — 50, `partial` — 31).
 
 | Заметка | Статус | Уверенность | Этапы |
 |---|---|---|---|
@@ -30,12 +30,14 @@ updated: 2026-12-30
 | [Части коллизии Havok у объектов мира](collision-parts.md) | known | exe | 72, 47 |
 | [Бой и ИИ людей: решения, чувства, укрытия, точность](combat-ai.md) | partial | exe | 88 |
 | [Перехват падений: фильтр исключений и места модуля](crash-handler.md) | known | bench | 99 |
+| [Работа по специальности: сейфы, бомбы, заборы, двери](crew-work.md) | partial | exe | 72 |
 | [Ролики: секвенсор Trinity](cutscenes-sequencer.md) | partial | exe | 72, 29, 61, 97, 126, 154 |
 | [Устройство Direct3D 9: создание, сброс, цели кадра](d3d-device.md) | known | exe | 72, 58, 59, 114 |
 | [Отладочные средства выпущенной сборки](debug-leftovers.md) | known | exe | 72, 32 |
 | [Диалоги: загрузчики dlg и chv, узлы](dialogues.md) | partial | exe | 72, 75 |
 | [«Взгляд дона» и HUD](don-view.md) | partial | exe | 114, 120 |
 | [Вызовы отрисовки: кто зовёт `DrawIndexedPrimitive`](draw-calls.md) | partial | exe | 101 |
+| [Списки отрисовки: сколько записей помещается](draw-lists.md) | partial | bench | 72 |
 | [Экономика: доход, охрана, кольца, цены](economy.md) | partial | exe | 85, 90 |
 | [Проверка издания: что сверяется](edition-check.md) | known | exe | 72, 34, 46, 58, 59, 99 |
 | [Entity: матрица, видимость, экземпляр модели](entity-matrix.md) | known | exe | 72, 47, 34 |
@@ -49,6 +51,7 @@ updated: 2026-12-30
 | [Показ кадра: цепочка Present](frame-present.md) | known | exe | 72, 58, 59, 114 |
 | [Часы игры: такт, шаг кадра, время симуляции](game-clock.md) | known | exe | 72, 58, 59, 78 |
 | [Файловая система игры, архивы и cmd.txt](game-filesystem.md) | known | exe | 72, 32, 46 |
+| [Куча игры: первый блок, пулы и рост](game-heap.md) | partial | exe | 72 |
 | [Журнал игры: отладочная печать и Lua print](game-journal-print.md) | known | exe | 72, 49 |
 | [Ввод: порт контроллера и карты действий](input-ports.md) | known | exe | 72, 45, 114, 94, 95 |
 | [Захват, запугивание, казни, разговоры: адреса](interactions.md) | partial | exe | 91 |

@@ -27827,9 +27827,9 @@ reader = "0x008DAB90"
 handler = "0x008DC280"
 summary = "Точка действия персонажа. Включение, проверка дистанции и угла, время выполнения и сообщение об успехе. У наследников отдельные слоты могут отличаться."
 update = "Проверка 0x008DAE50 требует включения, дистанции не больше атрибута 12 и угла в пределах атрибута 13. Если в +0x190 уже есть исполнитель, другой персонаж не допускается."
-fires = "При успехе 0x008DC5A0 запускает эффект и вызывает слот +0x1A8 (0x008DB4C0). Если имя сообщения (9) и исполнитель (+0x190) заданы, отправляет сообщение со ссылкой на исполнителя (0x008DB519). Само включение не вызывает успех."
+fires = "Действие начинает игрок: 0x007E3E30 раз в четыре кадра ставит флаг 0x20000, дальше его ведёт автомат PlayerGenericCSASM (0x007C0060), который зовёт слоты +0x150, +0x184, +0x178 и +0x1A0. Он есть и в одиночной игре (game-bench §152). При успехе 0x008DC5A0 запускает эффект и вызывает слот +0x1A8 (0x008DB4C0). Если имя сообщения (9) и исполнитель (+0x190) заданы, отправляет сообщение со ссылкой на исполнителя (0x008DB519). Само включение не вызывает успех."
 open = [
-  "Не прослежено, кто начинает действие и где проверяется срок +0x1AC. Назначение каждой анимации и появление подсказки в кадре не проверены.",
+  "Как сервер сетевой игры подтверждает исполнителя (WaitForAuthority), не прочитано.",
 ]
 
 [[class.GenericCSA.on]]
@@ -27976,6 +27976,7 @@ field = "+0x1B8"
 does = "Предельный угол в градусах. Читатель умножает на π/180. Проверка 0x007F80E0 → 0x007F7F30 сравнивает разность направлений в плоскости XZ с углом, в файлах 90, 145 или 180 градусов."
 addr = "0x008DAB90"
 conf = "exe"
+
 [class.NPCCrewComponent]
 status = "partial"
 ctor = "0x009B17A0"
@@ -28073,6 +28074,310 @@ does = "Пауза после снятия отметки свидетеля. В
 addr = "0x00783A60"
 conf = "exe"
 
+[class.CSACrewComponent]
+status = "partial"
+reader = "0x00789F80"
+handler = "0x00789510"
+summary = "Место работы человека команды в одиночной игре: сейф, щиток, забор, бомба, поджог, выбиваемая дверь, телефон. Навык проверяют маска атрибута 0 и специальность человека. У самого игрока состояния для такого места нет: сетевая игра пользуется другими объектами, ClassCSA (game-bench §152)."
+update = "Своего обновления не найдено. Работу ведёт CrewCommandStateMachine (0x0073CB20) человека команды: дойти до точки 15 или 16, повернуться, анимации 1, 2 и 3."
+fires = "0x00789600 после работы шлёт сообщение 10, сигнал 13 и адресное iMsgCSACrewComponentSuccess своему объекту (0x007897B2). 0x007894B0 ставит бит 0 в +0x50: место сделано, приказа больше нет."
+open = [
+  "Не разобраны атрибуты 5–8 и 21–23, флаги 11 прочитаны не все.",
+]
+
+[[class.CSACrewComponent.on]]
+msg = "iMsgCSACrewComponentVFXShow"
+does = "Показывает оба эффекта места (0x004DF6E0)."
+sends = []
+addr = "0x00789510"
+conf = "exe"
+
+[[class.CSACrewComponent.on]]
+msg = "iMsgCSACrewComponentVFXHide"
+does = "Убирает эффекты места (0x00789420)."
+sends = []
+addr = "0x00789510"
+conf = "exe"
+
+[[class.CSACrewComponent.attr]]
+packet = "CSACrewComponent"
+i = 0
+name = "specialty_mask"
+kind = "flags"
+field = "+0x10"
+does = "Кто может работать: читатель оставляет биты 0xFC. Бит 2 (4) — подрывник, 3 (8) — поджигатель, 4 (16) — медвежатник, 5 (32) — инженер, 6 (64) — медик, 7 (128) — громила. Маску сравнивают со специальностями человека."
+addr = "0x00789F80"
+conf = "exe"
+
+[[class.CSACrewComponent.attr]]
+packet = "CSACrewComponent"
+i = 1
+name = "start_animation"
+kind = "hash"
+field = "+0x2C"
+does = "Анимация начала. Если её нет (двери и телефоны громилы), сразу идёт атрибут 2."
+addr = "0x00789F80"
+conf = "exe"
+
+[[class.CSACrewComponent.attr]]
+packet = "CSACrewComponent"
+i = 2
+name = "loop_animation"
+kind = "hash"
+field = "+0x14"
+does = "Анимация работы, например csa_crew_demo_loop."
+addr = "0x00789F80"
+conf = "exe"
+
+[[class.CSACrewComponent.attr]]
+packet = "CSACrewComponent"
+i = 3
+name = "finish_animation"
+kind = "hash"
+field = "+0x30"
+does = "Анимация конца. У подрывника в ней событие living world prop plant: человек оставляет бомбу."
+addr = "0x00789F80"
+conf = "exe"
+
+[[class.CSACrewComponent.attr]]
+packet = "CSACrewComponent"
+i = 4
+name = "work_duration"
+kind = "float"
+unit = "seconds"
+field = "+0x18"
+does = "Сколько длится работа. Умножается на Sentient+0x1DB8 (0x0073B5B0)."
+addr = "0x00789F80"
+conf = "exe"
+
+[[class.CSACrewComponent.attr]]
+packet = "CSACrewComponent"
+i = 9
+name = "crew_object_effect"
+kind = "guid"
+field = "+0x64"
+does = "Эффект на месте, который показывает iMsgCSACrewComponentVFXShow."
+addr = "0x00789F80"
+conf = "exe"
+
+[[class.CSACrewComponent.attr]]
+packet = "CSACrewComponent"
+i = 10
+name = "on_success"
+kind = "msg_out"
+field = "+0x74"
+does = "Шлётся после работы с человеком в данных (0x00789600)."
+addr = "0x00789F80"
+conf = "exe"
+
+[[class.CSACrewComponent.attr]]
+packet = "CSACrewComponent"
+i = 11
+name = "options"
+kind = "flags"
+field = "+0x34"
+does = "Флаги. Бит 2 (4) есть у мест с бомбой: для них при номере заведения зовётся 0x0079F100 (0x0073B5B0). Бит 5 (32) меняет положение человека на время работы."
+addr = "0x00789F80"
+conf = "exe"
+
+[[class.CSACrewComponent.attr]]
+packet = "CSACrewComponent"
+i = 12
+name = "bomb_fuse"
+kind = "float"
+unit = "seconds"
+field = "+0x38"
+does = "Время до взрыва. Его берёт сама бомба ThrowableItem, когда её оставляют на месте (0x0070B4D0 → 0x008B70B0). У мест без бомбы −1."
+addr = "0x00789F80"
+conf = "exe"
+
+[[class.CSACrewComponent.attr]]
+packet = "CSACrewComponent"
+i = 13
+name = "success_stim"
+kind = "guid"
+field = "+0x84"
+does = "Стимул Stim, который слышат NPC после работы (0x00789600)."
+addr = "0x00789F80"
+conf = "exe"
+
+[[class.CSACrewComponent.attr]]
+packet = "CSACrewComponent"
+i = 14
+name = "work_stim"
+kind = "guid"
+field = "+0x94"
+does = "Стимул Stim. Его описание компонент запоминает в +0xA4 (0x00789560), где оно читается, не прочитано."
+addr = "0x00789F80"
+conf = "guess"
+
+[[class.CSACrewComponent.attr]]
+packet = "CSACrewComponent"
+i = 15
+name = "stand_point"
+kind = "vec3"
+field = "+0xAC"
+does = "Где стоит человек, в осях объекта. Смотрит вдоль оси Z объекта, к нему."
+addr = "0x00789F80"
+conf = "exe"
+
+[[class.CSACrewComponent.attr]]
+packet = "CSACrewComponent"
+i = 16
+name = "stand_point_2"
+kind = "vec3"
+field = "+0xB8"
+does = "Вторая точка, с другой стороны двери или забора. Нули — её нет."
+addr = "0x00789F80"
+conf = "exe"
+
+[[class.CSACrewComponent.attr]]
+packet = "CSACrewComponent"
+i = 17
+name = "help_name"
+kind = "string"
+field = "+0x3C"
+does = "Имя подсказки, хранится хэш (0x004DAFD0)."
+addr = "0x00789F80"
+conf = "exe"
+
+[[class.CSACrewComponent.attr]]
+packet = "CSACrewComponent"
+i = 18
+name = "talk_before"
+kind = "hash"
+field = "+0x40"
+does = "Реплика человека по событию 0x34 автомата, 0 — нет."
+addr = "0x00789F80"
+conf = "exe"
+
+[[class.CSACrewComponent.attr]]
+packet = "CSACrewComponent"
+i = 19
+name = "talk_work"
+kind = "hash"
+field = "+0x44"
+does = "Реплика человека по событию 0x35 автомата, 0 — нет."
+addr = "0x00789F80"
+conf = "exe"
+
+[[class.CSACrewComponent.attr]]
+packet = "CSACrewComponent"
+i = 20
+name = "talk_done"
+kind = "hash"
+field = "+0x48"
+does = "Реплика человека по событию 0x36 автомата, 0 — нет."
+addr = "0x00789F80"
+conf = "exe"
+
+[[class.CSACrewComponent.attr]]
+packet = "CSACrewComponent"
+i = 24
+name = "prompt"
+kind = "hash"
+field = "+0xA8"
+does = "Хэш имени строки с названием действия, например «Crack safe»."
+addr = "0x00789F80"
+conf = "exe"
+
+[[class.CSACrewComponent.attr]]
+packet = "CSACrewComponent"
+i = 25
+name = "on_finish"
+kind = "msg_out"
+field = "+0x7C"
+does = "Шлётся при выходе из работы (событие 0x3E автомата, 0x007897E0) с человеком в данных."
+addr = "0x00789F80"
+conf = "exe"
+
+[[class.CSACrewComponent.attr]]
+packet = "CSACrewComponent"
+i = 26
+name = "fire_effect"
+kind = "guid"
+field = "+0x54"
+does = "Эффект, который создаётся на месте объекта после работы (0x00789E60). Есть только у поджогов."
+addr = "0x00789F80"
+conf = "exe"
+
+[class.CSADestructible]
+status = "partial"
+reader = "0x008B6E20"
+handler = "0x008B74D0"
+summary = "Предмет, который разрушает человек команды: сейф, щиток, забор, дверь, телефон, газовый узел. Пакет CSACrewComponent описывает работу, этот — её последствия."
+update = "не прочитано"
+fires = "По iMsgCSACrewComponentSuccess при бите 1 атрибута 1 шлёт себе iMsgDamage вида 11 на всё здоровье (0x008B9050). При загрузке объект становится неуязвимым (0x008B754C). Неуязвимость снимает 0x007898C0, её зовёт автомат человека команды. Без этого вызова урон не проходит и сейф остаётся закрытым (проверено на стенде, §152)."
+open = [
+  "Биты 2–8 атрибута 1 прочитаны не до конца.",
+]
+
+[[class.CSADestructible.on]]
+msg = "iMsgCSACrewComponentSuccess"
+does = "При бите 1 атрибута 1 разрушает объект от имени исполнителя. При бите 2 обращается к заведению."
+sends = ["iMsgDamage"]
+addr = "0x008B74D0"
+conf = "exe"
+
+[[class.CSADestructible.attr]]
+packet = "CSADestructible"
+i = 0
+name = "bombed_venue"
+kind = "enum"
+field = "+0x194"
+does = "Номер заведения, которое взрывает бомба на этом месте. Ставит бит 4 в +0x290."
+addr = "0x008B6E20"
+conf = "exe"
+
+[[class.CSADestructible.attr]]
+packet = "CSADestructible"
+i = 1
+name = "options"
+kind = "flags"
+field = "+0x290"
+does = "Бит 1 (2): работа разрушает сам объект. Бит 4 (16): место взрывает заведение. Остальные говорят, когда при загрузке и смене владельца место уже сделано."
+addr = "0x008B6E20"
+conf = "exe"
+
+[[class.CSADestructible.attr]]
+packet = "CSADestructible"
+i = 2
+name = "contents"
+kind = "guid"
+field = "+0x2B0"
+does = "Предмет Item внутри. У сейфов это пачка денег."
+addr = "0x008B6E20"
+conf = "exe"
+
+[[class.CSADestructible.attr]]
+packet = "CSADestructible"
+i = 3
+name = "contents_chance"
+kind = "float"
+field = "+0x2C0"
+does = "Вероятность предмета, 1 — всегда (0x008B7310)."
+addr = "0x008B6E20"
+conf = "exe"
+
+[[class.CSADestructible.attr]]
+packet = "CSADestructible"
+i = 6
+name = "bomb_message"
+kind = "msg_out"
+field = "+0x294"
+does = "Шлётся, когда взрывается бомба на этом месте (0x008B6FD0)."
+addr = "0x008B6E20"
+conf = "exe"
+
+[[class.CSADestructible.attr]]
+packet = "CSADestructible"
+i = 7
+name = "bomb_confirm"
+kind = "msg_in"
+field = "+0x29C"
+does = "Если задан, взрыв заведения ждёт этого сообщения."
+addr = "0x008B6E20"
+conf = "exe"
 [class.ThrowableItem]
 status = "partial"
 ctor = "0x0070BAE0"
