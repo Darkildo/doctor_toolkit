@@ -18,6 +18,9 @@ SOCKET OP [ARGS...]`, one per connection) are:
     words LO HI         aligned words with a value in LO..HI (hexadecimal;
                         who points into these addresses), "address value"
     bytes ADDRESS SIZE  bytes of the game (hexadecimal ADDRESS), as hexadecimal
+    watch ADDRESS[,ADDRESS...] SECONDS [SIZE]
+                        the instructions that read or write these words while
+                        the game runs (tools/bench/watch.py)
 
 `gamemem.py pick BEFORE AFTER` compares a scan with a read of the same
 addresses after the bench walked forward and prints the matrices that moved:
@@ -38,7 +41,8 @@ a known position of the player (where a save puts him: loading the same save
 puts him at the same place to the millimetre) to FILE; `gamemem.py where
 SOCKET FILE` prints the player's position and facing from FILE.
 
-Only memory is read; nothing is written to the game.
+Only memory is read; nothing is written to the game (`watch` stops its
+threads for moments and sets their debug registers).
 """
 
 import json
@@ -169,6 +173,10 @@ def handle(pid, request):
     if op == "words":
         low, high = (int(v, 16) for v in request[1:3])
         return "".join(f"{a:x} {v:x}\n" for a, v in words(pid, low, high))
+    if op == "watch":
+        import watch
+
+        return watch.handle(pid, request[1:])
     if op == "read":
         lines = []
         for a, m in read_matrices(pid, [int(v, 0) for v in request[1:]]):

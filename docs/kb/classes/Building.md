@@ -6,7 +6,7 @@ editions: ["1.0.789.0"]
 stages: [72, 73, 79]
 sources: ["data/gf2/sim_classes.txt", "data/gf2/simgroup_schema.txt", "data/gf2/logic_schema.toml", "data/gf2/attr_types.toml", "data/gf2/class_behavior.toml"]
 tags: [simgroup, class, object]
-updated: 2026-12-29
+updated: 2026-12-30
 ---
 # Класс `Building`
 
@@ -32,10 +32,10 @@ updated: 2026-12-29
 |---|---|---|---|
 | атрибут 23 `player_takes_over` | Заведение переходит к corleone (0x006B68C0). | `iMsgBuildingChangedOwner` | `0x006AE7C0` |
 | атрибут 24 `call_backup` | Один раз за владельца (бит 23) чужая семья присылает подмогу (0x006B2C20 → 0x008C7F80). | — | `0x006AE7C0` |
-| атрибут 26 `bomb` | Заведение взорвано от имени corleone (0x006B6680). | `iMsgPlayerVenueBombed` | `0x006AE7C0` |
-| атрибут 21 `clear_bit_2` | Снимает бит 2 флагов заведения (0x006B2600). | — | `0x006AE7C0` |
-| атрибут 22 `set_bit_2` | Ставит бит 2 флагов заведения. | — | `0x006AE7C0` |
-| атрибут 31 `power_cut` | Свет отключён: ставит бит 22 флагов заведения. Смысл — по именам сообщений (…_power_cut). | — | `0x006AE7C0` |
+| атрибут 26 `bomb` | Заведение взорвано от имени corleone (0x006B6680). | `iMsgBuildingExploded` | `0x006AE7C0` |
+| атрибут 21 `unlock_doors` | Отпирает двери: снимает бит 2 флагов заведения и рассылает iMsgBuildingUnlockDoors (0x006B2600). | — | `0x006AE7C0` |
+| атрибут 22 `lock_doors` | Запирает двери: ставит бит 2 флагов заведения и рассылает iMsgBuildingLockDoors (0x006B2600). | — | `0x006AE7C0` |
+| атрибут 31 `power_cut` | Свет отключён: ставит бит 22 флагов заведения; рассылает iMsgBuildingElectricityChange (0x006AE9D6). | — | `0x006AE7C0` |
 | атрибут 32 `power_restored` | Снимает бит 22. | — | `0x006AE7C0` |
 | `iMsgBuildingChangedState` | Новое состояние 4 — шлёт атрибут 27, 2 — атрибут 28 (0x006AE040). | атрибут 27 `fire_started`, атрибут 28 `fire_stopped` | `0x006AE040` |
 
@@ -67,8 +67,8 @@ updated: 2026-12-29
 | 14 | float | — | — | — | — | 128 |
 | 15 | float | — | — | — | — | 128 |
 | 16 | int | — | — | — | — | 128 |
-| 21 | string | вход (сообщение, которое объект слушает) | `clear_bit_2` | `MsgIn` | роль: exe, имя: guess | 4 |
-| 22 | — | вход (сообщение, которое объект слушает) | `set_bit_2` | `MsgIn` | роль: exe, имя: guess | — |
+| 21 | string | вход (сообщение, которое объект слушает) | `unlock_doors` | `MsgIn` | роль: exe, имя: exe | 4 |
+| 22 | — | вход (сообщение, которое объект слушает) | `lock_doors` | `MsgIn` | роль: exe, имя: exe | — |
 | 23 | string | вход (сообщение, которое объект слушает) | `player_takes_over` | `MsgIn` | роль: exe, имя: exe | 48 |
 | 24 | string | вход (сообщение, которое объект слушает) | `call_backup` | `MsgIn` | роль: exe, имя: exe | 39 |
 | 25 | string | выход (сообщение, которое объект шлёт) | `player_owns` | `MsgOut` | роль: exe, имя: exe | 28 |
@@ -77,8 +77,8 @@ updated: 2026-12-29
 | 28 | string | выход (сообщение, которое объект шлёт) | `fire_stopped` | `MsgOut` | роль: exe, имя: exe | 93 |
 | 29 | string | выход (сообщение, которое объект шлёт) | `player_entered` | `MsgOut` | роль: exe, имя: exe | 5 |
 | 30 | string | выход (сообщение, которое объект шлёт) | `player_left` | `MsgOut` | роль: exe, имя: exe | 4 |
-| 31 | string | вход (сообщение, которое объект слушает) | `power_cut` | `MsgIn` | роль: exe, имя: guess | 46 |
-| 32 | — | вход (сообщение, которое объект слушает) | `power_restored` | `MsgIn` | роль: exe, имя: guess | — |
+| 31 | string | вход (сообщение, которое объект слушает) | `power_cut` | `MsgIn` | роль: exe, имя: exe | 46 |
+| 32 | — | вход (сообщение, которое объект слушает) | `power_restored` | `MsgIn` | роль: exe, имя: exe | — |
 | 33 | string | выход (сообщение, которое объект шлёт) | `safe_cracked` | `MsgOut` | роль: exe, имя: exe | 1 |
 | 34 | — | выход (сообщение, которое объект шлёт) | `safe_cracked_first` | `MsgOut` | роль: exe, имя: exe | — |
 | 35 | hash | — | — | — | — | 127 |
@@ -99,8 +99,8 @@ updated: 2026-12-29
 | 2 | `flags` | flags | `запись +0x34` | Начальные флаги заведения (младшие 16 бит). Бит 0 (1) — вне стратегической игры; бит 6 (64) — чужие семьи не захватывают; бит 7 (128) — не взрывают; бит 10 (1024) — взрывается и заведение не типов 0 и 1; остальные не выяснены. Действует запись bricknmortarres. | `0x006B2670` | exe |
 | 3 | `city` | hash | `запись +0x48` | Город (SDBM). Действует запись bricknmortarres, у типов 0 и 1 — строка trb. | `0x006B2670` | exe |
 | 4 | `owner` | hash | `запись +0x3C` | Исходный владелец (SDBM имени семьи). Действует запись bricknmortarres, у типов 0 и 1 — строка trb. | `0x006B2670` | exe |
-| 21 | `clear_bit_2` | msg_in | `+0x244` | Имена сообщений — «открыть двери убежища». | `0x006AEF20` | guess |
-| 22 | `set_bit_2` | msg_in | `+0x24C` | Обратное атрибуту 21; в файлах игры не задан. | `0x006AEF20` | guess |
+| 21 | `unlock_doors` | msg_in | `+0x244` | Отпереть двери заведения: снимает бит 2 и рассылает iMsgBuildingUnlockDoors (0x006B2600). | `0x006AEF20` | exe |
+| 22 | `lock_doors` | msg_in | `+0x24C` | Запереть двери заведения: ставит бит 2 и рассылает iMsgBuildingLockDoors (0x006B2600). В файлах игры не задан. | `0x006AEF20` | exe |
 | 23 | `player_takes_over` | msg_in | `+0x23C` | Отдать заведение игроку. | `0x006AEF20` | exe |
 | 24 | `call_backup` | msg_in | `+0x25C` | Хозяин вызвал подмогу своей семьи. | `0x006AEF20` | exe |
 | 25 | `player_owns` | msg_out | `+0x254` | Шлётся, когда заведение перешло к corleone (0x006AE2B0). | `0x006AE2B0` | exe |
@@ -109,8 +109,8 @@ updated: 2026-12-29
 | 28 | `fire_stopped` | msg_out | `+0x274` | Начался ремонт (состояние 2). | `0x006AE040` | exe |
 | 29 | `player_entered` | msg_out | `+0x27C` | Игрок вошёл (0x006AE3F0, зовут 0x0079F8FA и 0x007A6601). | `0x006AE3F0` | exe |
 | 30 | `player_left` | msg_out | `+0x284` | Игрок вышел (0x006AE470). | `0x006AE470` | exe |
-| 31 | `power_cut` | msg_in | `+0x28C` | Свет отключён. | `0x006AEF20` | guess |
-| 32 | `power_restored` | msg_in | `+0x294` | Обратное атрибуту 31; в файлах игры не задан. | `0x006AEF20` | guess |
+| 31 | `power_cut` | msg_in | `+0x28C` | Отключить свет: бит 22 заведения. Рассылает iMsgBuildingElectricityChange; бит читают предметы Destructible (0x008BAF1A) и ещё три обработчика (0x00726D9C, 0x00890A0A, 0x008D9CAB). | `0x006AEF20` | exe |
+| 32 | `power_restored` | msg_in | `+0x294` | Включить свет обратно: снимает бит 22. В файлах игры не задан. | `0x006AEF20` | exe |
 | 33 | `safe_cracked` | msg_out | `+0x29C` | Вскрыт сейф, каждый раз (0x006AE360; имя сообщения в файлах — 004_crack_safe). | `0x006AE360` | exe |
 | 34 | `safe_cracked_first` | msg_out | `+0x2A4` | Вскрыт сейф, только в первый раз (бит 26 заведения). В файлах игры не задан. | `0x006AE360` | exe |
 | 37 | `smashed_count` | int | `+0x1D8` | Сколько предметов надо разбить, чтобы ушло сообщение атрибута 38 (0x006AEBE0). | `0x006AEBE0` | exe |

@@ -177,7 +177,8 @@ MANUAL = {
                    3: ('chapter_number', 'param', E, D),
                    7: ('load', 'in', E, D), 8: ('on_loaded', 'out', E, D), 9: ('on_started', 'out', E, D),
                    10: ('on_restarted', 'out', E, D), 14: ('save_as_number', 'param', E, E)},
-    'TestCurrentCheckpoint': {0: ('comparison', 'param', E, G), 1: ('checkpoint', 'param', E, D),
+    # 0x8FF7E0: 0 current > checkpoint, 1 >=, 2 ==, 3 <=, 4 <.
+    'TestCurrentCheckpoint': {0: ('comparison', 'param', E, E), 1: ('checkpoint', 'param', E, D),
                               2: ('test', 'in', E, D), 3: ('on_true', 'out', E, D), 4: ('on_false', 'out', E, D)},
     # 0 and 1: two string ids joined into the reason of the failure (0x008FC470)
     'CheckpointFailure': {0: ('reason', 'param', E, E), 1: ('reason_2', 'param', E, E), 3: ('fail', 'in', E, D)},
@@ -200,11 +201,12 @@ MANUAL = {
     'MissionTimer': {0: ('start', 'in', E, D), 1: ('stop', 'in', E, D),
                      3: ('seconds', 'param', E, D), 6: ('show', 'param', E, E),
                      7: ('on_expired', 'out', E, D)},
-    'UIHudObjective': {0: ('show', 'in', E, D), 1: ('hide', 'in', E, D), 2: ('style', 'param', E, G),
-                       3: ('text', 'param', E, G)},
-    'UIHudTutorial': {0: ('show', 'in', E, D), 1: ('hide', 'in', E, D), 2: ('text', 'param', E, G)},
+    # 0x939AF0 passes 2 and 3 to the Flash call ShowObjective(title, text).
+    'UIHudObjective': {0: ('show', 'in', E, D), 1: ('hide', 'in', E, D), 2: ('title', 'param', E, E),
+                       3: ('text', 'param', E, E)},
+    'UIHudTutorial': {0: ('show', 'in', E, D), 1: ('hide', 'in', E, D), 2: ('text', 'param', E, E)},  # 0x94F8C0
     'UIFanfare': {0: ('show', 'in', E, E), 1: ('text', 'param', E, E)},
-    'PhoneMessage': {0: ('call', 'in', E, D), 1: ('cancel', 'in', E, G), 2: ('conversation', 'param', E, D),
+    'PhoneMessage': {0: ('call', 'in', E, D), 1: ('cancel', 'in', E, E), 2: ('conversation', 'param', E, D),
                      9: ('on_complete', 'out', E, D)},
     'SpawnPoint': {0: ('spawn_set', 'link', D, G), 4: ('enable', 'in', E, G), 5: ('disable', 'in', E, G),
                    6: ('on_spawned', 'out', E, G)},
@@ -215,7 +217,9 @@ MANUAL = {
                             7: ('sequence', 'asset', D, D)},
     'InGameVideoPlayer': {0: ('play', 'in', E, D), 1: ('movie', 'param', E, D), 2: ('folder', 'param', E, D),
                           3: ('on_end', 'out', E, D)},
-    'ScriptedSequence': {0: ('start', 'in', E, D), 1: ('on_end', 'out', E, G), 2: ('on_end_2', 'out', E, G),
+    # 0x7251A0(1) sends 1, 0x7251A0(0) and the destructor of a running
+    # sequence (0x7256D0) send 2.
+    'ScriptedSequence': {0: ('start', 'in', E, D), 1: ('on_end', 'out', E, E), 2: ('on_interrupted', 'out', E, E),
                          3: ('actor', 'link', D, G)},
     'HitMission': {11: ('on_complete', 'out', E, D), 12: ('on_fail', 'out', E, D)},
     'DynamicJob': {0: ('job', 'param', E, D), 1: ('accept', 'in', E, D), 4: ('on_cancelled', 'out', E, D),
@@ -233,8 +237,8 @@ MANUAL = {
                           3: (None, 'out', E, None), 6: (None, 'out', E, None)},
     # ChangeDialog 0x6EB140 keeps the strings of 4 and 7 (+0x78, +0xB8); its
     # handler gives them to the same variables of the NPC (0x6EB400: 0x408980
-    # into NPC +0x1FC0 and +0x1FE0).
-    'ChangeDialog': {0: ('apply', 'in', E, D), 1: ('npc', 'link', D, G), 3: ('dialog', 'param', E, D),
+    # into NPC +0x1FC0 and +0x1FE0). The object of 1 must be an NPC (0x6EB4E5).
+    'ChangeDialog': {0: ('apply', 'in', E, D), 1: ('npc', 'link', D, E), 3: ('dialog', 'param', E, D),
                      4: (None, 'out', E, None), 7: (None, 'out', E, None)},
     'PlaySound': {1: ('play', 'in', E, D), 2: ('stop', 'in', E, D)},
     'PlayAudioStream': {0: ('play', 'in', E, D), 1: ('stop', 'in', E, D), 3: ('stream', 'asset', D, G)},
@@ -251,8 +255,9 @@ MANUAL = {
     'ExecuteScoreEvent': {0: ('execute', 'in', E, D), 1: ('event', 'param', E, G)},
     'ExecuteVFX': {0: ('play', 'in', E, D), 1: ('stop', 'in', E, D), 7: ('vfx', 'asset', D, D)},
     'PlayerTeleportRelay': {1: ('teleport', 'in', E, D), 2: ('on_arrived', 'out', E, D)},
-    'SetInvulnerability': {0: ('npc', 'link', D, G), 1: ('enable', 'in', E, D), 2: ('disable', 'in', E, D)},
-    'Door': {11: ('open', 'in', E, D), 12: ('open_2', 'in', E, G), 13: ('close', 'in', E, D),
+    # 0x8E93B0: any object with a damage component, not only an NPC.
+    'SetInvulnerability': {0: ('target', 'link', D, E), 1: ('enable', 'in', E, D), 2: ('disable', 'in', E, D)},
+    'Door': {11: ('open', 'in', E, D), 12: ('open_reverse', 'in', E, E), 13: ('close', 'in', E, D),
              14: ('lock', 'in', E, D), 15: ('unlock', 'in', E, D), 18: ('on_opened', 'out', E, D)},
     # InterestingObject 0x7260C0 (reader), 0x7279B0 (message handler): 1 and
     # 2 are subscribed (+0x54, +0x5C); message 1 sets the disabled bit and
@@ -306,7 +311,8 @@ MANUAL = {
     # of iMsgPreScoreboardUpdate (StealMutator, handler 0x895B50) and of
     # iMsgPostScoreboardUpdate (class aeaf6570, handler 0x8B2860); the string
     # of Item 31 is a name read back by 0x707510 ("bullet_<name>", 0x852B10).
-    'StealMutator': {1: ('score_event', 'param', E, G)},
+    # 0x895910: compared with word +8 of iMsgPreScoreboardUpdate.
+    'StealMutator': {1: ('score_event', 'param', E, E)},
     0xAEAF6570: {2: ('score_event', 'param', E, G)},
     'Item': {31: ('name', 'param', E, G)},
 }

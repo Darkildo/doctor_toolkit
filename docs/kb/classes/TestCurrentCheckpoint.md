@@ -6,7 +6,7 @@ editions: ["1.0.789.0"]
 stages: [72]
 sources: ["data/gf2/sim_classes.txt", "data/gf2/simgroup_schema.txt", "data/gf2/logic_schema.toml"]
 tags: [simgroup, class, logic]
-updated: 2026-11-16
+updated: 2026-12-30
 ---
 # Класс `TestCurrentCheckpoint`
 
@@ -23,7 +23,7 @@ updated: 2026-11-16
 
 | № | Вид | Роль | Имя | Смысл | Уверенность | Значений |
 |---:|---|---|---|---|---|---:|
-| 0 | int | параметр | `comparison` | — | роль: exe, имя: guess | 63 |
+| 0 | int | параметр | `comparison` | — | роль: exe, имя: exe | 63 |
 | 1 | int | параметр | `checkpoint` | — | роль: exe, имя: data | 67 |
 | 2 | string | вход (сообщение, которое объект слушает) | `test` | `MsgIn` | роль: exe, имя: data | 67 |
 | 3 | string | выход (сообщение, которое объект шлёт) | `on_true` | `MsgOut` | роль: exe, имя: data | 67 |

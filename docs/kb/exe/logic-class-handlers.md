@@ -4,7 +4,7 @@ status: partial
 confidence: exe
 editions: ["1.0.789.0"]
 stages: [72, 38, 16, 48, 77, 79]
-sources: ["docs/analysis/class-behavior.md §9", "research/sim_class_audit.py", "docs/analysis/game-bench.md §116.3", "docs/analysis/message-bus.md §4.1", "docs/logic-graph.md §9", "docs/analysis/story.md §2", "research/class_handlers.py", "docs/logic-graph.md §2", "docs/formats/mission-logic.md §4.1", "docs/analysis/live-link.md §13.7", "godfather2.exe 0x0047A1C0, 0x0047A320", "godfather2.exe: начала функций и слоты таблиц методов (сверка адресов)", "docs/analysis/class-behavior.md §2", "data/gf2/class_behavior.toml"]
+sources: ["docs/analysis/game-bench.md §138", "docs/analysis/class-behavior.md §9", "research/sim_class_audit.py", "docs/analysis/game-bench.md §116.3", "docs/analysis/message-bus.md §4.1", "docs/logic-graph.md §9", "docs/analysis/story.md §2", "research/class_handlers.py", "docs/logic-graph.md §2", "docs/formats/mission-logic.md §4.1", "docs/analysis/live-link.md §13.7", "godfather2.exe 0x0047A1C0, 0x0047A320", "godfather2.exe: начала функций и слоты таблиц методов (сверка адресов)", "docs/analysis/class-behavior.md §2", "data/gf2/class_behavior.toml"]
 tags: [exe, logic, simgroup, handlers]
 updated: 2026-12-30
 ---
@@ -66,6 +66,12 @@ updated: 2026-12-30
 | `0x008DB540`, `0x008DB040` | запись исполнителя действия в `GenericCSA+0x190` | message-bus.md §4.1 |
 | `0x008DC5A0`, `0x008DB4C0` | успех действия и отправка сообщения со ссылкой на исполнителя | message-bus.md §4.1 |
 | `0x009AF100` | конструктор `StandardDamageComponent`, записывает владельца в `+0xC` и `+0x28` | message-bus.md §4.1 |
+| `0x00793A00` | с какой стороны открывают дверь; без открывающего решает бит 30 (`Door` 11 и 12) | game-bench.md §138 |
+| `0x00793840`, `0x00793800` | звуки открытия и закрытия двери: `Door` 19, 20 и общий 22 | game-bench.md §138 |
+| `0x006B2600` | запереть или отпереть двери заведения: бит 2 и рассылка | game-bench.md §138 |
+| `0x007251A0` | конец `ScriptedSequence`: атрибут 1 при обычном конце, 2 при прерывании | game-bench.md §138 |
+| `0x008BB780`, `0x008BB3B0` | удар предмета `Destructible` и сбивание его ударом | game-bench.md §138 |
+| `0x00853DF0` | бросок предмета игроком: `Destructible` 12 и 14 | game-bench.md §138 |
 
 ## Что неизвестно
 

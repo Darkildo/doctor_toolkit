@@ -166,6 +166,38 @@ async fn the_journal_reports_and_copies_of_the_game_are_read_without_flags() {
     let (error_text, error) = c.call("crash_reports", json!({ "report": "1" })).await;
     assert!(error && error_text.contains("no report"), "{error_text}");
 
+    // A long report comes whole, page by page, however the limit of the
+    // server cuts the pages (game-bench.md §131).
+    let dir = f.game.join("_doctor_toolkit/crashes");
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut report = String::from(
+        "doctor_crash 0.0.6 on PC 1.0.789.0 (build of 2009-10-05)\n\
+         time: 2026-11-16 12:55:00 UTC (2026-11-16 15:55:00 local)\n\n[exception]\n\
+         code: 0xC0000005 ACCESS_VIOLATION (read of 0x0000000c)\n\n[stack]\n",
+    );
+    for i in 0..5_000 {
+        report += &format!("\"line\" {i}\n");
+    }
+    std::fs::write(dir.join("crash-20261116-125500.txt"), &report).unwrap();
+    let (mut offset, mut joined, mut cuts) = (0, String::new(), 0);
+    loop {
+        let page = c
+            .json(
+                "crash_reports",
+                json!({ "report": "1", "offset": offset, "max_chars": 60_000 }),
+            )
+            .await;
+        joined += text(&page["text"]);
+        cuts += usize::from(page["cut"].is_object());
+        let Some(next) = page["next_offset"].as_u64() else {
+            break;
+        };
+        assert!(next > offset, "{next} after {offset}");
+        offset = next;
+    }
+    assert!(cuts > 0);
+    assert!(joined == report, "{} of {}", joined.len(), report.len());
+
     let found = c.json("detect_games", json!({})).await;
     assert!(found["games"].is_array(), "{found}");
     assert!(

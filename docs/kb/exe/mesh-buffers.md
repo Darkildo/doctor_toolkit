@@ -4,7 +4,7 @@ status: partial
 confidence: exe
 editions: ["1.0.789.0"]
 stages: [72, 35, 84, 96]
-sources: ["docs/analysis/live-link.md §12.3", "docs/formats/geometry.md §4.2", "docs/formats/geometry.md §4.3", "research/mesh_runtime.py", "docs/formats/geometry.md §5", "docs/analysis/resource-placement.md §5.5", "docs/analysis/game-bench.md §75", "docs/analysis/live-link.md §18.2"]
+sources: ["docs/analysis/live-link.md §12.3", "docs/formats/geometry.md §4.2", "docs/formats/geometry.md §4.3", "docs/formats/geometry.md §4.4", "research/mesh_runtime.py", "docs/formats/geometry.md §5", "docs/analysis/resource-placement.md §5.5", "docs/analysis/game-bench.md §75", "docs/analysis/live-link.md §18.2"]
 tags: [exe, meshes, render]
 updated: 2026-12-30
 ---
@@ -32,6 +32,9 @@ updated: 2026-12-30
 | `0x012233A8` | данные: указатель на объект, у которого в `+4` — списки отрисовки; список вида n — в `+0x1230 + n·0x6A0` (`+0x10` элементы, `+0x38` число) | live-link.md §18.2 |
 | `0x0042CFA0`, `0x0042D2C0` | поставить записи меша в списки отрисовки, снять с них; вид списка и место в нём — в самой записи (`+0x29`, `+0x2A`) | live-link.md §18.2 |
 | `0x0042D104` | выбор вида списка для записи по флагам, слою и типу меша, переходы по `0x0042D29C` | geometry.md §4.3 |
+| `0x0042F2D0` | выбор материала и прохода для записи; при флагах `0x6000` берёт проходы низкого LOD (`0x0110ABF0`) | geometry.md §4.4 |
+| `0x004C78E3` | рисование неба и облаков, проверка флага `0x2` | geometry.md §4.4 |
+| `0x006124C0` | передаёт шейдеру множитель `TintRGBA` записи | geometry.md §4.4 |
 | `0x0045A280` | счётчик смены буферов, текущее значение `0x0110AB30`, предыдущее `0x0110AB2C` | geometry.md §4.3 |
 | `0x00459B30` | смена индекса пары буферов и обновление матриц жёстких привязок | geometry.md §4.3 |
 | `0x00459C20` | выбор буферов и обработка записей TriSort один раз за шаг счётчика | geometry.md §4.3 |
@@ -50,7 +53,7 @@ updated: 2026-12-30
 
 ## Что неизвестно
 
-Держат ли объекты где-то ещё число записей отрисовки и костей меша, не разобрано: модуль меняет модель, только когда они прежние. Условия выбора всех семи видов установлены. Открыто назначение бита 0x1 в [записи](../questions/mesh-flag-bit-morph-cloth.md).
+Держат ли объекты где-то ещё число записей отрисовки и костей меша, не разобрано: модуль меняет модель, только когда они прежние. Условия выбора всех семи видов установлены. Бит 0x1 в [записи](../questions/mesh-flag-bit-morph-cloth.md) игра не читает.
 
 ## Подробнее
 

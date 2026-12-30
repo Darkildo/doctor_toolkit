@@ -87,6 +87,29 @@ MANUAL = {
 }
 
 
+# References with fewer than MIN_VALUES values in the game files whose class
+# the code or a wider set of game objects shows (game-bench.md §138.4).
+CAMERA = '%s: with an empty GUID the player creates a %s'
+for i, reader, cls in ((3, '0x007D9AD0', 'ChaseCameraInfo'), (4, '0x007D9C70', 'ChaseCameraInfo'),
+                       (5, '0x007D4DD0', 'ChaseCameraInfo'), (6, '0x007DA480', 'TargetingCameraInfo'),
+                       (7, '0x007DA030', 'RailShootingCameraInfo'), (12, '0x007DA8B0', 'RailShootingCameraInfo'),
+                       (13, '0x007DA8B0', 'RailShootingCameraInfo'), (14, '0x007DA8B0', 'RailShootingCameraInfo'),
+                       (15, '0x007D9E80', 'RailShootingCameraInfo')):
+    MANUAL[('Player', i)] = ('ref:' + cls, 'exe', CAMERA % (reader, cls))
+# 0x00706380 gives the player the item of attribute 113 + slot only when
+# 0x00704860 puts it into that slot; rows of five from 131 are the levels
+# 2-4 of slots 0-4 (0x00914D70). Every item of those kinds in the game has
+# the class named here.
+SLOTS = ('Gun', 'Gun', 'Gun', 'Gun', 'Gun', 'Item', 'ThrowableItem', 'ThrowableItem', 'ThrowableItem', 'Item')
+for i in (*range(113, 123), *range(131, 146)):
+    slot = i - 113 if i < 131 else (i - 131) % 5
+    MANUAL[('Player', i)] = ('ref:' + SLOTS[slot], 'data', '0x00704860: weapon slot %d; all items of its kinds in the game files have this class' % slot)
+for i in (167, 168):
+    MANUAL[('Player', i)] = ('ref:TargetingWeights', 'exe', '0x007A38F0 keeps the object, 0x0081B030 reads it as TargetingWeights')
+for i in range(1, 56, 2):
+    MANUAL[(0xDB90DA76, i)] = ('ref:Item', 'exe', '0x007FF260 creates the object and uses it as an Item (0x007091D0)')
+
+
 # Unnamed switches are typed independently of the purpose of each bit.
 # field_bools.py verifies their switch tables and the complete corpus.
 for key, branch in BRANCHES.items():
@@ -210,6 +233,8 @@ def main(root, keys_path):
 
     def fitting(kind, attr_kind, vs):
         """How many values of the game files a hand-read type explains."""
+        if kind.startswith('ref:'):
+            return sum(1 for v in vs if any(cname(c) == kind[len('ref:'):] for c in chains.get(v, ())))
         if kind.startswith('enum:'):
             listed = enums[kind[len('enum:'):]]['values']
             if attr_kind == 'string':

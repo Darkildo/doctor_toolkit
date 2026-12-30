@@ -6,7 +6,7 @@ editions: ["1.0.789.0"]
 stages: [72, 73, 79]
 sources: ["data/gf2/sim_classes.txt", "data/gf2/simgroup_schema.txt", "data/gf2/logic_schema.toml", "data/gf2/attr_types.toml", "data/gf2/class_behavior.toml"]
 tags: [simgroup, class]
-updated: 2026-12-29
+updated: 2026-12-30
 ---
 # Класс `PressureComponent`
 
@@ -34,10 +34,6 @@ updated: 2026-12-29
 | `iMsgDealtDamage` | Урон самому человеку даёт давление (0x0078BB50): удар — урон × атрибут 1 набора, пуля — давление оружия × 35–39. | `iMsgPressureInSubmissionZone` | `0x0078BB50` |
 | `iMsgApplyPlayerInViewPressure` | Событие ближе 15 м и на виду: давление по атрибутам 22 или 23 набора, приём вида 5. | `iMsgPressureInSubmissionZone` | `0x0078B820` |
 | атрибут 1 `break_now` | Давление сразу в полосу: нижняя граница + 1 % её ширины (0x0078A900). | `iMsgPressureInSubmissionZone` | `0x0078B820` |
-
-Что не выяснено:
-
-- Чем вид события 0 у iMsgApplyPlayerInViewPressure отличается от 1.
 
 ## Атрибуты
 

@@ -4,11 +4,16 @@ status: partial
 confidence: exe
 editions: ["1.0.789.0"]
 stages: [72, 96]
-sources: ["docs/formats/metamodel.md §5", "docs/formats/geometry.md §1", "research/metamodel_names.py", "research/export_paths.py", "godfather2.exe 0x004A30D0, 0x00442BD0"]
+sources: ["docs/analysis/game-bench.md §146.4", "docs/formats/metamodel.md §5", "docs/formats/geometry.md §1", "research/metamodel_names.py", "research/export_paths.py", "godfather2.exe 0x004A30D0, 0x00442BD0"]
 tags: [question, metamodel, hash]
 updated: 2026-12-30
 ---
 # Входы хэшей 0x20 и 0x2C заголовка metamodel
+
+**Для игры они не важны, в новом ресурсе можно писать нули.** Загрузчик
+их не читает, метамодель с нулями в обоих полях показала дерево, мусор в
+0x20–0x2F у 484 загруженных метамоделей ничего не изменил. Открыто только,
+из каких строк получены старые значения.
 
 В 8 591 заголовке поле 0x20 равно `sdbm("metamodel")`. Из остальных
 3 724 у 453 совпадает SDBM последнего компонента пути потока. Среди них

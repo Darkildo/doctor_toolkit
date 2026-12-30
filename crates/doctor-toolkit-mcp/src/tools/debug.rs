@@ -570,6 +570,7 @@ pub fn crash_reports(kit: &Toolkit, p: CrashReportsParams) -> ToolResult<Output>
     Ok(Output::Json(json!({
         "summary": report.json(),
         "text": chars[offset..end].iter().collect::<String>(),
+        "offset": offset,
         "next_offset": (end < chars.len()).then_some(end),
         "total_chars": chars.len(),
     })))

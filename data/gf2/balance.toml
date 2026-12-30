@@ -1160,7 +1160,7 @@ where = ["UpgradeData.0=Vice Grip"]
 variables = { price = "SCORE_UPGRADE_COST_VICE_GRIP" }
 attributes = { effect = 28 }
 confidence = "code"
-about = { en = "The value 0.5 adds half a second to grab and choke times and shifts the health thresholds used to choose grab duration.", ru = "Значение 0,5 добавляет полсекунды ко времени захвата и удушения и сдвигает пороги здоровья при выборе длительности захвата." }
+about = { en = "Seconds added to the grab and choke times: 1 without the skill, 0.5 with it, so by itself the skill makes them half a second shorter. It also raises the health threshold for the long grab from 65% to 82.5%, so a man between the two is held longer (14 to 19 s instead of 9 to 14 s for gangsters, before the added seconds).", ru = "Сколько секунд прибавляется ко времени захвата и удушения: 1 без навыка, 0,5 с ним, поэтому сама прибавка с навыком на полсекунды меньше. Навык также поднимает порог здоровья для долгого захвата с 65 до 82,5 %, и человека со здоровьем между ними игрок держит дольше (гангстера 14–19 с вместо 9–14 с, без учёта прибавки)." }
 
 [[table.row]]
 id = "neck_snap"

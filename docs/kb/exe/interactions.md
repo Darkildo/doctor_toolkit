@@ -4,7 +4,7 @@ status: partial
 confidence: exe
 editions: ["1.0.789.0"]
 stages: [91]
-sources: ["docs/analysis/interactions.md", "docs/analysis/game-bench.md §108", "docs/analysis/game-bench.md §122", "docs/analysis/game-bench.md §143", "data/gf2/class_behavior.toml", "research/exe_dis.py"]
+sources: ["docs/analysis/interactions.md", "docs/analysis/game-bench.md §138", "docs/analysis/game-bench.md §108", "docs/analysis/game-bench.md §122", "docs/analysis/game-bench.md §143", "data/gf2/class_behavior.toml", "research/exe_dis.py"]
 tags: [exe, grab, pressure, execution, f2f]
 updated: 2026-12-30
 ---
@@ -40,6 +40,9 @@ updated: 2026-12-30
 | `0x0078B270` | приём такого-то вида: открыть слабое место | interactions.md §3 |
 | `0x0078BB50` | давление от урона; пуля по частям тела — `0x0078AD10` | interactions.md §3 |
 | `0x0078B820` | сообщения `PressureComponent` | interactions.md §3 |
+| `0x0078AD10` | давление от пули по части тела: `F2FPressureSettings` 35–39 | game-bench.md §138 |
+| `0x00742180` | здоровье человека упало: событие вида 0 (до нуля) или 1 (до половины) для свидетелей | game-bench.md §138 |
+| `0x008B9A60` | сбитый предмет ударил человека: `Destructible` 13, бит 5 флагов урона | game-bench.md §138 |
 | `0x0070F950` | `ChangePressure`: новые границы и давление | interactions.md §3 |
 | `0x007AB710` | цель захвата по `Player +0xFFC` | interactions.md §3 |
 | `0x007BA2A0` | цель рукопашного боя по `Player +0x1C78`, сброс в `0x007BA0D0` | interactions.md §3 |

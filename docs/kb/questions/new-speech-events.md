@@ -6,7 +6,7 @@ editions: ["1.0.789.0"]
 stages: [72, 83]
 sources: ["docs/formats/audio.md §15", "docs/formats/dialogues.md §3.1", "docs/formats/dialogues.md §6", "docs/analysis/game-bench.md §34"]
 tags: [question, dialogues, speech, tooling]
-updated: 2026-11-16
+updated: 2026-12-30
 ---
 # Новые события речи: своя запись `chv` и `smb`
 
@@ -21,7 +21,7 @@ updated: 2026-11-16
 
 ## Что осталось
 
-- [Реплика персонажа в мире с новым событием](voice-line-of-a-character.md) на стенде не проверена; реплика узла диалога — проверена.
+- Реплика узла диалога и [реплика персонажа в мире](voice-line-of-a-character.md) проверены. Для второй записи на другом языке у `voice-add` нет ключа.
 
 ## Связанное
 

@@ -4,7 +4,7 @@ status: partial
 confidence: bench
 editions: ["1.0.789.0"]
 stages: [72, 84, 89]
-sources: ["docs/analysis/world.md §2, §5", "docs/analysis/game-bench.md §104, §124", "data/gf2/class_behavior.toml", "docs/analysis/performance.md §6", "docs/formats/resource-tables.md §3", "research/zone_material_lists.py"]
+sources: ["docs/analysis/world.md §2, §5", "docs/analysis/game-bench.md §104, §124, §145", "data/gf2/class_behavior.toml", "docs/analysis/performance.md §6", "docs/formats/resource-tables.md §3", "research/zone_material_lists.py", "research/zone_exe_readers.py"]
 tags: [question, zones, traffic]
 updated: 2026-12-30
 ---
@@ -19,11 +19,11 @@ updated: 2026-12-30
 - Плотность задаёт район [DemographicRegion](../classes/DemographicRegion.md), теперь проверено и на прохожих: 30…40 вместо 5…10 — до 29 человек вместо 10.
 - [VehicleTrafficManager](../classes/VehicleTrafficManager.md) 1 и 2 ограничивают случайную силу налёта на новой машине. Район переписывает обе границы. Для дня менять в районе 15 и 16, для ночи 28 и 29, для непогоды 41 и 42. Проверка днём при одинаковых границах дала заданное число у всех девяти машин, на красной машине с ростом числа сильнее видны пятна на двери.
 
-У `ZoneWorld.1` в обеих записях хранится `0xFF800000`. Чтение после записи не установлено. Наборы тумана `ZoneWorld` 4–46 хранятся. Читатель не найден. Поля 47–52 игра пропускает.
+**`ZoneWorld` 1 и 4–46 игра не использует.** Слово цвета и три набора тумана только хранятся: перебраны все обращения к объекту. На стенде густой пурпурный туман в этих полях картинку не изменил ([прогоны](../../analysis/game-bench.md) §145). Туман меняют через `SetFogMessage`. Поля 47–52 игра пропускает.
 
 ## Следующий шаг
 
-Проверить потребителя `ZoneWorld+0x64` и наборы тумана. Отдельно проверить вид машин в погоне, ночью и в непогоду.
+Проверить вид машин в погоне, ночью и в непогоду.
 
 ## Связанное
 

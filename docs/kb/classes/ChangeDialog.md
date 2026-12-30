@@ -6,7 +6,7 @@ editions: ["1.0.789.0"]
 stages: [72, 73]
 sources: ["data/gf2/sim_classes.txt", "data/gf2/simgroup_schema.txt", "data/gf2/logic_schema.toml", "data/gf2/attr_types.toml"]
 tags: [simgroup, class, relay]
-updated: 2026-11-16
+updated: 2026-12-30
 ---
 # Класс `ChangeDialog`
 
@@ -24,7 +24,7 @@ updated: 2026-11-16
 | № | Вид | Роль | Имя | Смысл | Уверенность | Значений |
 |---:|---|---|---|---|---|---:|
 | 0 | string | вход (сообщение, которое объект слушает) | `apply` | `MsgIn` | роль: exe, имя: data | 28 |
-| 1 | guid | ссылка на объект (GUID) | `npc` | [`Ref<Entity>`](Entity.md) | роль: data, имя: guess, смысл: data | 28 |
+| 1 | guid | ссылка на объект (GUID) | `npc` | [`Ref<Entity>`](Entity.md) | роль: data, имя: exe, смысл: data | 28 |
 | 2 | int | — | — | — | — | 13 |
 | 3 | string | параметр | `dialog` | — | роль: exe, имя: data | 13 |
 | 4 | string | выход (сообщение, которое объект шлёт) | — | `MsgOut` | роль: exe | 15 |

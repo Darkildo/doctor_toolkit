@@ -6,7 +6,7 @@ editions: ["1.0.789.0"]
 stages: [72, 73, 79]
 sources: ["data/gf2/simgroup_schema.txt", "data/gf2/logic_schema.toml", "data/gf2/attr_types.toml", "data/gf2/class_behavior.toml"]
 tags: [simgroup, class, action, unnamed]
-updated: 2026-12-29
+updated: 2026-12-30
 ---
 # Класс `0xdb90da76` (имя неизвестно)
 
@@ -37,61 +37,61 @@ updated: 2026-12-29
 | № | Вид | Роль | Имя | Смысл | Уверенность | Значений |
 |---:|---|---|---|---|---|---:|
 | 0 | hash | параметр | `item_key_1` | — | имя: exe | 1 |
-| 1 | guid | ссылка на объект (GUID) | `item_guid_1` | [`Ref<Item>`](Item.md) | роль: data, имя: exe, смысл: guess | 1 |
+| 1 | guid | ссылка на объект (GUID) | `item_guid_1` | [`Ref<Item>`](Item.md) | роль: data, имя: exe, смысл: exe | 1 |
 | 2 | hash | параметр | `item_key_2` | — | имя: exe | 1 |
-| 3 | guid | ссылка на объект (GUID) | `item_guid_2` | [`Ref<Item>`](Item.md) | роль: data, имя: exe, смысл: guess | 1 |
+| 3 | guid | ссылка на объект (GUID) | `item_guid_2` | [`Ref<Item>`](Item.md) | роль: data, имя: exe, смысл: exe | 1 |
 | 4 | hash | параметр | `item_key_3` | — | имя: exe | 1 |
-| 5 | guid | ссылка на объект (GUID) | `item_guid_3` | [`Ref<Item>`](Item.md) | роль: data, имя: exe, смысл: guess | 1 |
+| 5 | guid | ссылка на объект (GUID) | `item_guid_3` | [`Ref<Item>`](Item.md) | роль: data, имя: exe, смысл: exe | 1 |
 | 6 | hash | параметр | `item_key_4` | — | имя: exe | 1 |
-| 7 | guid | ссылка на объект (GUID) | `item_guid_4` | [`Ref<Item>`](Item.md) | роль: data, имя: exe, смысл: guess | 1 |
+| 7 | guid | ссылка на объект (GUID) | `item_guid_4` | [`Ref<Item>`](Item.md) | роль: data, имя: exe, смысл: exe | 1 |
 | 8 | hash | параметр | `item_key_5` | — | имя: exe | 1 |
-| 9 | guid | ссылка на объект (GUID) | `item_guid_5` | [`Ref<Item>`](Item.md) | роль: data, имя: exe, смысл: guess | 1 |
+| 9 | guid | ссылка на объект (GUID) | `item_guid_5` | [`Ref<Item>`](Item.md) | роль: data, имя: exe, смысл: exe | 1 |
 | 10 | hash | параметр | `item_key_6` | — | имя: exe | 1 |
-| 11 | guid | ссылка на объект (GUID) | `item_guid_6` | [`Ref<Item>`](Item.md) | роль: data, имя: exe, смысл: guess | 1 |
+| 11 | guid | ссылка на объект (GUID) | `item_guid_6` | [`Ref<Item>`](Item.md) | роль: data, имя: exe, смысл: exe | 1 |
 | 12 | hash | параметр | `item_key_7` | — | имя: exe | 1 |
-| 13 | guid | ссылка на объект (GUID) | `item_guid_7` | [`Ref<ThrowableItem>`](ThrowableItem.md) | роль: data, имя: exe, смысл: guess | 1 |
+| 13 | guid | ссылка на объект (GUID) | `item_guid_7` | [`Ref<Item>`](Item.md) | роль: data, имя: exe, смысл: exe | 1 |
 | 14 | hash | параметр | `item_key_8` | — | имя: exe | 1 |
-| 15 | guid | ссылка на объект (GUID) | `item_guid_8` | [`Ref<Item>`](Item.md) | роль: data, имя: exe, смысл: guess | 1 |
+| 15 | guid | ссылка на объект (GUID) | `item_guid_8` | [`Ref<Item>`](Item.md) | роль: data, имя: exe, смысл: exe | 1 |
 | 16 | hash | параметр | `item_key_9` | — | имя: exe | 1 |
-| 17 | guid | ссылка на объект (GUID) | `item_guid_9` | [`Ref<Item>`](Item.md) | роль: data, имя: exe, смысл: guess | 1 |
+| 17 | guid | ссылка на объект (GUID) | `item_guid_9` | [`Ref<Item>`](Item.md) | роль: data, имя: exe, смысл: exe | 1 |
 | 18 | hash | параметр | `item_key_10` | — | имя: exe | 1 |
-| 19 | guid | ссылка на объект (GUID) | `item_guid_10` | [`Ref<Item>`](Item.md) | роль: data, имя: exe, смысл: guess | 1 |
+| 19 | guid | ссылка на объект (GUID) | `item_guid_10` | [`Ref<Item>`](Item.md) | роль: data, имя: exe, смысл: exe | 1 |
 | 20 | hash | параметр | `item_key_11` | — | имя: exe | 1 |
-| 21 | guid | ссылка на объект (GUID) | `item_guid_11` | [`Ref<Item>`](Item.md) | роль: data, имя: exe, смысл: guess | 1 |
+| 21 | guid | ссылка на объект (GUID) | `item_guid_11` | [`Ref<Item>`](Item.md) | роль: data, имя: exe, смысл: exe | 1 |
 | 22 | float | параметр | `item_key_12` | — | имя: exe | 1 |
-| 23 | guid | ссылка на объект (GUID) | `item_guid_12` | [`Ref<Item>`](Item.md) | роль: data, имя: exe, смысл: guess | 1 |
+| 23 | guid | ссылка на объект (GUID) | `item_guid_12` | [`Ref<Item>`](Item.md) | роль: data, имя: exe, смысл: exe | 1 |
 | 24 | hash | параметр | `item_key_13` | — | имя: exe | 1 |
-| 25 | guid | ссылка на объект (GUID) | `item_guid_13` | [`Ref<Item>`](Item.md) | роль: data, имя: exe, смысл: guess | 1 |
+| 25 | guid | ссылка на объект (GUID) | `item_guid_13` | [`Ref<Item>`](Item.md) | роль: data, имя: exe, смысл: exe | 1 |
 | 26 | hash | параметр | `item_key_14` | — | имя: exe | 1 |
-| 27 | guid | ссылка на объект (GUID) | `item_guid_14` | [`Ref<Item>`](Item.md) | роль: data, имя: exe, смысл: guess | 1 |
+| 27 | guid | ссылка на объект (GUID) | `item_guid_14` | [`Ref<Item>`](Item.md) | роль: data, имя: exe, смысл: exe | 1 |
 | 28 | hash | параметр | `item_key_15` | — | имя: exe | 1 |
-| 29 | guid | ссылка на объект (GUID) | `item_guid_15` | [`Ref<Item>`](Item.md) | роль: data, имя: exe, смысл: guess | 1 |
+| 29 | guid | ссылка на объект (GUID) | `item_guid_15` | [`Ref<Item>`](Item.md) | роль: data, имя: exe, смысл: exe | 1 |
 | 30 | hash | параметр | `item_key_16` | — | имя: exe | 1 |
-| 31 | guid | ссылка на объект (GUID) | `item_guid_16` | [`Ref<Item>`](Item.md) | роль: data, имя: exe, смысл: guess | 1 |
+| 31 | guid | ссылка на объект (GUID) | `item_guid_16` | [`Ref<Item>`](Item.md) | роль: data, имя: exe, смысл: exe | 1 |
 | 32 | hash | параметр | `item_key_17` | — | имя: exe | 1 |
-| 33 | guid | ссылка на объект (GUID) | `item_guid_17` | [`Ref<Item>`](Item.md) | роль: data, имя: exe, смысл: guess | 1 |
+| 33 | guid | ссылка на объект (GUID) | `item_guid_17` | [`Ref<Item>`](Item.md) | роль: data, имя: exe, смысл: exe | 1 |
 | 34 | hash | параметр | `item_key_18` | — | имя: exe | 1 |
-| 35 | guid | ссылка на объект (GUID) | `item_guid_18` | [`Ref<Item>`](Item.md) | роль: data, имя: exe, смысл: guess | 1 |
+| 35 | guid | ссылка на объект (GUID) | `item_guid_18` | [`Ref<Item>`](Item.md) | роль: data, имя: exe, смысл: exe | 1 |
 | 36 | hash | параметр | `item_key_19` | — | имя: exe | 1 |
-| 37 | guid | ссылка на объект (GUID) | `item_guid_19` | [`Ref<Item>`](Item.md) | роль: data, имя: exe, смысл: guess | 1 |
+| 37 | guid | ссылка на объект (GUID) | `item_guid_19` | [`Ref<Item>`](Item.md) | роль: data, имя: exe, смысл: exe | 1 |
 | 38 | float | параметр | `item_key_20` | — | имя: exe | 1 |
-| 39 | guid | ссылка на объект (GUID) | `item_guid_20` | [`Ref<Item>`](Item.md) | роль: data, имя: exe, смысл: guess | 1 |
+| 39 | guid | ссылка на объект (GUID) | `item_guid_20` | [`Ref<Item>`](Item.md) | роль: data, имя: exe, смысл: exe | 1 |
 | 40 | hash | параметр | `item_key_21` | — | имя: exe | 1 |
-| 41 | guid | ссылка на объект (GUID) | `item_guid_21` | [`Ref<Item>`](Item.md) | роль: data, имя: exe, смысл: guess | 1 |
+| 41 | guid | ссылка на объект (GUID) | `item_guid_21` | [`Ref<Item>`](Item.md) | роль: data, имя: exe, смысл: exe | 1 |
 | 42 | hash | параметр | `item_key_22` | — | имя: exe | 1 |
-| 43 | guid | ссылка на объект (GUID) | `item_guid_22` | [`Ref<Item>`](Item.md) | роль: data, имя: exe, смысл: guess | 1 |
+| 43 | guid | ссылка на объект (GUID) | `item_guid_22` | [`Ref<Item>`](Item.md) | роль: data, имя: exe, смысл: exe | 1 |
 | 44 | hash | параметр | `item_key_23` | — | имя: exe | 1 |
-| 45 | guid | ссылка на объект (GUID) | `item_guid_23` | [`Ref<Item>`](Item.md) | роль: data, имя: exe, смысл: guess | 1 |
+| 45 | guid | ссылка на объект (GUID) | `item_guid_23` | [`Ref<Item>`](Item.md) | роль: data, имя: exe, смысл: exe | 1 |
 | 46 | hash | параметр | `item_key_24` | — | имя: exe | 1 |
-| 47 | guid | ссылка на объект (GUID) | `item_guid_24` | [`Ref<Item>`](Item.md) | роль: data, имя: exe, смысл: guess | 1 |
+| 47 | guid | ссылка на объект (GUID) | `item_guid_24` | [`Ref<Item>`](Item.md) | роль: data, имя: exe, смысл: exe | 1 |
 | 48 | hash | параметр | `item_key_25` | — | имя: exe | 1 |
-| 49 | guid | ссылка на объект (GUID) | `item_guid_25` | [`Ref<Item>`](Item.md) | роль: data, имя: exe, смысл: guess | 1 |
+| 49 | guid | ссылка на объект (GUID) | `item_guid_25` | [`Ref<Item>`](Item.md) | роль: data, имя: exe, смысл: exe | 1 |
 | 50 | hash | параметр | `item_key_26` | — | имя: exe | 1 |
-| 51 | guid | ссылка на объект (GUID) | `item_guid_26` | [`Ref<Item>`](Item.md) | роль: data, имя: exe, смысл: guess | 1 |
+| 51 | guid | ссылка на объект (GUID) | `item_guid_26` | [`Ref<Item>`](Item.md) | роль: data, имя: exe, смысл: exe | 1 |
 | 52 | float | параметр | `item_key_27` | — | имя: exe | 1 |
-| 53 | guid | ссылка на объект (GUID) | `item_guid_27` | [`Ref<Item>`](Item.md) | роль: data, имя: exe, смысл: guess | 1 |
+| 53 | guid | ссылка на объект (GUID) | `item_guid_27` | [`Ref<Item>`](Item.md) | роль: data, имя: exe, смысл: exe | 1 |
 | 54 | hash | параметр | `item_key_28` | — | имя: exe | 1 |
-| 55 | guid | ссылка на объект (GUID) | `item_guid_28` | [`Ref<Item>`](Item.md) | роль: data, имя: exe, смысл: guess | 1 |
+| 55 | guid | ссылка на объект (GUID) | `item_guid_28` | [`Ref<Item>`](Item.md) | роль: data, имя: exe, смысл: exe | 1 |
 | 56 | — | параметр | `item_key_29` | — | имя: exe | — |
 | 57 | — | параметр | `item_guid_29` | — | имя: exe | — |
 | 58 | — | параметр | `item_key_30` | — | имя: exe | — |

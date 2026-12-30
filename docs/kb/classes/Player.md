@@ -37,18 +37,18 @@ updated: 2026-12-30
 | № | Вид | Роль | Имя | Смысл | Уверенность | Значений |
 |---:|---|---|---|---|---|---:|
 | 1 | guid | ссылка на ресурс | — | [`Res<cec>`](../resources/cec.md) | роль: data, смысл: guess | 1 |
-| 3 | guid | ссылка на объект (GUID) | — | [`Ref<ChaseCameraInfo>`](ChaseCameraInfo.md) | роль: data, смысл: guess | 1 |
-| 4 | guid | ссылка на объект (GUID) | — | [`Ref<ChaseCameraInfo>`](ChaseCameraInfo.md) | роль: data, смысл: guess | 1 |
-| 5 | guid | ссылка на объект (GUID) | — | [`Ref<ChaseCameraInfo>`](ChaseCameraInfo.md) | роль: data, смысл: guess | 1 |
-| 6 | guid | ссылка на объект (GUID) | — | [`Ref<TargetingCameraInfo>`](TargetingCameraInfo.md) | роль: data, смысл: guess | 1 |
-| 7 | guid | ссылка на объект (GUID) | — | [`Ref<RailShootingCameraInfo>`](RailShootingCameraInfo.md) | роль: data, смысл: guess | 1 |
+| 3 | guid | ссылка на объект (GUID) | — | [`Ref<ChaseCameraInfo>`](ChaseCameraInfo.md) | роль: data, смысл: exe | 1 |
+| 4 | guid | ссылка на объект (GUID) | — | [`Ref<ChaseCameraInfo>`](ChaseCameraInfo.md) | роль: data, смысл: exe | 1 |
+| 5 | guid | ссылка на объект (GUID) | — | [`Ref<ChaseCameraInfo>`](ChaseCameraInfo.md) | роль: data, смысл: exe | 1 |
+| 6 | guid | ссылка на объект (GUID) | — | [`Ref<TargetingCameraInfo>`](TargetingCameraInfo.md) | роль: data, смысл: exe | 1 |
+| 7 | guid | ссылка на объект (GUID) | — | [`Ref<RailShootingCameraInfo>`](RailShootingCameraInfo.md) | роль: data, смысл: exe | 1 |
 | 8 | guid | ссылка на объект (GUID) | — | [`Ref<WallCoverCameraInfo>`](WallCoverCameraInfo.md) | роль: data, смысл: guess | 1 |
 | 9 | guid | ссылка на объект (GUID) | — | [`Ref<WallCoverCameraInfo>`](WallCoverCameraInfo.md) | роль: data, смысл: guess | 1 |
 | 10 | guid | ссылка на объект (GUID) | — | [`Ref<WallCoverCameraInfo>`](WallCoverCameraInfo.md) | роль: data, смысл: guess | 1 |
-| 12 | guid | ссылка на объект (GUID) | — | [`Ref<RailShootingCameraInfo>`](RailShootingCameraInfo.md) | роль: data, смысл: guess | 1 |
-| 13 | guid | ссылка на объект (GUID) | — | [`Ref<RailShootingCameraInfo>`](RailShootingCameraInfo.md) | роль: data, смысл: guess | 1 |
-| 14 | guid | ссылка на объект (GUID) | — | [`Ref<RailShootingCameraInfo>`](RailShootingCameraInfo.md) | роль: data, смысл: guess | 1 |
-| 15 | guid | ссылка на объект (GUID) | — | [`Ref<RailShootingCameraInfo>`](RailShootingCameraInfo.md) | роль: data, смысл: guess | 1 |
+| 12 | guid | ссылка на объект (GUID) | — | [`Ref<RailShootingCameraInfo>`](RailShootingCameraInfo.md) | роль: data, смысл: exe | 1 |
+| 13 | guid | ссылка на объект (GUID) | — | [`Ref<RailShootingCameraInfo>`](RailShootingCameraInfo.md) | роль: data, смысл: exe | 1 |
+| 14 | guid | ссылка на объект (GUID) | — | [`Ref<RailShootingCameraInfo>`](RailShootingCameraInfo.md) | роль: data, смысл: exe | 1 |
+| 15 | guid | ссылка на объект (GUID) | — | [`Ref<RailShootingCameraInfo>`](RailShootingCameraInfo.md) | роль: data, смысл: exe | 1 |
 | 17 | float | — | — | — | — | 1 |
 | 18 | float | — | — | — | — | 1 |
 | 19 | float | — | — | — | — | 1 |
@@ -139,31 +139,31 @@ updated: 2026-12-30
 | 110 | float | — | — | — | — | 1 |
 | 111 | float | — | — | — | — | 1 |
 | 112 | float | параметр | `vehicle_bullet_damage` | — | имя: exe | 1 |
-| 113 | guid | ссылка на объект (GUID) | `weapon_rifle_level_01` | [`Ref<Gun>`](Gun.md) | роль: data, имя: data, смысл: guess | 1 |
-| 114 | guid | ссылка на объект (GUID) | `weapon_pistol_level_01` | [`Ref<Gun>`](Gun.md) | роль: data, имя: data, смысл: guess | 1 |
-| 115 | guid | ссылка на объект (GUID) | `weapon_magnum_level_01` | [`Ref<Gun>`](Gun.md) | роль: data, имя: data, смысл: guess | 1 |
-| 116 | guid | ссылка на объект (GUID) | `weapon_automatic_level_01` | [`Ref<Gun>`](Gun.md) | роль: data, имя: data, смысл: guess | 1 |
-| 117 | guid | ссылка на объект (GUID) | `weapon_shotgun_level_01` | [`Ref<Gun>`](Gun.md) | роль: data, имя: data, смысл: guess | 1 |
-| 118 | guid | ссылка на объект (GUID) | `weapon_melee_bat` | [`Ref<Item>`](Item.md) | роль: data, имя: data, смысл: guess | 1 |
-| 119 | guid | ссылка на объект (GUID) | `weapon_explosive_molotov` | [`Ref<ThrowableItem>`](ThrowableItem.md) | роль: data, имя: data, смысл: guess | 1 |
-| 120 | guid | ссылка на объект (GUID) | `weapon_explosive_dynamite` | [`Ref<ThrowableItem>`](ThrowableItem.md) | роль: data, имя: data, смысл: guess | 1 |
-| 121 | guid | ссылка на объект (GUID) | `weapon_explosive_bomb` | [`Ref<ThrowableItem>`](ThrowableItem.md) | роль: data, имя: data, смысл: guess | 1 |
-| 122 | guid | ссылка на объект (GUID) | `weapon_garrote` | [`Ref<Item>`](Item.md) | роль: data, имя: data, смысл: guess | 1 |
-| 131 | guid | ссылка на объект (GUID) | `weapon_rifle_level_02` | [`Ref<Gun>`](Gun.md) | роль: data, имя: data, смысл: guess | 1 |
-| 132 | guid | ссылка на объект (GUID) | `weapon_pistol_level_02` | [`Ref<Gun>`](Gun.md) | роль: data, имя: data, смысл: guess | 1 |
-| 133 | guid | ссылка на объект (GUID) | `weapon_magnum_level_02` | [`Ref<Gun>`](Gun.md) | роль: data, имя: data, смысл: guess | 1 |
-| 134 | guid | ссылка на объект (GUID) | `weapon_automatic_level_02` | [`Ref<Gun>`](Gun.md) | роль: data, имя: data, смысл: guess | 1 |
-| 135 | guid | ссылка на объект (GUID) | `weapon_shotgun_level_02` | [`Ref<Gun>`](Gun.md) | роль: data, имя: data, смысл: guess | 1 |
-| 136 | guid | ссылка на объект (GUID) | `weapon_rifle_level_03` | [`Ref<Gun>`](Gun.md) | роль: data, имя: data, смысл: guess | 1 |
-| 137 | guid | ссылка на объект (GUID) | `weapon_pistol_level_03` | [`Ref<Gun>`](Gun.md) | роль: data, имя: data, смысл: guess | 1 |
-| 138 | guid | ссылка на объект (GUID) | `weapon_magnum_level_03` | [`Ref<Gun>`](Gun.md) | роль: data, имя: data, смысл: guess | 1 |
-| 139 | guid | ссылка на объект (GUID) | `weapon_automatic_level_03` | [`Ref<Gun>`](Gun.md) | роль: data, имя: data, смысл: guess | 1 |
-| 140 | guid | ссылка на объект (GUID) | `weapon_shotgun_level_03` | [`Ref<Gun>`](Gun.md) | роль: data, имя: data, смысл: guess | 1 |
-| 141 | guid | ссылка на объект (GUID) | `weapon_rifle_level_04` | [`Ref<Gun>`](Gun.md) | роль: data, имя: data, смысл: guess | 1 |
-| 142 | guid | ссылка на объект (GUID) | `weapon_pistol_level_04` | [`Ref<Gun>`](Gun.md) | роль: data, имя: data, смысл: guess | 1 |
-| 143 | guid | ссылка на объект (GUID) | `weapon_magnum_level_04` | [`Ref<Gun>`](Gun.md) | роль: data, имя: data, смысл: guess | 1 |
-| 144 | guid | ссылка на объект (GUID) | `weapon_automatic_level_04` | [`Ref<Gun>`](Gun.md) | роль: data, имя: data, смысл: guess | 1 |
-| 145 | guid | ссылка на объект (GUID) | `weapon_shotgun_level_04` | [`Ref<Gun>`](Gun.md) | роль: data, имя: data, смысл: guess | 1 |
+| 113 | guid | ссылка на объект (GUID) | `weapon_rifle_level_01` | [`Ref<Gun>`](Gun.md) | роль: data, имя: data, смысл: data | 1 |
+| 114 | guid | ссылка на объект (GUID) | `weapon_pistol_level_01` | [`Ref<Gun>`](Gun.md) | роль: data, имя: data, смысл: data | 1 |
+| 115 | guid | ссылка на объект (GUID) | `weapon_magnum_level_01` | [`Ref<Gun>`](Gun.md) | роль: data, имя: data, смысл: data | 1 |
+| 116 | guid | ссылка на объект (GUID) | `weapon_automatic_level_01` | [`Ref<Gun>`](Gun.md) | роль: data, имя: data, смысл: data | 1 |
+| 117 | guid | ссылка на объект (GUID) | `weapon_shotgun_level_01` | [`Ref<Gun>`](Gun.md) | роль: data, имя: data, смысл: data | 1 |
+| 118 | guid | ссылка на объект (GUID) | `weapon_melee_bat` | [`Ref<Item>`](Item.md) | роль: data, имя: data, смысл: data | 1 |
+| 119 | guid | ссылка на объект (GUID) | `weapon_explosive_molotov` | [`Ref<ThrowableItem>`](ThrowableItem.md) | роль: data, имя: data, смысл: data | 1 |
+| 120 | guid | ссылка на объект (GUID) | `weapon_explosive_dynamite` | [`Ref<ThrowableItem>`](ThrowableItem.md) | роль: data, имя: data, смысл: data | 1 |
+| 121 | guid | ссылка на объект (GUID) | `weapon_explosive_bomb` | [`Ref<ThrowableItem>`](ThrowableItem.md) | роль: data, имя: data, смысл: data | 1 |
+| 122 | guid | ссылка на объект (GUID) | `weapon_garrote` | [`Ref<Item>`](Item.md) | роль: data, имя: data, смысл: data | 1 |
+| 131 | guid | ссылка на объект (GUID) | `weapon_rifle_level_02` | [`Ref<Gun>`](Gun.md) | роль: data, имя: data, смысл: data | 1 |
+| 132 | guid | ссылка на объект (GUID) | `weapon_pistol_level_02` | [`Ref<Gun>`](Gun.md) | роль: data, имя: data, смысл: data | 1 |
+| 133 | guid | ссылка на объект (GUID) | `weapon_magnum_level_02` | [`Ref<Gun>`](Gun.md) | роль: data, имя: data, смысл: data | 1 |
+| 134 | guid | ссылка на объект (GUID) | `weapon_automatic_level_02` | [`Ref<Gun>`](Gun.md) | роль: data, имя: data, смысл: data | 1 |
+| 135 | guid | ссылка на объект (GUID) | `weapon_shotgun_level_02` | [`Ref<Gun>`](Gun.md) | роль: data, имя: data, смысл: data | 1 |
+| 136 | guid | ссылка на объект (GUID) | `weapon_rifle_level_03` | [`Ref<Gun>`](Gun.md) | роль: data, имя: data, смысл: data | 1 |
+| 137 | guid | ссылка на объект (GUID) | `weapon_pistol_level_03` | [`Ref<Gun>`](Gun.md) | роль: data, имя: data, смысл: data | 1 |
+| 138 | guid | ссылка на объект (GUID) | `weapon_magnum_level_03` | [`Ref<Gun>`](Gun.md) | роль: data, имя: data, смысл: data | 1 |
+| 139 | guid | ссылка на объект (GUID) | `weapon_automatic_level_03` | [`Ref<Gun>`](Gun.md) | роль: data, имя: data, смысл: data | 1 |
+| 140 | guid | ссылка на объект (GUID) | `weapon_shotgun_level_03` | [`Ref<Gun>`](Gun.md) | роль: data, имя: data, смысл: data | 1 |
+| 141 | guid | ссылка на объект (GUID) | `weapon_rifle_level_04` | [`Ref<Gun>`](Gun.md) | роль: data, имя: data, смысл: data | 1 |
+| 142 | guid | ссылка на объект (GUID) | `weapon_pistol_level_04` | [`Ref<Gun>`](Gun.md) | роль: data, имя: data, смысл: data | 1 |
+| 143 | guid | ссылка на объект (GUID) | `weapon_magnum_level_04` | [`Ref<Gun>`](Gun.md) | роль: data, имя: data, смысл: data | 1 |
+| 144 | guid | ссылка на объект (GUID) | `weapon_automatic_level_04` | [`Ref<Gun>`](Gun.md) | роль: data, имя: data, смысл: data | 1 |
+| 145 | guid | ссылка на объект (GUID) | `weapon_shotgun_level_04` | [`Ref<Gun>`](Gun.md) | роль: data, имя: data, смысл: data | 1 |
 | 146 | float | — | — | — | — | 1 |
 | 147 | hash | — | — | — | — | 1 |
 | 148 | hash | — | — | — | — | 1 |
@@ -183,8 +183,8 @@ updated: 2026-12-30
 | 164 | float | параметр | `bullet_damage_override_scale` | — | имя: exe | 1 |
 | 165 | float | параметр | `melee_damage_override` | — | имя: exe | 1 |
 | 166 | float | параметр | `revive_window_override` | `Seconds` | имя: exe, смысл: exe | 1 |
-| 167 | guid | ссылка на объект (GUID) | `targeting_normal` | [`Ref<TargetingWeights>`](TargetingWeights.md) | роль: data, имя: exe, смысл: guess | 1 |
-| 168 | guid | ссылка на объект (GUID) | `targeting_lock` | [`Ref<TargetingWeights>`](TargetingWeights.md) | роль: data, имя: exe, смысл: guess | 1 |
+| 167 | guid | ссылка на объект (GUID) | `targeting_normal` | [`Ref<TargetingWeights>`](TargetingWeights.md) | роль: data, имя: exe, смысл: exe | 1 |
+| 168 | guid | ссылка на объект (GUID) | `targeting_lock` | [`Ref<TargetingWeights>`](TargetingWeights.md) | роль: data, имя: exe, смысл: exe | 1 |
 | 169 | float | — | — | — | — | 1 |
 | 170 | float | — | — | — | — | 1 |
 | 171 | float | — | — | — | — | 1 |

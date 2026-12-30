@@ -6,7 +6,7 @@ editions: ["1.0.789.0"]
 stages: [72, 73, 79]
 sources: ["data/gf2/sim_classes.txt", "data/gf2/simgroup_schema.txt", "data/gf2/logic_schema.toml", "data/gf2/attr_types.toml", "data/gf2/class_behavior.toml", "data/gf2/tunables.toml"]
 tags: [simgroup, class, action]
-updated: 2026-12-29
+updated: 2026-12-30
 ---
 # Класс `NPCCombatInitializer`
 
@@ -37,7 +37,7 @@ updated: 2026-12-29
 
 | № | Вид | Роль | Имя | Смысл | Уверенность | Значений |
 |---:|---|---|---|---|---|---:|
-| 3 | float | параметр | `target_health_blend` | — | имя: guess | 4 |
+| 3 | float | параметр | `own_value_blend` | — | имя: exe | 4 |
 | 4 | float | параметр | `cover_range_scale` | — | имя: exe | 4 |
 | 5 | float | — | — | — | — | 4 |
 | 7 | float | — | — | — | — | 4 |
@@ -70,7 +70,7 @@ updated: 2026-12-29
 
 | № | Имя | Вид по коду | Поле | Что делает | Код | Уверенность |
 |---:|---|---|---|---|---|---|
-| 3 | `target_health_blend` | float | `+0x6C` | Доля собственной величины против здоровья цели в общей оценке боя (0x007125A0): 1 — здоровье цели не учитывается. Кто использует оценку, не прочитано. Единица: доля. | `0x007125A0` | guess |
+| 3 | `own_value_blend` | float | `+0x6C` | Доля собственного числа (+0x50 боевой части) против числа оружия в руках цели (Item+0x1D8) в оценке 0x007125A0: 1 — оружие цели не учитывается. Кто вызывает оценку, не найдено. В файлах 1. | `0x007125A0` | exe |
 | 4 | `cover_range_scale` | float | `+0x5C` | Множитель квадрата наибольшего расстояния точки укрытия (CoverNode, четвёртое число), когда персонаж проверяет, годится ли она против цели. В файлах 1.25. | `0x006E7470` | exe |
 | 12 | `charge_cosine` | float | `+0x58` | Косинус угла, при котором бегущая цель считается нападающей на меня (TARGET_IS_CHARGING_ME). В файлах 0.2. | `0x00717B50` | exe |
 | 13 | `cover_shot_delay` | float, секунды | `+0x64` | Пауза между выстрелами из укрытия (COVER_SHOT_DELAY_TIME). | `0x0077BCB0` | exe |

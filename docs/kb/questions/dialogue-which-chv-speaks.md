@@ -1,10 +1,10 @@
 ---
 type: question
 status: partial
-confidence: exe
+confidence: bench
 editions: ["1.0.789.0"]
 stages: [72, 83]
-sources: ["docs/formats/dialogues.md §3.1", "docs/formats/dialogues.md §8", "docs/analysis/game-bench.md §123.3"]
+sources: ["docs/formats/dialogues.md §3.1", "docs/formats/dialogues.md §8", "docs/analysis/game-bench.md §123.3, §144.8"]
 tags: [question, dialogues, speech]
 updated: 2026-12-30
 ---
@@ -28,11 +28,12 @@ updated: 2026-12-30
   `ChangeNPCSettings` задают слоты 0–3. Атрибут 24 позволяет заменить слот 3
   при активной услуге через `0x008E5B20` по ключу `ChatterComponent.6`.
   [Подробности](../../formats/dialogues.md) §3.1.
+- На [стенде](../../analysis/game-bench.md) §144.8 торговец молчал на событие, которого нет в его наборах, заговорил после подмены слота 3 и снова замолчал после возврата.
 
 ## Следующий шаг
 
-Сопоставить слоты до и после применения настроек с конкретной репликой
-без голоса в начальном наборе и записать звук. Наличие подмены в файлах
+Запустить штатный `dlg` с репликой `other_voice`, снять слоты собеседника
+во время разговора и записать звук. Проверяли только `SimpleChatterBox`. Наличие подмены в файлах
 само по себе не доказывает, что в момент разговора она активна.
 
 ## Связанное

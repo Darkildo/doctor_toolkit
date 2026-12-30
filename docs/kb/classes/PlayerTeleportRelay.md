@@ -6,7 +6,7 @@ editions: ["1.0.789.0"]
 stages: [72, 73, 79]
 sources: ["data/gf2/sim_classes.txt", "data/gf2/simgroup_schema.txt", "data/gf2/logic_schema.toml", "data/gf2/attr_types.toml", "data/gf2/class_behavior.toml"]
 tags: [simgroup, class, relay]
-updated: 2026-11-16
+updated: 2026-12-30
 ---
 # Класс `PlayerTeleportRelay`
 
@@ -48,10 +48,10 @@ updated: 2026-11-16
 | 0 | int | параметр | `flags` | — | имя: exe | 16 |
 | 1 | string | вход (сообщение, которое объект слушает) | `teleport` | `MsgIn` | роль: exe, имя: exe | 9 |
 | 2 | string | выход (сообщение, которое объект шлёт) | `on_arrived` | `MsgOut` | роль: exe, имя: exe | 13 |
-| 3 | guid | ссылка на объект (GUID) | `partition_0` | [`Ref<WorldGraphPartition>`](WorldGraphPartition.md) | роль: data, имя: guess, смысл: data | 22 |
-| 4 | guid | ссылка на объект (GUID) | `partition_1` | [`Ref<WorldGraphPartition>`](WorldGraphPartition.md) | роль: data, имя: guess, смысл: data | 22 |
-| 5 | guid | ссылка на объект (GUID) | `partition_2` | [`Ref<WorldGraphPartition>`](WorldGraphPartition.md) | роль: data, имя: guess, смысл: data | 22 |
-| 6 | guid | ссылка на объект (GUID) | `partition_3` | [`Ref<WorldGraphPartition>`](WorldGraphPartition.md) | роль: data, имя: guess, смысл: data | 22 |
+| 3 | guid | ссылка на объект (GUID) | `partition_0` | [`Ref<WorldGraphPartition>`](WorldGraphPartition.md) | роль: data, имя: exe, смысл: data | 22 |
+| 4 | guid | ссылка на объект (GUID) | `partition_1` | [`Ref<WorldGraphPartition>`](WorldGraphPartition.md) | роль: data, имя: exe, смысл: data | 22 |
+| 5 | guid | ссылка на объект (GUID) | `partition_2` | [`Ref<WorldGraphPartition>`](WorldGraphPartition.md) | роль: data, имя: exe, смысл: data | 22 |
+| 6 | guid | ссылка на объект (GUID) | `partition_3` | [`Ref<WorldGraphPartition>`](WorldGraphPartition.md) | роль: data, имя: exe, смысл: data | 22 |
 
 ## Атрибуты по коду
 
@@ -62,10 +62,10 @@ updated: 2026-11-16
 | 0 | `flags` | flags | `+0x100` | Складывается по ИЛИ (по умолчанию 0). Бит 0 (1): перенести только место, поворот игрока сохранить. Бит 1 (2): в заявку идёт флаг 0x1000; автомат 0x007DC3B0 в состоянии 9 при нём (как бит 0x10000000 первого слова заявки) пропускает состояние 10 и вызов 0x0040C2C0 (чёрный цвет 0xFF000000, 1.0). Бит 2 (4): проверок не найдено. В файлах игры: 2, 4, 6. | `0x007DD020` | exe |
 | 1 | `teleport` | msg_in | `+0xAC` | Входное сообщение (0x004089B0). | `0x007DCD90` | exe |
 | 2 | `on_arrived` | msg_out | `+0xB4` | Выходное сообщение (0x00408240, без подписки). Ручка копируется в заявку телепорта (+0x60); шлёт его автомат телепорта игрока в состоянии 9, когда 0x004035A0 перестала возвращать истину и истёк таймер заявки: рассылка всем 0x0045C400 (force 0), данные — игрок (0x0045CA00), затем ручка заявки освобождается (вызов 0x007DC99B в функции 0x007DC3B0). | `0x007DC3B0` | exe |
-| 3 | `partition_0` | guid | `+0x54` | Атрибуты 3–6 читаются одинаково: ненулевой GUID (и не метка конструктора) добавляется в список +0x54 (до 4, счётчик +0x94). При телепорте каждый переводится в указатель 0x0088DB10([0x01129824], GUID) и уходит в заявку. В файлах игры — WorldGraphPartition; имя — догадка по этому. | `0x007DCD90` | guess |
-| 4 | `partition_1` | guid | `+0x54` | То же, что атрибут 3: следующий элемент списка +0x54. | `0x007DCD90` | guess |
-| 5 | `partition_2` | guid | `+0x54` | То же, что атрибут 3: следующий элемент списка +0x54. | `0x007DCD90` | guess |
-| 6 | `partition_3` | guid | `+0x54` | То же, что атрибут 3: следующий элемент списка +0x54. | `0x007DCD90` | guess |
+| 3 | `partition_0` | guid | `+0x54` | Атрибуты 3–6 читаются одинаково: ненулевой GUID (и не метка конструктора) добавляется в список +0x54 (до 4, счётчик +0x94). При телепорте каждый переводится в указатель 0x0088DB10([0x01129824], GUID) и уходит в заявку. В файлах игры — WorldGraphPartition; имя — догадка по этому. | `0x007DCD90` | exe |
+| 4 | `partition_1` | guid | `+0x54` | То же, что атрибут 3: следующий элемент списка +0x54. | `0x007DCD90` | exe |
+| 5 | `partition_2` | guid | `+0x54` | То же, что атрибут 3: следующий элемент списка +0x54. | `0x007DCD90` | exe |
+| 6 | `partition_3` | guid | `+0x54` | То же, что атрибут 3: следующий элемент списка +0x54. | `0x007DCD90` | exe |
 
 ## Подробнее
 

@@ -182,10 +182,15 @@ fn next_page(value: &mut Value, cut: &Cut) {
     let was_last = value.get("next_offset").is_some_and(Value::is_null)
         && value.as_object().is_some_and(|m| {
             m.iter()
-                .any(|(k, v)| k.ends_with("total") && *v == json!(end))
+                .any(|(k, v)| (k.ends_with("total") || k == "total_chars") && *v == json!(end))
         });
     if more_follow || was_last {
         value["next_offset"] = json!(offset + cut.shown as u64);
+        // Pages of a text are joined by the reader: no mark of the cut in
+        // them, and none that a second cut would count as a character.
+        if let Value::String(text) = &mut value[list] {
+            text.pop();
+        }
     }
 }
 
@@ -283,6 +288,32 @@ mod tests {
             let shown = v["journal"].as_array().unwrap().len();
             assert_eq!(v["next_offset"], 100 + shown, "{total}");
         }
+
+        // Pages of a text (`crash_reports`) join to the whole of it, though
+        // quotes and line ends take two characters each in JSON.
+        let report: String = (0..2_000).map(|i| format!("\"стек\" {i}\n")).collect();
+        let chars: Vec<char> = report.chars().collect();
+        let (mut offset, mut joined, mut cut) = (0, String::new(), 0);
+        loop {
+            let end = (offset + 6_000).min(chars.len());
+            let v = read(
+                &json!({
+                    "text": chars[offset..end].iter().collect::<String>(),
+                    "offset": offset,
+                    "next_offset": (end < chars.len()).then_some(end),
+                    "total_chars": chars.len(),
+                }),
+                4_000,
+            );
+            joined += v["text"].as_str().unwrap();
+            cut += usize::from(v["cut"].is_object());
+            let Some(next) = v["next_offset"].as_u64() else {
+                break;
+            };
+            offset = next as usize;
+        }
+        assert!(cut > 1, "{cut}");
+        assert!(joined == report, "{} of {}", joined.len(), report.len());
 
         // Two long lists, a list deep inside, a text, a top-level list.
         let two = json!({ "a": vec!["x".repeat(50); 500], "b": vec!["y".repeat(50); 400], "n": 1 });

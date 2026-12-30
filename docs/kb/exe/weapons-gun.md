@@ -4,7 +4,7 @@ status: partial
 confidence: exe
 editions: ["1.0.789.0"]
 stages: [114, 121]
-sources: ["docs/analysis/dev-menu-cheat-table.md §0.1", "docs/analysis/dev-menu-cheat-table.md §2", "docs/analysis/dev-menu-cheat-table.md §2.5", "docs/analysis/dev-menu-cheat-table.md §2.7", "docs/analysis/game-bench.md §67"]
+sources: ["docs/analysis/game-bench.md §138", "docs/analysis/dev-menu-cheat-table.md §0.1", "docs/analysis/dev-menu-cheat-table.md §2", "docs/analysis/dev-menu-cheat-table.md §2.5", "docs/analysis/dev-menu-cheat-table.md §2.7", "docs/analysis/game-bench.md §67"]
 tags: [exe, weapons, player]
 updated: 2026-11-21
 ---
@@ -27,7 +27,9 @@ updated: 2026-11-21
 | `0x007000C0` | `AmmoStore::Remove(тип, n)`, `thiscall`, `RET 8` | dev-menu-cheat-table.md §2.5 |
 | `0x00700279` | разбор атрибутов `Gun`: 6 → `+0x38C`, 15 → `+0x390`, 17, 18 → `+0x394/+0x398`, 19 → `+0x39C` (единица, делённая на секунды), 9 → `+0x384`, 52 → `+0x380` | research/exe_dis.py |
 | `0x00701580` | `Gun::UseNpcBlock(ранг)`: блок чисел NPC (атрибуты 53–87) вместо своих; только при `+0x380` ≠ 0; ставит «бесконечные патроны». Вызов `0x0072FE7A` с рангом `NPC+0x1ED0` | research/exe_dis.py |
-| `0x00701690` | `Gun::SetLevel(n)`: блок уровня (атрибуты 88–99) в базовые значения; вызов один, `0x0072033E` — выдача оружия с уровнем | research/exe_dis.py |
+| `0x00701690` | `Gun::SetLevel(n)`: блок уровня (атрибуты 88–99) в базовые значения; вызов один, `0x0072033E` — покупка у торговца первой части, товаров для неё в игре нет | research/exe_dis.py |
+| `0x007011F0` | эффект следа пули: `Gun` 100 или замена `UpgradeData` 15 | game-bench.md §138 |
+| `0x00854C40` | проигрывает след от дула до точки, куда прилетела пуля | game-bench.md §138 |
 
 Поля: `+0x2D0` склад патронов владельца, `+0x2D8` флаги (бит 4 — игра ставит после выстрела, `0x007014D0` снимает; бит 5 — перезарядка без расхода, бит 6 — «бесконечные патроны»), `+0x328` в магазине, `+0x32C` магазин, `+0x334` тип патронов, `+0x38C/+0x390/+0x394/+0x398` база урона, интервала, разброса, `+0x474/+0x478/+0x47C/+0x480/+0x484` действующие, `+0x4A4/+0x4A8` — тряска камеры при выстреле, `+0x510` уровень.
 

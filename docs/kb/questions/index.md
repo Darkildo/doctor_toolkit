@@ -14,7 +14,7 @@ updated: 2026-12-30
 
 Каждая заметка — один вопрос, на который пока нет ответа, со следующим шагом. Вопрос, на который ответ найден, получает статус `known`, `partial` или `hypothesis` и остаётся в списке.
 
-Заметок: 140 (`known` — 89, `partial` — 45, `hypothesis` — 1, `unknown` — 5).
+Заметок: 140 (`known` — 92, `partial` — 42, `hypothesis` — 1, `unknown` — 5).
 
 | Заметка | Статус | Уверенность | Этапы |
 |---|---|---|---|
@@ -41,7 +41,7 @@ updated: 2026-12-30
 | [Классы, где сообщение было выведено по данным («12 классов хэшируют имя не в читателе»)](deferred-message-hash-classes.md) | known | exe | 72, 78, 79 |
 | [`Destructible` показывает «обломки» после скачка на метры за кадр](destructible-debris-after-jump.md) | known | bench | 72, 47, 89 |
 | [Названия «переменных» условий диалогов и слов 1–4 выбора](dialogue-condition-variables.md) | partial | exe | 72, 75 |
-| [Какой `chv` говорит реплику диалога](dialogue-which-chv-speaks.md) | partial | exe | 72, 83 |
+| [Какой `chv` говорит реплику диалога](dialogue-which-chv-speaks.md) | partial | bench | 72, 83 |
 | [Точки останова и счётчики не видят доставку одному слушателю](direct-delivery-breakpoints.md) | partial | bench | 78 |
 | [Модель большой карты «Взгляда дона»](dons-view-map-model.md) | known | bench | 72, 94, 84 |
 | [Инстансинг одинакового реквизита](draw-instancing.md) | partial | bench | 101 |
@@ -74,8 +74,8 @@ updated: 2026-12-30
 | [Как вызвать `SetTimeOfDay` и `UIFanfare` из Lua](lua-settimeofday-uifanfare-in-frame.md) | known | bench | 72, 45, 74 |
 | [Стоповое сообщение скрипта (`shutdown`) в игре не проверялось](lua-shutdown-message.md) | known | bench | 72, 74 |
 | [Как таймеры вызывают функцию Lua по имени](lua-timer-function-by-name.md) | known | bench | 72, 28, 74 |
-| [Что делает главный поток в кадр прибытия зоны и что ждёт под `0x00808540`](main-thread-zone-arrival.md) | partial | exe | 72, 58, 84, 89, 101 |
-| [Бит `0x1` флагов записи, морф-каналы `0x3A` и биты одежды материала](mesh-flag-bit-morph-cloth.md) | partial | exe | 72, 96 |
+| [Что делает главный поток в кадр прибытия зоны и что ждёт под `0x00808540`](main-thread-zone-arrival.md) | partial | bench | 72, 58, 84, 89, 101 |
+| [Бит `0x1` флагов записи, морф-каналы `0x3A` и биты одежды материала](mesh-flag-bit-morph-cloth.md) | known | exe | 72, 96 |
 | [В каком порядке слушатели одного сообщения получают его](message-listener-order.md) | known | bench | 78, 79 |
 | [Отправитель сообщения в игре](message-sender-unknown.md) | partial | bench | 72, 78 |
 | [Значение 1 в середине `ComponentList` metamodel](metamodel-componentlist-one.md) | known | exe | 72, 96 |
@@ -141,7 +141,7 @@ updated: 2026-12-30
 | [GUID потоков кадров роликов и банков диалогов](stream-guid-cutscenes-dialogue-banks.md) | known | exe | 72, 84, 89 |
 | [Смысл u16 со значением 3 в заголовке потока](stream-header-u16-3.md) | known | bench | 72, 84, 89 |
 | [Вес зоны в бюджете сетки после подмены ресурсов другого размера](stream-weight-after-substitution.md) | known | bench | 100, 84, 89 |
-| [`treemodel`: последнее поле вершин листьев и сборка новых деревьев](treemodel-open.md) | partial | exe | 72, 96 |
+| [`treemodel`: последнее поле вершин листьев и сборка новых деревьев](treemodel-open.md) | known | bench | 72, 96 |
 | [Как игра выбирает размер ячеек сетки треугольников и использует ли сетку](triangle-grid-cell-size.md) | known | exe | 72, 96 |
 | [Как часто физика сообщает триггеру о касании](trigger-touch-frequency.md) | partial | bench | 79 |
 | [Атрибут 2 (`flags`) `TriggerAuto`](triggerauto-flags.md) | known | exe | 72, 79 |
@@ -155,7 +155,7 @@ updated: 2026-12-30
 | [Физика машин: пакеты `DefaultChassis`, `DefaultEngine`, `DefaultTransmission`](vehicle-physics-packets.md) | known | bench | 72, 89 |
 | [Видео `.vp6`: открытые вопросы](video-open-items.md) | known | data | 72 |
 | [Новая реплика персонажа в мире](voice-line-of-a-character.md) | partial | bench | 83 |
-| [Флаги ячеек `wgi`, связанная ячейка и коробка потока](wgi-cell-flags-and-stream-box.md) | partial | bench | 84, 89 |
+| [Флаги ячеек `wgi`, связанная ячейка и коробка потока](wgi-cell-flags-and-stream-box.md) | known | bench | 84, 89 |
 | [Формат `wgi` и связь `ZoneStreamEnable` с ним](wgi-format-and-zone-stream-enable.md) | known | bench | 72, 84 |
 | [Смысл атрибутов `ZoneWorld`, `ZoneRenderLOD.1`, `TrafficManager.*`](zoneworld-and-traffic-attributes.md) | partial | bench | 72, 84, 89 |
 

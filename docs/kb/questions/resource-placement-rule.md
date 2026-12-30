@@ -4,7 +4,7 @@ status: partial
 confidence: data
 editions: ["1.0.789.0"]
 stages: [84, 89]
-sources: ["docs/formats/resource-tables.md §3", "docs/analysis/world.md §4", "docs/analysis/resource-placement.md §2, §3, §4, §5, §5.5, §6.1", "docs/analysis/resource-copies.md §3, §4", "crates/doctor-toolkit/tests/corpus/placement.rs", "crates/doctor-toolkit/tests/corpus/copies.rs", "crates/doctor-toolkit/src/navigation/placement.rs"]
+sources: ["docs/formats/resource-tables.md §3", "docs/analysis/world.md §4", "docs/analysis/resource-placement.md §2, §3, §4, §5, §5.5, §6.1", "docs/analysis/resource-copies.md §3, §4", "crates/doctor-toolkit/tests/corpus/placement.rs", "crates/doctor-toolkit/tests/corpus/copies.rs", "crates/doctor-toolkit/src/navigation/placement.rs", "research/name_references.py"]
 tags: [question, stream, copies]
 updated: 2026-12-30
 ---
@@ -25,9 +25,16 @@ updated: 2026-12-30
 - Библиотека: `navigation::placement` — пользователи, держатели, пользователи без копии и потоки для новых копий (`copy_streams`, `place`, `place_by`); `StreamHashes` — то же правило «данные грузят поток» для проверки ссылок без индекса.
 - Тулкит по правилу: `check-refs` считает и потоки, которые грузят данные (неразрешённых ссылок по игре 54 918 вместо 55 034 — остались ссылки на 5 текстур движка), и ловит меш раньше своего материала; правка материала идёт во все копии с тем же хэшем имени; `check-edits` называет потоки, куда нужна копия, и предупреждает о копиях с разными данными (resource-placement.md §6.1).
 
+- **Эффекты и банки анимаций находят по имени.** Прежние 1 470 эффектов и 2 636 банков «без пользователей» называют команды роликов, списки клипов в `dlg`, другие эффекты, события клипов и exe. Из 10 113 эффектов не нашли 22, из 2 751 банка — 50 ([таблица](../../analysis/resource-placement.md) §5.3). Новый банк ролика или диалога кладут в поток этого ролика или диалога и не переименовывают.
+
+## Чего не знаем
+
+- Порог выноса общих ресурсов в библиотеку. На игру он не влияет: копия у пользователя работает всегда.
+- Кто называет оставшиеся 22 эффекта и 50 банков. У 333 эффектов доказательство слабее: имя подходит под шаблон строки в exe.
+
 ## Следующий шаг
 
-Найти, кто называет 1 470 эффектов зон и 2 636 банков роликов, на которые не ссылается ничто прочитанное.
+Узнать на стенде, загружает ли игра эти 22 эффекта и 50 банков: останов на поиске эффекта по имени в сценах с рукопашной, прицелом и мультиплеером.
 
 ## Связанное
 

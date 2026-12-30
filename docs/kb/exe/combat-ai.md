@@ -4,7 +4,7 @@ status: partial
 confidence: exe
 editions: ["1.0.789.0"]
 stages: [88]
-sources: ["docs/analysis/combat-ai.md", "docs/analysis/game-bench.md §103", "docs/analysis/game-bench.md §121", "data/gf2/class_behavior.toml", "research/exe_dis.py", "research/vehicle_damage.py"]
+sources: ["docs/analysis/combat-ai.md", "docs/analysis/game-bench.md §138", "docs/analysis/game-bench.md §103", "docs/analysis/game-bench.md §121", "data/gf2/class_behavior.toml", "research/exe_dis.py", "research/vehicle_damage.py"]
 tags: [exe, ai, combat, cover]
 updated: 2026-12-30
 ---
@@ -44,6 +44,12 @@ updated: 2026-12-30
 | `0x0080038D` | множитель урона от пуль в машине из `Player+0x2004`, проверка бита 4 цели в `0x00800323` | combat-ai.md §7 |
 | `0x006C0050` | видна ли точка камере (0 — видна) | combat-ai.md §7 |
 | `0x00733AC0` | множители по частям тела NPC | combat-ai.md §7 |
+| `0x00809330` | раскладывает тела рэгдолла по номеру части: индекс в `+0x6BC + n`, ручка в `+0x660 + 4n` | game-bench.md §138 |
+| `0x00733680` | выбить или выронить оружие: первый признак для холодного, второй для огнестрельного | game-bench.md §138 |
+| `0x007234C0` | случайное время k из `CombatBehavior`: от `+0x90 + 4k` до `+0xBC + 4k` | game-bench.md §138 |
+| `0x00771FD0` | действия автомата реакций на удар: сроки из `CombatBehavior` 27–34 | game-bench.md §138 |
+| `0x0072E620` | вид звука → стимул; виды 3, 4 и 7–11 пропускает | game-bench.md §138 |
+| `0x0084BAA0` | отправка `iMsgAISound` с видом звука из аргумента, прямых вызовов нет | game-bench.md §138 |
 | `0x007F7C70` | установка таймера захвата, Sentient 22 | combat-ai.md §7 |
 | `0x007C5070` | урон за кадр при удержании на горячей поверхности, Sentient 26 | combat-ai.md §7 |
 | `0x007F94C0` | группировка урона вида 1 по 2500 мс, сумма в `0x007F9450` | combat-ai.md §7 |

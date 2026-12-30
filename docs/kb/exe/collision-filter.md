@@ -4,9 +4,9 @@ status: partial
 confidence: exe
 editions: ["1.0.789.0"]
 stages: [96]
-sources: ["docs/formats/havok.md §1.3, §3.3", "docs/analysis/game-bench.md §105", "research/exe_dis.py"]
+sources: ["docs/formats/havok.md §1.3, §3.3", "docs/analysis/game-bench.md §105, §145", "docs/analysis/world.md §6", "research/exe_dis.py"]
 tags: [exe, collision, havok, player, npc]
-updated: 2026-12-29
+updated: 2026-12-30
 ---
 # Фильтр столкновений и капсула человека
 
@@ -23,6 +23,11 @@ updated: 2026-12-29
 | `0x005566A0`, `0x00556670` | материал тела и части формы | havok.md §3.3 |
 | `0x007F7C90`, `0x007F7CF0` | условия запроса игрока и остальных людей | havok.md §3.3 |
 | `0x007FB790` | условия тела без сознания и его частей | havok.md §3.3 |
+| `0x00805ED0` | опора человека: бит 15 маски материала (`+0x490`) → метод `+0x288` «погиб в воде» (проверка в `0x00805FC1`) | world.md §6 |
+| `0x007F8F10` | стоит ли человек на воде; номер поверхности опоры отдаёт `0x007F7DD0` (`+0x48C`) | world.md §6 |
+| `0x007983D0`, `0x00801310` | смерть игрока в воде | world.md §6 |
+| `0x0085B4D0` | машина и её опора: бит `0x8000` (`0x0085B59E`) → `0x0087C9A0`, седоки и удаление машины | world.md §6 |
+| `0x009A75E0` | поиск земли; воду отвергает в `0x009A76A4` | world.md §6 |
 | `0x004B6140` | свойства части `CollisionHavok4Part`: `collisionLayer` (по умолчанию 8), `ClientSpace` — бит `0x10` слова `+0x28` | havok.md §1.3 |
 | `0x007FDE40` | читает пакет `Sentient`; размеры капсул — атрибуты 6–13, в объекте с `+0x1C8C` | [капсула](../questions/player-capsule.md) |
 | `0x0054DD80`, `0x0054DF10` | капсула по высоте и радиусу: стоячая, лежачая | [капсула](../questions/player-capsule.md) |

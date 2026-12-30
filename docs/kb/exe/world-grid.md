@@ -4,7 +4,7 @@ status: known
 confidence: exe
 editions: ["1.0.789.0"]
 stages: [84, 89]
-sources: ["docs/analysis/game-bench.md §124", "docs/formats/wgi.md", "docs/analysis/new-resources.md §3.5", "docs/analysis/new-resources.md §3.6", "docs/formats/simgroup.md §1.1", "docs/analysis/game-bench.md §33", "docs/analysis/world.md"]
+sources: ["docs/analysis/game-bench.md §124, §145", "docs/formats/wgi.md", "docs/analysis/new-resources.md §3.5", "docs/analysis/new-resources.md §3.6", "docs/formats/simgroup.md §1.1", "docs/analysis/game-bench.md §33", "docs/analysis/world.md"]
 tags: [exe, streams, zones, wgi]
 updated: 2026-12-30
 ---
@@ -27,6 +27,7 @@ updated: 2026-12-30
 | `0x0088AF60` | выгрузка потока ячейки и счётчики предпосылок | wgi.md §5 |
 | `0x0088BAD0` | выгрузка ячеек, не отмеченных в этом кадре | wgi.md §4 |
 | `0x0088C4F0` | постройка раздела из `wgi`: узлы ячеек (0x50 байт), счётчик включений 1 у вида 0; карта потоков `0x00E541FC` | wgi.md §3, §5 |
+| `0x0088C795`, `0x0088C7A7` | единственное чтение флагов ячейки из файла: `0x01` → слово 9 узла, `0x02` → бит `0x10`, который никто не проверяет; `0x04` пропускается | wgi.md §8 |
 | `0x0088C000` | разборка раздела: счётчики карты потоков | wgi.md §5 |
 | `0x0088CC10` | загрузка ресурса `wgi`: проверка `type_id` и версии 7, смещения → указатели | wgi.md §2 |
 | `0x00888D20` | конструктор `WorldGraphPartition` (фабрика `0x00683B60`, размер 0x290): `+0x50` до 10 `wgi`, `+0xAD` включён, `+0x278` меры, `+0x284` радиус, `+0x288` прибавка | wgi.md §4 |
@@ -51,7 +52,7 @@ updated: 2026-12-30
 
 ## Что неизвестно
 
-- Прибавку к приоритету [проверили в Майами](../../analysis/game-bench.md) §124. Назначение флагов `0x02` и `0x04` остаётся [открытым](../questions/wgi-cell-flags-and-stream-box.md). Коробки потоков — [отдельная заметка](zone-arrival.md).
+- Прибавку к приоритету [проверили в Майами](../../analysis/game-bench.md) §124. Флаги `0x02` и `0x04` [ни на что не влияют](../questions/wgi-cell-flags-and-stream-box.md). Коробки потоков — [отдельная заметка](zone-arrival.md).
 - Имена сообщений `0x01206A20` (перестройка раздела), `0x012069C4` (тик) и `0x01206780` (из выгрузки потока) не установлены.
 
 ## Подробнее
