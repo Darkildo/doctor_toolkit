@@ -6,7 +6,7 @@ editions: ["1.0.789.0"]
 stages: [72, 73]
 sources: ["data/gf2/sim_classes.txt", "data/gf2/simgroup_schema.txt", "data/gf2/logic_schema.toml", "data/gf2/attr_types.toml"]
 tags: [simgroup, class, action]
-updated: 2026-11-16
+updated: 2026-12-30
 ---
 # Класс `GlowBonus`
 
@@ -14,7 +14,7 @@ updated: 2026-11-16
 
 - Хэш класса: `0x49a1b512` — SDBM имени `GlowBonus` в нижнем регистре.
 - Класс объектов; категория в графе логики: `action`.
-- Пакеты нового объекта, базовый класс первым (в скобках — число атрибутов): [CAttributeHandler](CAttributeHandler.md) (1), [Base](Base.md) (1), [0xaeaf6570](class-aeaf6570.md) (4), [GlowBonus](GlowBonus.md) (4).
+- Пакеты нового объекта, базовый класс первым (в скобках — число атрибутов): [CAttributeHandler](CAttributeHandler.md) (1), [Base](Base.md) (1), [ScoringBonus](ScoringBonus.md) (4), [GlowBonus](GlowBonus.md) (4).
 - Поведение класса (обработчики сообщений, обновление) здесь не описано: см. ручной раздел и карту [логики](../maps/logic.md).
 
 ## Атрибуты
@@ -26,7 +26,7 @@ updated: 2026-11-16
 | 0 | guid | ссылка на объект (GUID) | — | [`Ref<StreakMutator>`](StreakMutator.md) | роль: data, смысл: data | 35 |
 | 1 | int | — | — | — | — | 28 |
 | 2 | int | — | — | — | — | 28 |
-| 3 | guid | ссылка на ресурс | — | [`Res<vfx>`](../resources/vfx.md) | роль: data, смысл: data | 28 |
+| 3 | guid | ссылка на ресурс | `electric_effect` | [`Res<vfx>`](../resources/vfx.md) | роль: data, имя: data, смысл: data | 28 |
 
 ## Подробнее
 

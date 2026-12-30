@@ -4,9 +4,9 @@ status: partial
 confidence: exe
 editions: ["1.0.789.0"]
 stages: [72, 73, 79]
-sources: ["docs/formats/simgroup.md §8", "docs/formats/simgroup.md §4", "data/gf2/attr_types.toml", "research/attr_types.py", "data/gf2/class_behavior.toml", "docs/analysis/class-behavior.md §4"]
+sources: ["docs/formats/simgroup.md §8", "docs/formats/simgroup.md §4", "data/gf2/attr_types.toml", "research/attr_types.py", "data/gf2/class_behavior.toml", "docs/analysis/class-behavior.md §5", "docs/analysis/game-bench.md §135", "research/field_kinds.py", "research/field_bools.py"]
 tags: [question, simgroup, types]
-updated: 2026-12-29
+updated: 2026-12-30
 ---
 # Точное деление значений атрибутов на int, float, hash и bool
 
@@ -31,6 +31,24 @@ updated: 2026-12-29
 В таблице предметов `0xDB90DA76` три слова (22, 38, 52) выглядят в файле
 как `float`. Функция поиска сравнивает их целиком как ключи имени.
 Подробности в [разборе читателей](../../analysis/class-behavior.md) §8.
+
+## Сверка второй волны
+
+В [§135](../../analysis/game-bench.md) проверены 12 расхождений.
+Скрипт `research/field_kinds.py` сверяет записи файлов, число объектов
+и инструкции читателей. Исправлен вид двух порогов `CombatBehavior`
+(44 и 45) с `float` на `int`. Обе ветки проверены в памяти игры при
+заданных и сброшенных значениях. Пять других слов выглядят в файлах
+как `float`, хотя сравниваются как ключи. Ещё три маски, цвет и слово `ZoneWorld.1`
+проходят как `hash`. Эти десять различий между эвристикой файла и
+читателем сохранены.
+
+По [§135.4](../../analysis/game-bench.md) ещё у 35 полей подтверждён
+тип `bool`. У двух из них (`SetAudioMix` 4 и `HealthWatcher` 3) важен
+только младший байт. Назначение некоторых отдельных битов остаётся
+открытым. У `Base` 0 используется маска, у `NPC` 54 и `WhiteboxCar`
+31–32 различаются три случая. Для этих четырёх полей автоматическая
+догадка о `bool` отклонена.
 
 ## Следующий шаг
 

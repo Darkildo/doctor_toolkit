@@ -89,6 +89,27 @@ fn same_json(a: &Json, b: &Json) -> bool {
     }
 }
 
+/// Older exports showed a city (GenomeFilter.8) and a job objective
+/// (DynamicJob.30) as floats because their hashes look like floats.
+/// Compare them as hashes when reporting ignored edits. The importer already
+/// compares the stored bits, so an unchanged legacy file needs no rewrite.
+fn legacy_hash_attrs(class: &str, attrs: &Json) -> Option<Json> {
+    let field = match class {
+        "f550a64f" => 8,
+        "c48a0e3e" => 30,
+        _ => return None,
+    };
+    let index = attrs
+        .as_array()?
+        .iter()
+        .position(|attr| attr["index"] == field && attr["type"] == "float")?;
+    let bits = (attrs[index]["value"].as_f64()? as f32).to_bits();
+    let mut converted = attrs.clone();
+    converted[index]["type"] = "hash".into();
+    converted[index]["value"] = format!("{bits:08x}").into();
+    Some(converted)
+}
+
 /// Finds what `doc` has that the import did not take: values that are
 /// neither the ones after the import nor followed by a change there.
 fn left_out(
@@ -108,9 +129,16 @@ fn left_out(
     match (doc, before, after) {
         (Json::Object(d), Some(Json::Object(b)), Some(Json::Object(a))) => {
             for (name, value) in d {
+                let converted = if name == "attrs" {
+                    b.get("class")
+                        .and_then(Json::as_str)
+                        .and_then(|class| legacy_hash_attrs(class, value))
+                } else {
+                    None
+                };
                 left_out(
                     &format!("{path}.{name}"),
-                    value,
+                    converted.as_ref().unwrap_or(value),
                     b.get(name),
                     a.get(name),
                     out,
@@ -834,6 +862,46 @@ mod tests {
         assert_eq!(back.variants[1].name, "fedora");
         doc["name"] = "other".into();
         assert!(apply_json(TYPE_PARTSDB, &data, &doc).is_err());
+    }
+
+    #[test]
+    fn genome_filter_accepts_legacy_city_float() {
+        check_legacy_hash(0x2389_7F92, 0xF550_A64F, 20, 8, 0x3821_E851, 0x0F72_A95D);
+    }
+
+    #[test]
+    fn dynamic_job_accepts_legacy_objective_float() {
+        check_legacy_hash(0xC48A_0E3E, 0xC48A_0E3E, 36, 30, 0xBC37_6C68, 0xE371_C950);
+    }
+
+    fn check_legacy_hash(object: u32, packet: u32, size: u16, index: u16, old: u32, new: u32) {
+        let guid = crate::resource::simgroup_edit::new_object_guid("legacy-hash", |_| false);
+        let mut group = SimGroup::empty();
+        group.push_object(object, guid, &[(packet, size)]).unwrap();
+        group
+            .set_attr(0, 0, index, Some(Value::Hash(Hash32(old))))
+            .unwrap();
+        let data = group.encode();
+        let mut doc = to_json(TYPE_SIMGROUP, &data).unwrap().unwrap();
+        let attr = &mut doc["objects"][0]["packets"][0]["attrs"][0];
+        assert_eq!(attr["type"], "hash");
+        assert_eq!(attr["value"], format!("{old:08x}"));
+
+        // Older logic-export files interpreted this hash as a float.
+        attr["type"] = "float".into();
+        attr["value"] = f32::from_bits(old).into();
+        let imported = apply_json(TYPE_SIMGROUP, &data, &doc).unwrap();
+        assert!(imported.changes.is_empty());
+        assert!(imported.ignored.is_empty());
+        assert_eq!(imported.data, data);
+
+        // A legacy edit to this field must preserve the new bits too.
+        doc["objects"][0]["packets"][0]["attrs"][0]["value"] = f32::from_bits(new).into();
+        let edited = apply_json(TYPE_SIMGROUP, &data, &doc).unwrap();
+        assert_eq!(edited.changes.len(), 1);
+        assert!(edited.ignored.is_empty());
+        let back = SimGroup::parse(&edited.data).unwrap();
+        assert_eq!(back.packets[0].attrs[0].value, Value::Hash(Hash32(new)));
     }
 
     #[test]

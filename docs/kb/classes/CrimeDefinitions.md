@@ -6,7 +6,7 @@ editions: ["1.0.789.0"]
 stages: [72, 73, 79]
 sources: ["data/gf2/sim_classes.txt", "data/gf2/simgroup_schema.txt", "data/gf2/logic_schema.toml", "data/gf2/attr_types.toml", "data/gf2/class_behavior.toml", "data/gf2/tunables.toml"]
 tags: [simgroup, class, action]
-updated: 2026-12-29
+updated: 2026-12-30
 ---
 # Класс `CrimeDefinitions`
 
@@ -35,7 +35,7 @@ updated: 2026-12-29
 
 Что не выяснено:
 
-- Кто сообщает о преступлениях 7, 12, 14 и 18, не найдено: в коде нет вызова 0x00787700 с этими числами и в файлах нет таких WitnessCrime.
+- Подменяется ли номер преступления в заданиях? Семь прямых вызовов 0x00787700 и исходные WitnessCrime не дают 7, 12, 14 и 18. В моде все четыре номера работают, если у преступления задан срок и параметры зоны.
 - Что значит бит 0 слова +0x1F54 у NPC (отличает преступление 6 от 5), не прочитано.
 
 ## Атрибуты

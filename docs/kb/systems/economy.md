@@ -4,9 +4,9 @@ status: partial
 confidence: bench
 editions: ["1.0.789.0"]
 stages: [72, 73, 23, 48, 75, 85, 90]
-sources: ["docs/analysis/money-and-skills.md", "docs/formats/trb.md", "docs/formats/score.md", "docs/analysis/game-bench.md §109", "docs/analysis/game-bench.md §71", "docs/analysis/live-link.md §13.4", "docs/analysis/tunables.md §2 «Экономика», §3", "docs/analysis/game-bench.md §31.3", "data/gf2/enums.toml", "data/gf2/attr_types.toml", "docs/analysis/handing-out.md §4", "docs/analysis/game-bench.md §39"]
+sources: ["docs/analysis/money-and-skills.md", "docs/formats/trb.md", "docs/formats/score.md", "docs/analysis/game-bench.md §120", "docs/analysis/game-bench.md §109", "docs/analysis/game-bench.md §71", "docs/analysis/live-link.md §13.4", "docs/analysis/tunables.md §2 «Экономика», §3", "docs/analysis/game-bench.md §31.3", "data/gf2/enums.toml", "data/gf2/attr_types.toml", "docs/analysis/handing-out.md §4", "docs/analysis/game-bench.md §39"]
 tags: [economy, money, family, buildings, rewards]
-updated: 2026-12-29
+updated: 2026-12-30
 ---
 # Экономика: деньги, заведения, награды
 
@@ -43,8 +43,8 @@ updated: 2026-12-29
 - Десять одиночных выплат [score](../../formats/score.md) меняются параметрами `economy.reward.*`. При двух вызовах `reward_cash_event` через `ExecuteScoreEvent` с нуля баланс и книга 4 выросли до 3 000. С заменой суммы 1 500 на 17 оба выросли до 34 ([стенд](../../analysis/game-bench.md) §109).
 
 - Денежные награды (`reward_cash_event` и другие) — действия `score`, тулкит их не меняет; запускает событие [ExecuteScoreEvent](../classes/ExecuteScoreEvent.md).
-- Где добыча из банка становится деньгами семьи.
-- [Новое заведение целиком](../questions/new-venue-by-hand.md): захват руками не проверен.
+- [Банк](../classes/Bank.md) накапливает добычу отдельно до сообщения `iMsgTransferStolenMoney` на входе в убежище. В этот момент семья получает деньги в книгу 4 ([механизм](../../analysis/money-and-skills.md) §1, [стенд](../../analysis/game-bench.md) §120).
+- [Заведение, созданное модом](../questions/new-venue-by-hand.md), можно захватить через разговор после запугивания хозяина. Проверены [смена владельца и доход](../experiments/new-venue-and-district.md).
 - Что пишется в книги 3, 7 и 8; 6 — охрана, 9 — навыки и лицензии (стенд), 10 — отрицательная прибавка события счёта (стенд: деньги при этом растут).
 
 ## Подробнее

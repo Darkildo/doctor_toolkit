@@ -6,7 +6,7 @@ editions: ["1.0.789.0"]
 stages: [72, 73, 79]
 sources: ["data/gf2/sim_classes.txt", "data/gf2/simgroup_schema.txt", "data/gf2/logic_schema.toml", "data/gf2/attr_types.toml", "data/gf2/class_behavior.toml"]
 tags: [simgroup, class, logic]
-updated: 2026-12-29
+updated: 2026-12-30
 ---
 # Класс `Checkpoint`
 
@@ -73,7 +73,7 @@ updated: 2026-12-29
 | 10 | `on_restarted` | msg_out | `+0x124` | Перезапуск. | `0x008FBA00` | exe |
 | 11 | `entry_teleport` | guid | `+0xDC` | Реле переноса игрока при переходе сюда через 0x008FC9E0 до запроса потоков. | `0x008FBA00` | exe |
 | 12 | `restart_teleport` | guid | `+0xEC` | Реле при перезапуске или загрузке в режиме 1. Если реле найдено, позиция в блок чекпоинта не записывается (0x008FD0F0). | `0x008FBA00` | exe |
-| 13 | `mode_2_teleport` | guid | `+0xFC` | Реле только для режима 2 функции 0x008FD380. В найденном вызове загрузки используются 0 и 1. | `0x008FBA00` | exe |
+| 13 | `mode_2_teleport` | guid | `+0xFC` | Реле отладочного перезапуска. В режиме 2 функция 0x008FD380 выбирает эту ссылку и передаёт 1 в 0x008FCB40. После загрузки потоков 0x008FC6F0 шлёт iMsgCheckpointDebugRestarting. Вызов с режимом 2 в игре не найден. | `0x008FBA00` | exe |
 
 ## Подробнее
 

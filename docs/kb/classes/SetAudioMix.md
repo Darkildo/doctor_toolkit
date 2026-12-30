@@ -6,7 +6,7 @@ editions: ["1.0.789.0"]
 stages: [72, 73]
 sources: ["data/gf2/sim_classes.txt", "data/gf2/simgroup_schema.txt", "data/gf2/logic_schema.toml", "data/gf2/attr_types.toml"]
 tags: [simgroup, class, audio]
-updated: 2026-11-16
+updated: 2026-12-30
 ---
 # Класс `SetAudioMix`
 
@@ -26,8 +26,8 @@ updated: 2026-11-16
 | 0 | string | вход (сообщение, которое объект слушает) | `apply` | `MsgIn` | роль: exe, имя: data | 23 |
 | 1 | string | вход (сообщение, которое объект слушает) | `remove` | `MsgIn` | роль: exe, имя: guess | 19 |
 | 2 | guid | ссылка на ресурс | — | [`Res<mix>`](../resources/mix.md) | роль: data, смысл: data | 26 |
-| 3 | int | — | — | — | — | 24 |
-| 4 | int | — | — | — | — | 1 |
+| 3 | int | — | — | `Bool` | смысл: exe | 24 |
+| 4 | int | — | — | `Bool` | смысл: exe | 1 |
 
 ## Подробнее
 

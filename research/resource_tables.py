@@ -162,7 +162,7 @@ def rigs(root):
     known = {sdbm(s) for s in names.read_text().splitlines() if s and not s.startswith("#")}
     assert known <= bone_ids
     print(f"rcb: {records} sets, {len(masks)} masks, {len(known)} of {len(bone_ids)} bones named")
-    candidates = "puppet puppet_fem van60_01 van60_02 jeep60_01 wagon60_01 thug60_01 truck60_pickup01".split()
+    candidates = "puppet puppet_fem van60_01 van60_02 jeep60_01 wagon60_01 thug60_01 truck60_pickup01 sport_sedan50".split()
     for prefix, first, last in (("sedan60_", 0, 3), ("truck60_heavy", 1, 2),
                                 ("sportscar60_", 1, 2), ("muscle60_", 1, 3)):
         candidates.extend(f"{prefix}{i:02}" for i in range(first, last + 1))

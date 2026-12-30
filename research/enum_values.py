@@ -112,22 +112,31 @@ WEAK_SPOTS = [
     (13, 'strangle', 'hud_pressure_strangle'),
 ]
 
-# Bits of NPC+0x2188: name, True if the place in the code that sets it was
-# found (through 0x0072C050); the others are named by the clues of the game.
+# NPC + 0x2188 and + 0x218C. Writers and score labels: research/kill_methods.py.
+# The numbers are persisted in the game data, the labels are descriptive.
 KILL_METHODS = [
-    (2, 'shot_kneeling', True), (4, 'in_vehicle', True), (5, 'slam_wall', True), (6, 'slam_side', True),
-    (7, 'garrote', True), (8, 'strangled', True), (9, 'run_over', True), (10, 'explosion', False),
-    (11, 'fire', False), (12, 'melee_weapon', True), (13, 'headshot', True), (14, 'fists', True),
-    (15, 'fists_held_object', True), (16, 'thrown', True), (17, 'fall', True), (18, 'gun', True),
-    (19, 'rifle', True), (20, 'gun_kind_14', True), (21, 'gun_kind_15', True), (22, 'gun_kind_16', True),
-    (23, 'gun_kind_17', True), (24, 'bottle', False), (25, 'execute_melee', True),
-    (26, 'execute_melee_kneeling', True), (27, 'execute_fists', True), (28, 'execute_fists_kneeling', True),
-    (39, 'execute_rifle', True), (40, 'execute_rifle_kneeling', True), (41, 'execute_pistol', True),
-    (42, 'execute_pistol_kneeling', True), (43, 'execute_magnum', True), (44, 'execute_magnum_kneeling', True),
-    (45, 'execute_shotgun', True), (46, 'execute_shotgun_kneeling', True), (47, 'execute_smg', True),
-    (48, 'execute_smg_kneeling', True), (51, 'neck_snap', True), (52, 'neck_snap_kneeling', True),
-    (53, 'gun_while_held', True), (54, 'gun_while_held_kneeling', True), (58, 'bruiser_from_behind', False),
-    (61, 'compound_blown_up', False),
+    (1, 'disarmed'), (2, 'shot_kneeling'), (3, 'oven'),
+    (4, 'in_vehicle'), (5, 'slam_wall'), (6, 'slam_side'),
+    (7, 'garrote'), (8, 'strangled'), (9, 'run_over'), (10, 'molotov'),
+    (11, 'explosion'), (12, 'melee_weapon'), (13, 'headshot'), (14, 'fists'),
+    (15, 'fists_held_object'), (16, 'thrown'), (17, 'fall'), (18, 'gun'),
+    (19, 'rifle'), (20, 'gun_kind_14'), (21, 'gun_kind_15'), (22, 'gun_kind_16'),
+    (23, 'gun_kind_17'), (24, 'breakable'), (25, 'execute_melee'),
+    (26, 'execute_melee_kneeling'), (27, 'execute_fists'), (28, 'execute_fists_kneeling'),
+    (29, 'execute_lead_pipe'), (30, 'execute_lead_pipe_kneeling'),
+    (31, 'execute_tire_iron'), (32, 'execute_tire_iron_kneeling'),
+    (33, 'execute_baton'), (34, 'execute_baton_kneeling'),
+    (35, 'execute_pool_cue'), (36, 'execute_pool_cue_kneeling'),
+    (37, 'execute_2x4'), (38, 'execute_2x4_kneeling'),
+    (39, 'execute_rifle'), (40, 'execute_rifle_kneeling'), (41, 'execute_pistol'),
+    (42, 'execute_pistol_kneeling'), (43, 'execute_magnum'), (44, 'execute_magnum_kneeling'),
+    (45, 'execute_shotgun'), (46, 'execute_shotgun_kneeling'), (47, 'execute_smg'),
+    (48, 'execute_smg_kneeling'),
+    (49, 'execute_tommygun_alt'), (50, 'execute_tommygun_alt_kneeling'),
+    (51, 'neck_snap'), (52, 'neck_snap_kneeling'),
+    (53, 'gun_while_held'), (54, 'gun_while_held_kneeling'),
+    (55, 'electrocution'), (56, 'drowned'), (57, 'pistol_whipped'),
+    (58, 'bruiser_from_behind'), (61, 'death_handler'), (62, 'grilled'),
 ]
 
 
@@ -397,11 +406,11 @@ def main(root, auc, pad):
             [dict({'name': n, 'value': v}, **({'note': 'text=' + t} if t else {})) for v, n, t in WEAK_SPOTS])
 
     section('kill_method', 'Ways to kill', 'Способы убийства', 'int',
-            'bits of NPC+0x2188 set through 0x0072C050 of godfather2.exe; the names are ours; note '
-            'conf=guess: the place that sets the bit was not found, the name comes from the clue of the game',
-            'номера битов NPC+0x2188, которые ставит 0x0072C050 в godfather2.exe; имена наши; примечание '
-            '`conf=guess` — кто ставит бит, не найдено, имя взято из подсказки игры', 'exe',
-            [dict({'name': n, 'value': v}, **({} if ok else {'note': 'conf=guess'})) for v, n, ok in KILL_METHODS])
+            'bits of NPC+0x2188 and NPC+0x218C in godfather2.exe (0x0072C050, 0x00733080, 0x007C522A). '
+            'Names follow score events and code. Bit 61 is set on entry to the death handler.',
+            'биты NPC+0x2188 и NPC+0x218C в godfather2.exe (0x0072C050, 0x00733080, 0x007C522A). '
+            'Имена по событиям score и коду. Бит 61 ставится при входе в обработчик смерти.', 'exe',
+            [{'name': n, 'value': v} for v, n in KILL_METHODS])
 
 
 if __name__ == '__main__':

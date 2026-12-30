@@ -6,7 +6,7 @@ editions: ["1.0.789.0"]
 stages: [72]
 sources: ["docs/kb/questions"]
 tags: [index]
-updated: 2026-12-29
+updated: 2026-12-30
 ---
 # Открытые вопросы
 
@@ -14,12 +14,12 @@ updated: 2026-12-29
 
 Каждая заметка — один вопрос, на который пока нет ответа, со следующим шагом. Вопрос, на который ответ найден, получает статус `known`, `partial` или `hypothesis` и остаётся в списке.
 
-Заметок: 140 (`known` — 86, `partial` — 46, `hypothesis` — 2, `unknown` — 6).
+Заметок: 140 (`known` — 89, `partial` — 45, `hypothesis` — 1, `unknown` — 5).
 
 | Заметка | Статус | Уверенность | Этапы |
 |---|---|---|---|
 | [Параметры ИИ: `GlobalAIValueTuner`, `NPCCombatConstants`, `TargetingWeights`](ai-constants.md) | known | exe | 72, 88 |
-| [Граф анимации: данные ребёнка узла 8 и узел 9](anim-graph-node-8-and-9.md) | known | exe | 72, 93 |
+| [Граф анимации: данные ребёнка узла 8 и узел 9](anim-graph-node-8-and-9.md) | known | exe | 72, 93, 126 |
 | [Свой пункт в меню паузы (APT)](apt-menu-entry.md) | known | exe | 114, 94 |
 | [Какие атрибуты действительно означают флаг или денежную сумму?](attr-bool-and-money-types.md) | known | exe | 73, 79 |
 | [Имена атрибутов и классов SimGroup не восстановлены](attribute-and-class-names.md) | partial | exe | 72, 79 |
@@ -34,15 +34,15 @@ updated: 2026-12-29
 | [Почему у нового человека чести был портрет по умолчанию](crew-portrait-of-new-member.md) | known | bench | 82 |
 | [Что задают атрибуты 2 и 3 `CSystemCommands`](csystemcommands-attrs-2-3.md) | known | exe | 72, 79 |
 | [Кто запускает дорожку `aud_*` ролика; поля `underscoreSpecialEvents`; миксы `igc_*.mix`](cutscene-audio-tracks.md) | known | data | 72, 83, 97 |
-| [Слова `0x5C`–`0x68` команды `0x205` и хэш блока `0x08` роликов](cutscene-command-205-words.md) | partial | bench | 72, 97 |
-| [Режимы затемнения и состояния эффектов 1, 3, 4 роликов](cutscene-fade-modes.md) | known | exe | 72, 97 |
+| [Слова `0x5C`–`0x68` команды `0x205` и хэш блока `0x08` роликов](cutscene-command-205-words.md) | partial | bench | 72, 97, 126 |
+| [Режимы затемнения и состояния эффектов 1, 3, 4 роликов](cutscene-fade-modes.md) | known | exe | 72, 97, 126 |
 | [Какое состояние интерьера и какие зоны заданий игра держит во время ролика](cutscene-interior-state.md) | known | bench | 72, 97 |
 | [Анимация предметов в роликах](cutscene-prop-animation.md) | known | bench | 72, 93, 97 |
 | [Классы, где сообщение было выведено по данным («12 классов хэшируют имя не в читателе»)](deferred-message-hash-classes.md) | known | exe | 72, 78, 79 |
 | [`Destructible` показывает «обломки» после скачка на метры за кадр](destructible-debris-after-jump.md) | known | bench | 72, 47, 89 |
 | [Названия «переменных» условий диалогов и слов 1–4 выбора](dialogue-condition-variables.md) | partial | exe | 72, 75 |
 | [Какой `chv` говорит реплику диалога](dialogue-which-chv-speaks.md) | partial | exe | 72, 83 |
-| [Точки останова и счётчики не видят доставку одному слушателю](direct-delivery-breakpoints.md) | partial | exe | 78 |
+| [Точки останова и счётчики не видят доставку одному слушателю](direct-delivery-breakpoints.md) | partial | bench | 78 |
 | [Модель большой карты «Взгляда дона»](dons-view-map-model.md) | known | bench | 72, 94, 84 |
 | [Инстансинг одинакового реквизита](draw-instancing.md) | partial | bench | 101 |
 | [Окупается ли объединение вызовов отрисовки на Direct3D 9 драйвера](draw-merge-on-native-d3d9.md) | unknown | bench | 101 |
@@ -59,19 +59,19 @@ updated: 2026-12-29
 | [Вертикальный угол обзора: 36,0° в покое и 41,2° на бегу?](fov-run-camera-angle.md) | known | bench | 72, 58, 59 |
 | [Абсолютная частота кадров на свободной машине и на Windows](frame-rate-on-free-machine.md) | unknown | bench | 72, 58, 101 |
 | [Какие зоны земли держит игра; что происходит в воде](ground-zones-and-water-collision.md) | partial | bench | 72, 89, 96 |
-| [Непрочитанные атрибуты разговора и давления](interaction-attributes-unread.md) | unknown | exe | 91 |
+| [Непрочитанные атрибуты разговора и давления](interaction-attributes-unread.md) | partial | exe | 91 |
 | [`Item`: суммы подбираемых денег и лечение аптечки](item-cash-and-health-pack.md) | known | bench | 72, 75, 90 |
-| [Биты способа убийства без писателя](kill-method-bits.md) | partial | exe | 91 |
+| [Как игра отмечает способ убийства](kill-method-bits.md) | known | exe | 91 |
 | [Указатели выше 2 ГБ в коде игры с LAA](laa-pointers-above-2gb.md) | partial | bench | 72, 58, 100 |
 | [Ограничения просмотра и правки уровней в редакторе](level-viewer-limits.md) | known | data | 72 |
 | [Атрибуты 2 и 3 `LightingTODMessage` и тень игрока в сумерки](lighting-tod-message-attrs.md) | partial | exe | 72, 70, 95 |
 | [Используется ли состояние `+0x1C` менеджера Lua](logic-manager-state-1c.md) | known | exe | 72, 74 |
 | [Сопрограммы (`coroutine`) в ВМ тулкита не поддержаны](lua-coroutines-in-toolkit-vm.md) | known | bench | 72, 74 |
-| [Откуда скрипту Lua брать объекты игры (группы, функция `Base`)](lua-groups-and-objects.md) | partial | bench | 72, 74, 75 |
+| [Откуда скрипту Lua брать объекты игры (группы, функция `Base`)](lua-groups-and-objects.md) | known | bench | 72, 74, 75 |
 | [Что лежит в данных сообщения (`data`) и как читать их из Lua](lua-message-data.md) | partial | bench | 72, 73, 74, 78 |
 | [`PlayEarsAudioStream` из своего скрипта не проверен в игре](lua-play-ears-audio-stream.md) | known | bench | 72, 74 |
 | [Что функции полиции и транспорта Lua дают в погоне](lua-police-and-cars.md) | known | bench | 72, 74, 87 |
-| [`SetTimeOfDay` и `UIFanfare` из скрипта в кадре не сверялись](lua-settimeofday-uifanfare-in-frame.md) | partial | bench | 72, 45, 74 |
+| [Как вызвать `SetTimeOfDay` и `UIFanfare` из Lua](lua-settimeofday-uifanfare-in-frame.md) | known | bench | 72, 45, 74 |
 | [Стоповое сообщение скрипта (`shutdown`) в игре не проверялось](lua-shutdown-message.md) | known | bench | 72, 74 |
 | [Как таймеры вызывают функцию Lua по имени](lua-timer-function-by-name.md) | known | bench | 72, 28, 74 |
 | [Что делает главный поток в кадр прибытия зоны и что ждёт под `0x00808540`](main-thread-zone-arrival.md) | partial | exe | 72, 58, 84, 89, 101 |
@@ -90,7 +90,7 @@ updated: 2026-12-29
 | [Смысл атрибутов 1 и 2 `MultiManager`](multimanager-attrs-1-2.md) | known | exe | 72, 27, 79 |
 | [Идентификаторы текстур, переменных и прочих ресурсов](name-hash-functions.md) | partial | data | 72 |
 | [Как объекту класса мода хранить состояние в сохранении](native-class-saved-state.md) | partial | bench | 80 |
-| [Класс-сущность мира из DLL](native-entity-classes.md) | partial | exe | 80 |
+| [Класс-сущность мира из DLL](native-entity-classes.md) | partial | bench | 80 |
 | [Как игроку доверять автору кода мода](native-mod-author-trust.md) | unknown | guess | 81 |
 | [Код модов и загрузчик тулкита на Windows](native-mods-on-windows.md) | unknown | guess | 81 |
 | [Новая категория звука и правка микса в игре](new-audio-category-in-game.md) | known | bench | 83 |
@@ -109,7 +109,7 @@ updated: 2026-12-29
 | [Проект мода: открытые вопросы](project-open-items.md) | known | data | 72 |
 | [Привязки Python: открытые вопросы](python-open-items.md) | known | data | 72 |
 | [Поля `0x44/0x48` и поворот локаторов в `rcb`](rcb-container-ids-and-locators.md) | known | bench | 72, 93 |
-| [Какой бонус даёт `Reduced Law Costs` и что он умножает](reduced-law-costs.md) | known | exe | 72, 85, 90 |
+| [Какой бонус даёт `Reduced Law Costs` и что он умножает](reduced-law-costs.md) | known | bench | 72, 85, 90 |
 | [Порядок команд внутри проходов кадра](render-pass-command-order.md) | partial | bench | 72, 58, 101 |
 | [Формат ресурса `auc` не разобран](resource-format-auc.md) | known | exe | 72, 73, 98, 83 |
 | [Формат ресурса `bricknmortarres` не разобран](resource-format-bricknmortarres.md) | known | exe | 72, 85 |
@@ -127,7 +127,7 @@ updated: 2026-12-29
 | [Формат ресурса `vfx`: что ещё не известно](resource-format-vfx.md) | partial | exe | 72, 95 |
 | [По какому правилу ресурс лежит в нескольких потоках](resource-placement-rule.md) | partial | data | 84, 89 |
 | [Подмена ресурсов в памяти на Windows и с большими модами](resources-in-memory-on-windows.md) | unknown | bench | 100 |
-| [Имена ригов, идентификаторы наборов и оставшиеся кости](rig-hash-inputs-and-bone-names.md) | partial | data | 72, 93 |
+| [Имена ригов, идентификаторы наборов и оставшиеся кости](rig-hash-inputs-and-bone-names.md) | partial | data | 72, 93, 126 |
 | [Какую точку возврата игрока хранит сохранение](save-player-position.md) | known | bench | 76, 24, 63 |
 | [Что лежит в неразобранных блоках сохранения](save-undecoded-chunks.md) | partial | exe | 76, 82, 85, 86, 90 |
 | [Смещённые коллизии реквизита заведений и террейна](shifted-prop-collisions.md) | known | bench | 72, 96 |
@@ -135,7 +135,7 @@ updated: 2026-12-29
 | [Слияние SimGroup двух модов по объектам](simgroup-merge-by-objects.md) | known | bench | 100 |
 | [Смысл байта 0x1D объекта SimGroup и бита 1 флагов](simgroup-object-byte-1d.md) | known | exe | 72, 79 |
 | [Точное деление значений атрибутов на int, float, hash и bool](simgroup-value-kinds.md) | partial | exe | 72, 73, 79 |
-| [Смысл параметров записи `smb` и полей записи `get`](speech-bank-and-event-fields.md) | partial | exe | 83 |
+| [Смысл параметров записи `smb` и полей записи `get`](speech-bank-and-event-fields.md) | partial | exe | 83, 126 |
 | [Хранилище состояния объектов: что попадает в сохранение](state-store-records.md) | known | bench | 79 |
 | [Что осталось открытым в сюжете и заданиях](story-open-items.md) | partial | exe | 77 |
 | [GUID потоков кадров роликов и банков диалогов](stream-guid-cutscenes-dialogue-banks.md) | known | exe | 72, 84, 89 |
@@ -143,9 +143,9 @@ updated: 2026-12-29
 | [Вес зоны в бюджете сетки после подмены ресурсов другого размера](stream-weight-after-substitution.md) | known | bench | 100, 84, 89 |
 | [`treemodel`: последнее поле вершин листьев и сборка новых деревьев](treemodel-open.md) | partial | exe | 72, 96 |
 | [Как игра выбирает размер ячеек сетки треугольников и использует ли сетку](triangle-grid-cell-size.md) | known | exe | 72, 96 |
-| [Как часто физика сообщает триггеру о касании](trigger-touch-frequency.md) | partial | exe | 79 |
+| [Как часто физика сообщает триггеру о касании](trigger-touch-frequency.md) | partial | bench | 79 |
 | [Атрибут 2 (`flags`) `TriggerAuto`](triggerauto-flags.md) | known | exe | 72, 79 |
-| [Смысл атрибутов 6 и 8–10 `TriggerBase`](triggerbase-attrs-6-8-10.md) | partial | exe | 72, 27, 79 |
+| [Смысл атрибутов 6 и 8–10 `TriggerBase`](triggerbase-attrs-6-8-10.md) | partial | bench | 72, 27, 79 |
 | [Какой атрибут задаёт флаг привязки `TrinityGameSequence` (+0x118, бит 2)](trinitygamesequence-attach-flag.md) | known | exe | 72, 97 |
 | [Точный центр UBYTE4N у нормалей и касательных](ubyte4n-centre.md) | known | exe | 72, 96 |
 | [Ссылки между ресурсами, которые индекс не извлекает](unextracted-references.md) | known | data | 72, 84 |
@@ -154,7 +154,7 @@ updated: 2026-12-29
 | [Машинный граф для новой суши](vehicle-graph-for-new-land.md) | known | bench | 72, 89 |
 | [Физика машин: пакеты `DefaultChassis`, `DefaultEngine`, `DefaultTransmission`](vehicle-physics-packets.md) | known | bench | 72, 89 |
 | [Видео `.vp6`: открытые вопросы](video-open-items.md) | known | data | 72 |
-| [Новая реплика персонажа в мире не проверена на стенде](voice-line-of-a-character.md) | hypothesis | exe | 83 |
+| [Новая реплика персонажа в мире](voice-line-of-a-character.md) | partial | bench | 83 |
 | [Флаги ячеек `wgi`, связанная ячейка и коробка потока](wgi-cell-flags-and-stream-box.md) | partial | bench | 84, 89 |
 | [Формат `wgi` и связь `ZoneStreamEnable` с ним](wgi-format-and-zone-stream-enable.md) | known | bench | 72, 84 |
 | [Смысл атрибутов `ZoneWorld`, `ZoneRenderLOD.1`, `TrafficManager.*`](zoneworld-and-traffic-attributes.md) | partial | bench | 72, 84, 89 |

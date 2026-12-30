@@ -6,7 +6,7 @@ editions: ["1.0.789.0"]
 stages: [72, 73]
 sources: ["data/gf2/sim_classes.txt", "data/gf2/simgroup_schema.txt", "data/gf2/logic_schema.toml", "data/gf2/attr_types.toml"]
 tags: [simgroup, class, action]
-updated: 2026-11-16
+updated: 2026-12-30
 ---
 # Класс `HealthWatcher`
 
@@ -24,7 +24,7 @@ updated: 2026-11-16
 | № | Вид | Роль | Имя | Смысл | Уверенность | Значений |
 |---:|---|---|---|---|---|---:|
 | 2 | string | выход (сообщение, которое объект шлёт) | — | `MsgOut` | роль: exe | 2 |
-| 3 | int | — | — | — | — | 2 |
+| 3 | int | — | — | `Bool` | смысл: exe | 2 |
 | 4 | float | — | — | — | — | 2 |
 | 5 | int | — | — | — | — | 2 |
 | 6 | guid | ссылка на объект (GUID) | — | [`Ref<Player>`](Player.md) | роль: data, смысл: guess | 2 |

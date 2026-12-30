@@ -3,10 +3,10 @@ type: class
 status: partial
 confidence: exe
 editions: ["1.0.789.0"]
-stages: [72]
-sources: ["data/gf2/sim_classes.txt", "data/gf2/simgroup_schema.txt", "data/gf2/logic_schema.toml"]
+stages: [72, 73]
+sources: ["data/gf2/sim_classes.txt", "data/gf2/simgroup_schema.txt", "data/gf2/logic_schema.toml", "data/gf2/attr_types.toml"]
 tags: [simgroup, class, action]
-updated: 2026-11-16
+updated: 2026-12-30
 ---
 # Класс `AnimateLight`
 
@@ -42,12 +42,12 @@ updated: 2026-11-16
 | 16 | string | вход (сообщение, которое объект слушает) | — | `MsgIn` | роль: exe | 10 |
 | 17 | string | вход (сообщение, которое объект слушает) | — | `MsgIn` | роль: exe | 1 |
 | 18 | string | вход (сообщение, которое объект слушает) | — | `MsgIn` | роль: exe | 11 |
-| 20 | int | — | — | — | — | 40 |
+| 20 | int | — | — | `Bool` | смысл: exe | 40 |
 | 21 | float | — | — | — | — | 48 |
 | 22 | float | — | — | — | — | 29 |
 | 23 | float | — | — | — | — | 12 |
 | 24 | float | — | — | — | — | 48 |
-| 28 | int | — | — | — | — | 206 |
+| 28 | int | — | — | `Bool` | смысл: exe | 206 |
 | 29 | string | вход (сообщение, которое объект слушает) | — | `MsgIn` | роль: exe | 8 |
 | 33 | string | вход (сообщение, которое объект слушает) | — | `MsgIn` | роль: exe | 207 |
 | 34 | string | вход (сообщение, которое объект слушает) | — | `MsgIn` | роль: exe | 4 |

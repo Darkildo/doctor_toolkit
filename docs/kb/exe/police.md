@@ -4,9 +4,9 @@ status: partial
 confidence: exe
 editions: ["1.0.789.0"]
 stages: [87]
-sources: ["docs/analysis/police.md", "docs/analysis/game-bench.md §100", "data/gf2/class_behavior.toml", "research/exe_dis.py"]
+sources: ["docs/analysis/police.md", "docs/analysis/game-bench.md §100", "docs/analysis/game-bench.md §119", "docs/analysis/game-bench.md §140", "data/gf2/class_behavior.toml", "research/exe_dis.py", "research/witness_crimes.py"]
 tags: [exe, police, chase, crime]
-updated: 2026-12-29
+updated: 2026-12-30
 ---
 # Полиция: преступления, погоня, заслоны
 
@@ -19,11 +19,32 @@ updated: 2026-12-29
 | `0x011298E4` | данные: `RoadblockManager`; `+0x54` — список `Roadblock`, `+0x64` — текущий | police.md §4 |
 | `0x00782E70` | стимул → номер преступления | police.md §2 |
 | `0x00787700` | записать преступление | police.md §2 |
+| `0x007869D0` | создание CrimeManager с пулами на 64 зоны и 128 преступлений | police.md §2 |
+| `0x004ABE90` | заполнение пула блоков с заданным шагом и выравниванием | police.md §2 |
+| `0x0043BD60` | выдача блока пула, уменьшение счётчика свободных блоков | police.md §2 |
+| `0x0043BDA0` | возврат блока в начало списка пула | police.md §2 |
+| `0x007856F0` | строка преступления в CrimeDefinitions по номеру | police.md §2 |
+| `0x00785A60` | заполнение записи преступления, номер в +4, время в +8, положение в +0x0C | police.md §2 |
+| `0x00787550` | поиск или создание зоны по положению преступления | police.md §2 |
+| `0x009A0D80` | читатель WitnessCrime, номер из поля 0 в +0x74 | police.md §2 |
+| `0x009A1040` | вход WitnessCrime и выбор цели через AttributeRelay | police.md §2 |
+| `0x009A10C0` | метод WitnessCrime, четыре ветви с номером из +0x74 | police.md §2 |
+| `0x0078E3C0` | выбор города по DemographicRegion под игроком | police.md §2 |
+| `0x00849D50` | при замене кода города посылает iMsgCityChanged | police.md §2 |
+| `0x00787B20` | обработчик CrimeManager, смена города с `0x00787C87` | police.md §2 |
+| `0x00786BC0` | сброс CrimeManager с удалением всех зон | police.md §2 |
+| `0x00788C50` | очистка списков зоны, включая преступления | police.md §2 |
 | `0x00788920` | жар и радиус зоны; повтор — `0x00788430`, срок — `0x00788F30` | police.md §2 |
 | `0x007883E0` | когда зона вызовет полицию | police.md §2 |
 | `0x00785F20` | сколько полицейских и машин вызвать | police.md §2 |
+| `0x00786230` | запрос пешего полицейского без метки swat или машины по GUID | police.md §2 |
+| `0x007904C0` | читатель SimNpc, метка и город в +0xD8 и +0xDC | police.md §2 |
+| `0x0078F040` | проверка SimNpc по GenomeFilter, город в `0x0078EFD0` | police.md §2 |
+| `0x00792900` | подбор SimNpc, обход списков с `0x00792860`, записей с `0x00792290` | police.md §2 |
+| `0x00878090` | подбор SimNpc для свободных мест машины | police.md §2 |
 | `0x00786690` | `CrimeDefinitions` по городу | police.md §6 |
-| `0x00782C90` | полицейский увидел виновного | police.md §2 |
+| `0x00782C90` | проверка зоны для начала погони за персонажем в машине | police.md §3 |
+| `0x007F7C60` | персонаж в машине, бит 4 в +0x8E0. Проверка перед обоими вызовами `0x00782C90` | police.md §3 |
 | `0x008FB600` | начать погоню по жару; по `ChaseConfig` — `0x008FB4F0` | police.md §3 |
 | `0x008FA220` | уровень погони по жару; применить — `0x008FA2B0` | police.md §3 |
 | `0x008FB910` | обновление погони; часы — `0x008FADF0` | police.md §3 |
@@ -36,7 +57,7 @@ updated: 2026-12-29
 
 ## Что неизвестно
 
-Чем выбирается вид полицейского (`0x00792900`) и кто сообщает о преступлениях 7, 12, 14 и 18.
+Меняют ли другие задания номер преступления во время игры. При загрузке точки 244 подмены не замечено. В семи прямых вызовах и данных исходных WitnessCrime номера 7, 12, 14 и 18 не обнаружены.
 
 ## Подробнее
 

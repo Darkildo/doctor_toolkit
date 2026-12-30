@@ -6,7 +6,7 @@ editions: ["1.0.789.0"]
 stages: [72, 73]
 sources: ["data/gf2/simgroup_schema.txt", "data/gf2/logic_schema.toml", "data/gf2/attr_types.toml"]
 tags: [simgroup, class, action, unnamed]
-updated: 2026-11-16
+updated: 2026-12-30
 ---
 # Класс `0x7c32d73b` (имя неизвестно)
 
@@ -28,7 +28,7 @@ updated: 2026-11-16
 | 2 | float | — | — | — | — | 1 |
 | 3 | float | — | — | — | — | 1 |
 | 4 | float | — | — | — | — | 1 |
-| 5 | int | — | — | — | — | 1 |
+| 5 | int | — | — | `Bool` | смысл: exe | 1 |
 | 6 | guid | ссылка на ресурс | — | [`Res<cec>`](../resources/cec.md) | роль: data, смысл: guess | 1 |
 | 7 | float | — | — | — | — | 1 |
 | 8 | float | — | — | — | — | 1 |

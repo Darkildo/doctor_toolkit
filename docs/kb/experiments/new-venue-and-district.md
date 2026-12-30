@@ -4,9 +4,9 @@ status: known
 confidence: bench
 editions: ["1.0.789.0"]
 stages: [85, 89]
-sources: ["docs/analysis/game-bench.md §80", "docs/formats/bricknmortarres.md §4.2", "docs/levels.md §7.2"]
+sources: ["docs/analysis/game-bench.md §80, §120", "docs/formats/bricknmortarres.md §4.2", "docs/levels.md §7.2"]
 tags: [economy, buildings, npc, navigation, map, zones]
-updated: 2026-12-25
+updated: 2026-12-30
 ---
 # Новое заведение захвачено запугиванием, новый район живёт
 
@@ -18,6 +18,8 @@ updated: 2026-12-25
 - Владелец меняется, в полночь приходит заданный доход, «Взгляд дона» показывает название и кольцо; после загрузки сохранения всё на месте.
 - Удар по солдату внутри начинает бой за заведение; уход — «Your attack at Doctor Garage failed.».
 - Для захвата копии нужен свой хозяин: `CommonNPC` с `NPC` 17 = номер и свой `SimNpc` в [SpecificNpcRequester](../classes/SpecificNpcRequester.md). Копия без него пустая.
+
+В [повторе с заведением 359](../../analysis/game-bench.md) §120 один разговор до запугивания оставил прежнего владельца. После запугивания и разговора владелец сменился, затем пришла разовая выплата 1 004,57 в книгу 1. Две полуночи принесли в книгу 0 по 791.
 
 **Результат: район.**
 

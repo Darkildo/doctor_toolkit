@@ -4,9 +4,9 @@ status: unknown
 confidence: bench
 editions: ["1.0.789.0"]
 stages: [100]
-sources: ["docs/analysis/resources-in-memory.md §7", "docs/analysis/resources-in-memory.md §11", "docs/analysis/game-bench.md §42"]
+sources: ["docs/analysis/game-bench.md §130", "docs/analysis/resources-in-memory.md §7", "docs/analysis/resources-in-memory.md §11", "docs/analysis/game-bench.md §42"]
 tags: [question, mods, streams, windows]
-updated: 2026-11-16
+updated: 2026-12-30
 ---
 # Подмена ресурсов в памяти на Windows и с большими модами
 
@@ -17,6 +17,8 @@ updated: 2026-11-16
 - Перехватываются только вызовы `KERNEL32` в файловом устройстве игры ([адреса](../exe/file-device.md)); неизменённые блоки модуль читает через дескриптор, который держит игра, своими `SetFilePointerEx` и `ReadFile`. Под Wine это работает; на Windows семантика та же по документации, прогона не было.
 - Путь к заплатке под Wine — `Z:\…`, на Windows — обычный путь; длинные пути и не-ASCII в пути не проверялись.
 - Ultimate ASI Loader с подменой файлов из папки `update` и GF2ASI на этом пути не проверялись (с подменой файлов этапа 46 — проверялись).
+
+В [проверке у аэропорта](../../analysis/game-bench.md) §130 под Wine игра получила добавленный ресурс 3 МиБ при подмене на основе резервной копии. Сверены сами байты и вытеснение четырёх зон. Это короткий опыт с одним потоком и синтетическими данными. Для Windows и большого мода свидетельств пока недостаточно.
 
 ## Следующий шаг
 

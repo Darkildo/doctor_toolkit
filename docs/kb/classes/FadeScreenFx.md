@@ -6,7 +6,7 @@ editions: ["1.0.789.0"]
 stages: [72, 73]
 sources: ["data/gf2/sim_classes.txt", "data/gf2/simgroup_schema.txt", "data/gf2/logic_schema.toml", "data/gf2/attr_types.toml"]
 tags: [simgroup, class, cinematic]
-updated: 2026-11-16
+updated: 2026-12-30
 ---
 # Класс `FadeScreenFx`
 
@@ -24,7 +24,7 @@ updated: 2026-11-16
 | № | Вид | Роль | Имя | Смысл | Уверенность | Значений |
 |---:|---|---|---|---|---|---:|
 | 0 | string | вход (сообщение, которое объект слушает) | `fade` | `MsgIn` | роль: exe, имя: data | 6 |
-| 1 | int | — | — | — | — | 6 |
+| 1 | int | — | — | `Bool` | смысл: exe | 6 |
 | 2 | float | параметр | `seconds` | `Seconds` | роль: exe, имя: guess, смысл: guess | 5 |
 | 3 | hash | параметр | `colour` | — | роль: exe, имя: data | 6 |
 | 4 | int | — | — | — | — | 1 |

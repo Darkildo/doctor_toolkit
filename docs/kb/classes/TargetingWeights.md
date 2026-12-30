@@ -3,8 +3,8 @@ type: class
 status: partial
 confidence: exe
 editions: ["1.0.789.0"]
-stages: [72, 79]
-sources: ["data/gf2/sim_classes.txt", "data/gf2/simgroup_schema.txt", "data/gf2/logic_schema.toml", "data/gf2/class_behavior.toml"]
+stages: [72, 73, 79]
+sources: ["data/gf2/sim_classes.txt", "data/gf2/simgroup_schema.txt", "data/gf2/logic_schema.toml", "data/gf2/attr_types.toml", "data/gf2/class_behavior.toml"]
 tags: [simgroup, class, action]
 updated: 2026-12-29
 ---
@@ -47,8 +47,8 @@ updated: 2026-12-29
 | 7 | float | параметр | `cone_vertical` | — | имя: exe | 2 |
 | 8 | int | параметр | `keep_hidden_target` | — | имя: exe | 2 |
 | 9 | int | параметр | `camera_hold` | — | имя: exe | 2 |
-| 10 | int | параметр | `keep_target_unarmed` | — | имя: exe | 2 |
-| 11 | int | параметр | `wide_melee_check` | — | имя: guess | 2 |
+| 10 | int | параметр | `keep_target_unarmed` | `Bool` | имя: exe, смысл: exe | 2 |
+| 11 | int | параметр | `wide_melee_check` | `Bool` | имя: guess, смысл: guess | 2 |
 | 12 | float | параметр | `near_distance_armed` | — | имя: exe | 2 |
 | 13 | float | параметр | `far_distance_armed` | — | имя: exe | 2 |
 | 14 | float | параметр | `near_penalty_armed` | — | имя: exe | 2 |

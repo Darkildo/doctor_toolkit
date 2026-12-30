@@ -10,18 +10,6 @@
 # logic_schema.toml (in = MsgIn, out = MsgOut).
 # conf: exe, data, guess. seen: values that fit / values in the game files.
 
-[packet.06362e72]
-hash = "06362e72"
-attrs = [
-  { i = 0, type = "ref:8431ed65", conf = "data", seen = "40/40" },
-]
-
-[packet.0d0f12e8]
-hash = "0d0f12e8"
-attrs = [
-  { i = 21, type = "res:vfx", conf = "data", seen = "204/204" },
-]
-
 [packet.55645e11]
 hash = "55645e11"
 attrs = [
@@ -33,6 +21,7 @@ attrs = [
 [packet.7c32d73b]
 hash = "7c32d73b"
 attrs = [
+  { i = 5, type = "bool", conf = "exe", seen = "1/1", source = "0x0085C237: 32-bit value tested for zero (docs/analysis/game-bench.md §135.4)" },
   { i = 6, type = "res:cec", conf = "guess", seen = "1/1" },
 ]
 
@@ -137,6 +126,13 @@ attrs = [
   { i = 3, type = "res:bnk", conf = "data", seen = "4040/4040" },
 ]
 
+[packet.AnimateLight]
+hash = "30754d75"
+attrs = [
+  { i = 20, type = "bool", conf = "exe", seen = "40/40", source = "0x0070EDBA: 32-bit value tested for zero (docs/analysis/game-bench.md §135.4)" },
+  { i = 28, type = "bool", conf = "exe", seen = "207/207", source = "0x0070EDD5: 32-bit value tested for zero (docs/analysis/game-bench.md §135.4)" },
+]
+
 [packet.AttributeRelay]
 hash = "5f43e2b5"
 attrs = [
@@ -154,12 +150,6 @@ attrs = [
 hash = "f8b45dfb"
 attrs = [
   { i = 0, type = "ref:VehicleBrain", conf = "data", seen = "62/62" },
-]
-
-[packet.beb24ad4]
-hash = "beb24ad4"
-attrs = [
-  { i = 0, type = "bool", conf = "exe", seen = "62/62", source = "data/gf2/class_behavior.toml: reader 0x00857C30" },
 ]
 
 [packet.BoomOperator]
@@ -261,6 +251,13 @@ attrs = [
   { i = 1, type = "ref:CommonNPC", conf = "guess", seen = "2/2" },
 ]
 
+[packet.ChaseCameraInfo]
+hash = "057b9741"
+attrs = [
+  { i = 1, type = "bool", conf = "exe", seen = "2/2", source = "0x006C29CB: 32-bit value tested for zero (docs/analysis/game-bench.md §135.4)" },
+  { i = 48, type = "bool", conf = "exe", seen = "2/2", source = "0x006C2DF7: 32-bit value tested for zero (docs/analysis/game-bench.md §135.4)" },
+]
+
 [packet.ChaseConfig]
 hash = "ac321910"
 attrs = [
@@ -337,10 +334,50 @@ attrs = [
   { i = 6, type = "ref:WorldGraphPartition", conf = "data", seen = "9/9" },
 ]
 
+[packet.CollisionTuner]
+hash = "df0a26e8"
+attrs = [
+  { i = 0, type = "bool", conf = "exe", seen = "62/62", source = "data/gf2/class_behavior.toml: reader 0x0055A540" },
+  { i = 3, type = "bool", conf = "exe", seen = "62/62", source = "data/gf2/class_behavior.toml: reader 0x0055A540" },
+  { i = 5, type = "bool", conf = "exe", seen = "62/62", source = "data/gf2/class_behavior.toml: reader 0x0055A540" },
+  { i = 7, type = "bool", conf = "exe", seen = "62/62", source = "data/gf2/class_behavior.toml: reader 0x0055A540" },
+]
+
 [packet.CombatBehavior]
 hash = "fbed6286"
 attrs = [
+  { i = 14, type = "seconds", conf = "exe", seen = "6/6", source = "data/gf2/class_behavior.toml: reader 0x0077BEF0" },
+  { i = 15, type = "seconds", conf = "exe", seen = "6/6", source = "data/gf2/class_behavior.toml: reader 0x0077BEF0" },
+  { i = 17, type = "seconds", conf = "exe", seen = "7/7", source = "data/gf2/class_behavior.toml: reader 0x00734550" },
+  { i = 18, type = "seconds", conf = "exe", seen = "7/7", source = "data/gf2/class_behavior.toml: reader 0x00734550" },
+  { i = 20, type = "seconds", conf = "exe", seen = "7/7", source = "data/gf2/class_behavior.toml: reader 0x00734550" },
+  { i = 21, type = "seconds", conf = "exe", seen = "7/7", source = "data/gf2/class_behavior.toml: reader 0x00734550" },
+  { i = 22, type = "seconds", conf = "exe", seen = "7/7", source = "data/gf2/class_behavior.toml: reader 0x00734550" },
+  { i = 23, type = "seconds", conf = "exe", seen = "7/7", source = "data/gf2/class_behavior.toml: reader 0x00734550" },
+  { i = 25, type = "seconds", conf = "exe", seen = "8/8", source = "data/gf2/class_behavior.toml: reader 0x00734720" },
+  { i = 26, type = "seconds", conf = "exe", seen = "8/8", source = "data/gf2/class_behavior.toml: reader 0x00734720" },
+  { i = 27, type = "seconds", conf = "guess", seen = "8/8", source = "data/gf2/class_behavior.toml: reader 0x00734020" },
+  { i = 28, type = "seconds", conf = "guess", seen = "8/8", source = "data/gf2/class_behavior.toml: reader 0x00734020" },
+  { i = 29, type = "seconds", conf = "guess", seen = "8/8", source = "data/gf2/class_behavior.toml: reader 0x00734100" },
+  { i = 30, type = "seconds", conf = "guess", seen = "8/8", source = "data/gf2/class_behavior.toml: reader 0x00734100" },
+  { i = 31, type = "seconds", conf = "guess", seen = "8/8", source = "data/gf2/class_behavior.toml: reader 0x00734070" },
+  { i = 32, type = "seconds", conf = "guess", seen = "8/8", source = "data/gf2/class_behavior.toml: reader 0x00734070" },
+  { i = 33, type = "seconds", conf = "guess", seen = "5/5", source = "data/gf2/class_behavior.toml: reader 0x007340C0" },
+  { i = 34, type = "seconds", conf = "guess", seen = "5/5", source = "data/gf2/class_behavior.toml: reader 0x007340C0" },
   { i = 43, type = "ref:MeleePattern", conf = "data", seen = "8/8" },
+]
+
+[packet.CombatPerception]
+hash = "5e44b539"
+attrs = [
+  { i = 3, type = "seconds", conf = "exe", seen = "3432/3432", source = "data/gf2/class_behavior.toml: reader 0x00714450" },
+  { i = 5, type = "seconds", conf = "exe", seen = "3432/3432", source = "data/gf2/class_behavior.toml: reader 0x00714450" },
+  { i = 10, type = "seconds", conf = "exe", seen = "3432/3432", source = "data/gf2/class_behavior.toml: reader 0x00714450" },
+  { i = 12, type = "seconds", conf = "exe", seen = "3432/3432", source = "data/gf2/class_behavior.toml: reader 0x00714450" },
+  { i = 17, type = "seconds", conf = "exe", seen = "3432/3432", source = "data/gf2/class_behavior.toml: reader 0x00714450" },
+  { i = 19, type = "seconds", conf = "exe", seen = "3432/3432", source = "data/gf2/class_behavior.toml: reader 0x00714450" },
+  { i = 24, type = "seconds", conf = "exe", seen = "3432/3432", source = "data/gf2/class_behavior.toml: reader 0x00714450" },
+  { i = 26, type = "seconds", conf = "exe", seen = "3432/3432", source = "data/gf2/class_behavior.toml: reader 0x00714450" },
 ]
 
 [packet.CombatRelay]
@@ -430,7 +467,7 @@ attrs = [
 [packet.CSystemCommands]
 hash = "b390b11a"
 attrs = [
-  { i = 4, type = "bool", conf = "exe", seen = "160/160", source = "data/gf2/class_behavior.toml: reader 0x0046F500" },
+  { i = 4, type = "bool", conf = "guess", seen = "160/160", source = "data/gf2/class_behavior.toml: reader 0x0046F500" },
 ]
 
 [packet.db90da76]
@@ -507,15 +544,6 @@ attrs = [
   { i = 11, type = "res:vfx", conf = "data", seen = "5108/5108" },
 ]
 
-[packet.df0a26e8]
-hash = "df0a26e8"
-attrs = [
-  { i = 0, type = "bool", conf = "exe", seen = "62/62", source = "data/gf2/class_behavior.toml: reader 0x0055A540" },
-  { i = 3, type = "bool", conf = "exe", seen = "62/62", source = "data/gf2/class_behavior.toml: reader 0x0055A540" },
-  { i = 5, type = "bool", conf = "exe", seen = "62/62", source = "data/gf2/class_behavior.toml: reader 0x0055A540" },
-  { i = 7, type = "bool", conf = "exe", seen = "62/62", source = "data/gf2/class_behavior.toml: reader 0x0055A540" },
-]
-
 [packet.DonControlGadget]
 hash = "dee19f06"
 attrs = [
@@ -532,7 +560,7 @@ attrs = [
   { i = 4, type = "bool", conf = "exe", seen = "81/81", source = "data/gf2/class_behavior.toml: reader 0x00795C10" },
   { i = 9, type = "enum:venue", conf = "data", seen = "348/356" },
   { i = 16, type = "ref:Door", conf = "data", seen = "43/43" },
-  { i = 17, type = "bool", conf = "exe", seen = "1/1", source = "data/gf2/class_behavior.toml: reader 0x00795C10" },
+  { i = 17, type = "bool", conf = "guess", seen = "1/1", source = "data/gf2/class_behavior.toml: reader 0x00795C10" },
 ]
 
 [packet.DynamicDebrisManager]
@@ -584,6 +612,12 @@ attrs = [
   { i = 4, type = "enum:venue", conf = "data", seen = "7/7" },
 ]
 
+[packet.EARSLightMessage]
+hash = "82222d2e"
+attrs = [
+  { i = 13, type = "bool", conf = "exe", seen = "104/104", source = "0x0082175D: 32-bit value tested for zero (docs/analysis/game-bench.md §135.4)" },
+]
+
 [packet.EnterExitTrigger]
 hash = "c8c5d222"
 attrs = [
@@ -615,7 +649,7 @@ attrs = [
 hash = "06b1f4e2"
 attrs = [
   { i = 0, type = "enum:pressure_weak_spot", conf = "exe", seen = "10/10", source = "0x0078B270 of godfather2.exe compares it with the way of pressing" },
-  { i = 40, type = "seconds", conf = "exe", seen = "11/11", source = "data/gf2/class_behavior.toml: reader 0x007D5D10" },
+  { i = 40, type = "seconds", conf = "guess", seen = "11/11", source = "data/gf2/class_behavior.toml: reader 0x007D5D10" },
   { i = 41, type = "seconds", conf = "exe", seen = "11/11", source = "data/gf2/class_behavior.toml: reader 0x007D5D10" },
   { i = 42, type = "seconds", conf = "exe", seen = "11/11", source = "data/gf2/class_behavior.toml: reader 0x007D5D10" },
   { i = 43, type = "seconds", conf = "exe", seen = "11/11", source = "data/gf2/class_behavior.toml: reader 0x007D5D10" },
@@ -626,6 +660,7 @@ attrs = [
 [packet.FadeScreenFx]
 hash = "f941297a"
 attrs = [
+  { i = 1, type = "bool", conf = "exe", seen = "6/6", source = "0x0070393F: 32-bit value tested for zero (docs/analysis/game-bench.md §135.4)" },
   { i = 2, type = "seconds", conf = "guess", seen = "5/5", source = "docs/logic-graph.md §2: name `seconds` is a guess" },
 ]
 
@@ -651,11 +686,21 @@ attrs = [
   { i = 7, type = "ref:GenomeFilter", conf = "data", seen = "848/848" },
 ]
 
+[packet.GangsterNpcRequester]
+hash = "b965931c"
+attrs = [
+  { i = 0, type = "bool", conf = "exe", seen = "46/46", source = "0x006BAA01: 32-bit value tested for zero (docs/analysis/game-bench.md §135.4)" },
+  { i = 1, type = "bool", conf = "exe", seen = "49/49", source = "0x006BAA28: 32-bit value tested for zero (docs/analysis/game-bench.md §135.4)" },
+  { i = 2, type = "bool", conf = "exe", seen = "48/48", source = "0x006BAA4F: 32-bit value tested for zero (docs/analysis/game-bench.md §135.4)" },
+]
+
 [packet.GenericCSA]
 hash = "1ea6b19a"
 attrs = [
+  { i = 3, type = "seconds", conf = "exe", seen = "404/404", source = "data/gf2/class_behavior.toml: reader 0x008DAB90" },
   { i = 4, type = "res:vfx", conf = "data", seen = "144/144" },
   { i = 6, type = "res:vfx", conf = "data", seen = "302/302" },
+  { i = 10, type = "bool", conf = "exe", seen = "27/27", source = "data/gf2/class_behavior.toml: reader 0x008DAB90" },
 ]
 
 [packet.GenomeFilter]
@@ -664,6 +709,7 @@ attrs = [
   { i = 3, type = "enum:family", conf = "data", seen = "317/317" },
   { i = 4, type = "enum:family", conf = "data", seen = "23/23" },
   { i = 7, type = "enum:city", conf = "data", seen = "5/5" },
+  { i = 8, type = "enum:city", conf = "data", seen = "5/5" },
 ]
 
 [packet.GiveItemRelay]
@@ -682,8 +728,26 @@ attrs = [
 [packet.Gun]
 hash = "332d5a20"
 attrs = [
-  { i = 15, type = "seconds", conf = "guess", seen = "428/428", source = "docs/analysis/tunables.md §2: time between shots, not checked in the game" },
+  { i = 13, type = "bool", conf = "exe", seen = "87/87", source = "0x0070072F: 32-bit value tested for zero (docs/analysis/game-bench.md §135.4)" },
+  { i = 14, type = "bool", conf = "exe", seen = "111/111", source = "data/gf2/class_behavior.toml: reader 0x00701010" },
+  { i = 15, type = "seconds", conf = "exe", seen = "428/428", source = "data/gf2/class_behavior.toml: reader 0x00701020" },
+  { i = 19, type = "seconds", conf = "exe", seen = "429/429", source = "data/gf2/class_behavior.toml: reader 0x00702BC0" },
+  { i = 27, type = "bool", conf = "exe", seen = "1/1", source = "data/gf2/class_behavior.toml: reader 0x007014D0" },
   { i = 41, type = "res:vfx", conf = "data", seen = "429/429" },
+  { i = 52, type = "bool", conf = "exe", seen = "429/429", source = "data/gf2/class_behavior.toml: reader 0x00701580" },
+  { i = 56, type = "seconds", conf = "exe", seen = "429/429", source = "data/gf2/class_behavior.toml: reader 0x00701580" },
+  { i = 59, type = "seconds", conf = "exe", seen = "429/429", source = "data/gf2/class_behavior.toml: reader 0x00701580" },
+  { i = 63, type = "seconds", conf = "exe", seen = "429/429", source = "data/gf2/class_behavior.toml: reader 0x00701580" },
+  { i = 66, type = "seconds", conf = "exe", seen = "429/429", source = "data/gf2/class_behavior.toml: reader 0x00701580" },
+  { i = 70, type = "seconds", conf = "exe", seen = "429/429", source = "data/gf2/class_behavior.toml: reader 0x00701580" },
+  { i = 73, type = "seconds", conf = "exe", seen = "429/429", source = "data/gf2/class_behavior.toml: reader 0x00701580" },
+  { i = 77, type = "seconds", conf = "exe", seen = "429/429", source = "data/gf2/class_behavior.toml: reader 0x00701580" },
+  { i = 80, type = "seconds", conf = "exe", seen = "429/429", source = "data/gf2/class_behavior.toml: reader 0x00701580" },
+  { i = 84, type = "seconds", conf = "exe", seen = "429/429", source = "data/gf2/class_behavior.toml: reader 0x00701580" },
+  { i = 87, type = "seconds", conf = "exe", seen = "429/429", source = "data/gf2/class_behavior.toml: reader 0x00701580" },
+  { i = 89, type = "seconds", conf = "guess", seen = "429/429", source = "data/gf2/class_behavior.toml: reader 0x00701690" },
+  { i = 93, type = "seconds", conf = "guess", seen = "429/429", source = "data/gf2/class_behavior.toml: reader 0x00701690" },
+  { i = 97, type = "seconds", conf = "guess", seen = "429/429", source = "data/gf2/class_behavior.toml: reader 0x00701690" },
   { i = 100, type = "res:vfx", conf = "data", seen = "429/429" },
   { i = 111, type = "res:vfx", conf = "data", seen = "429/429" },
 ]
@@ -691,13 +755,14 @@ attrs = [
 [packet.HealthWatcher]
 hash = "c825af20"
 attrs = [
+  { i = 3, type = "bool", conf = "exe", seen = "2/2", source = "0x00901329: low byte tested for zero (docs/analysis/game-bench.md §135.4)" },
   { i = 6, type = "ref:Player", conf = "guess", seen = "2/2" },
 ]
 
 [packet.HireCrewRelay]
 hash = "fd4a5a3c"
 attrs = [
-  { i = 0, type = "ref:4c8a721a", conf = "data", seen = "17/17" },
+  { i = 0, type = "ref:RagdollComponent", conf = "data", seen = "17/17" },
 ]
 
 [packet.HitMission]
@@ -714,6 +779,14 @@ hash = "4f5ece85"
 attrs = [
   { i = 2, type = "ref:Entity", conf = "data", seen = "184/184" },
   { i = 6, type = "ref:DynamicJob", conf = "data", seen = "51/51" },
+]
+
+[packet.InGameVideoPlayer]
+hash = "6701e7a5"
+attrs = [
+  { i = 5, type = "bool", conf = "exe", seen = "1/1", source = "0x0084FDB9: 32-bit value tested for zero (docs/analysis/game-bench.md §135.4)" },
+  { i = 6, type = "bool", conf = "exe", seen = "30/30", source = "0x0084FDDA: 32-bit value tested for zero (docs/analysis/game-bench.md §135.4)" },
+  { i = 7, type = "bool", conf = "exe", seen = "30/30", source = "0x0084FDFB: 32-bit value tested for zero (docs/analysis/game-bench.md §135.4)" },
 ]
 
 [packet.InterestingObject]
@@ -734,6 +807,11 @@ attrs = [
 hash = "4ecfbe13"
 attrs = [
   { i = 0, type = "enum:weapon", conf = "data", seen = "828/828" },
+  { i = 5, type = "bool", conf = "exe", seen = "828/828", source = "0x007070C5: 32-bit value tested for zero (docs/analysis/game-bench.md §135.4)" },
+  { i = 9, type = "bool", conf = "exe", seen = "576/576", source = "0x00706EC3: 32-bit value tested for zero (docs/analysis/game-bench.md §135.4)" },
+  { i = 11, type = "bool", conf = "exe", seen = "20/20", source = "0x00706DEB: 32-bit value tested for zero (docs/analysis/game-bench.md §135.4)" },
+  { i = 12, type = "bool", conf = "exe", seen = "119/119", source = "0x00706E12: 32-bit value tested for zero (docs/analysis/game-bench.md §135.4)" },
+  { i = 13, type = "bool", conf = "exe", seen = "794/794", source = "0x00706E39: 32-bit value tested for zero (docs/analysis/game-bench.md §135.4)" },
   { i = 19, type = "res:vfx", conf = "data", seen = "431/431" },
   { i = 20, type = "res:vfx", conf = "data", seen = "88/88" },
   { i = 21, type = "res:vfx", conf = "data", seen = "88/88" },
@@ -782,6 +860,8 @@ attrs = [
 hash = "b1079603"
 attrs = [
   { i = 0, type = "ref:Player", conf = "guess", seen = "1/1" },
+  { i = 1, type = "bool", conf = "exe", seen = "1/1", source = "0x0047DA88: 32-bit value tested for zero (docs/analysis/game-bench.md §135.4)" },
+  { i = 2, type = "bool", conf = "exe", seen = "1/1", source = "0x0047DAA7: 32-bit value tested for zero (docs/analysis/game-bench.md §135.4)" },
 ]
 
 [packet.MissionTimer]
@@ -791,6 +871,12 @@ attrs = [
   { i = 5, type = "bool", conf = "exe", seen = "3/3", source = "data/gf2/class_behavior.toml: reader 0x0090E570" },
   { i = 6, type = "bool", conf = "exe", seen = "3/3", source = "data/gf2/class_behavior.toml: reader 0x0090E570" },
   { i = 12, type = "bool", conf = "exe", seen = "1/1", source = "data/gf2/class_behavior.toml: reader 0x0090E570" },
+]
+
+[packet.MobfaceCameraInfo]
+hash = "22e87490"
+attrs = [
+  { i = 1, type = "bool", conf = "exe", seen = "1/1", source = "0x009BB48F: 32-bit value tested for zero (docs/analysis/game-bench.md §135.4)" },
 ]
 
 [packet.MoneyAdaptor]
@@ -873,6 +959,34 @@ attrs = [
   { i = 55, type = "ref:NPCPersonality", conf = "data", seen = "3430/3432" },
 ]
 
+[packet.NPCCombatConstants]
+hash = "4e98dfba"
+attrs = [
+  { i = 26, type = "seconds", conf = "exe", seen = "1/1", source = "data/gf2/class_behavior.toml: reader 0x0084BF20" },
+  { i = 27, type = "seconds", conf = "exe", seen = "1/1", source = "data/gf2/class_behavior.toml: reader 0x0084BF20" },
+  { i = 28, type = "seconds", conf = "guess", seen = "1/1", source = "data/gf2/class_behavior.toml: reader 0x0084BF20" },
+  { i = 29, type = "seconds", conf = "guess", seen = "1/1", source = "data/gf2/class_behavior.toml: reader 0x0084BF20" },
+  { i = 30, type = "seconds", conf = "exe", seen = "1/1", source = "data/gf2/class_behavior.toml: reader 0x0084BF20" },
+  { i = 32, type = "seconds", conf = "guess", seen = "1/1", source = "data/gf2/class_behavior.toml: reader 0x0084BF20" },
+  { i = 33, type = "seconds", conf = "guess", seen = "1/1", source = "data/gf2/class_behavior.toml: reader 0x0084BF20" },
+  { i = 34, type = "seconds", conf = "guess", seen = "1/1", source = "data/gf2/class_behavior.toml: reader 0x0084BF20" },
+  { i = 35, type = "seconds", conf = "guess", seen = "1/1", source = "data/gf2/class_behavior.toml: reader 0x0084BF20" },
+  { i = 36, type = "seconds", conf = "guess", seen = "1/1", source = "data/gf2/class_behavior.toml: reader 0x0084BF20" },
+  { i = 37, type = "seconds", conf = "exe", seen = "1/1", source = "data/gf2/class_behavior.toml: reader 0x0084BF20" },
+  { i = 39, type = "seconds", conf = "exe", seen = "1/1", source = "data/gf2/class_behavior.toml: reader 0x00713C10" },
+]
+
+[packet.NPCCombatInitializer]
+hash = "2fdb3d4d"
+attrs = [
+  { i = 13, type = "seconds", conf = "exe", seen = "4/4", source = "data/gf2/class_behavior.toml: reader 0x0077BCB0" },
+  { i = 16, type = "seconds", conf = "guess", seen = "4/4", source = "data/gf2/class_behavior.toml: reader 0x00768360" },
+  { i = 17, type = "seconds", conf = "exe", seen = "4/4", source = "data/gf2/class_behavior.toml: reader 0x00716490" },
+  { i = 18, type = "seconds", conf = "exe", seen = "4/4", source = "data/gf2/class_behavior.toml: reader 0x00716490" },
+  { i = 19, type = "seconds", conf = "exe", seen = "4/4", source = "data/gf2/class_behavior.toml: reader 0x00716490" },
+  { i = 20, type = "seconds", conf = "exe", seen = "4/4", source = "data/gf2/class_behavior.toml: reader 0x00716490" },
+]
+
 [packet.NPCList]
 hash = "d34d4d9f"
 attrs = [
@@ -903,6 +1017,12 @@ attrs = [
   { i = 6, type = "ref:JobReward", conf = "data", seen = "12/12" },
 ]
 
+[packet.PhoneMessage]
+hash = "e38005b9"
+attrs = [
+  { i = 3, type = "bool", conf = "exe", seen = "10/10", source = "0x006AB6F6: 32-bit value tested for zero (docs/analysis/game-bench.md §135.4)" },
+]
+
 [packet.Player]
 hash = "383225a1"
 attrs = [
@@ -919,6 +1039,8 @@ attrs = [
   { i = 13, type = "ref:RailShootingCameraInfo", conf = "guess", seen = "1/1" },
   { i = 14, type = "ref:RailShootingCameraInfo", conf = "guess", seen = "1/1" },
   { i = 15, type = "ref:RailShootingCameraInfo", conf = "guess", seen = "1/1" },
+  { i = 34, type = "seconds", conf = "exe", seen = "1/1", source = "data/gf2/class_behavior.toml: reader 0x0079B980" },
+  { i = 79, type = "seconds", conf = "exe", seen = "1/1", source = "data/gf2/class_behavior.toml: reader 0x007D5D10" },
   { i = 113, type = "ref:Gun", conf = "guess", seen = "1/1" },
   { i = 114, type = "ref:Gun", conf = "guess", seen = "1/1" },
   { i = 115, type = "ref:Gun", conf = "guess", seen = "1/1" },
@@ -946,6 +1068,8 @@ attrs = [
   { i = 145, type = "ref:Gun", conf = "guess", seen = "1/1" },
   { i = 159, type = "res:vfx", conf = "guess", seen = "1/1" },
   { i = 160, type = "res:metamodel", conf = "guess", seen = "1/1" },
+  { i = 161, type = "seconds", conf = "exe", seen = "1/1", source = "data/gf2/class_behavior.toml: reader 0x007A68F4" },
+  { i = 166, type = "seconds", conf = "exe", seen = "1/1", source = "data/gf2/class_behavior.toml: reader 0x0079C6BE" },
   { i = 167, type = "ref:TargetingWeights", conf = "guess", seen = "1/1" },
   { i = 168, type = "ref:TargetingWeights", conf = "guess", seen = "1/1" },
 ]
@@ -1003,10 +1127,22 @@ attrs = [
   { i = 10, type = "ref:SafeCrackerCSA", conf = "guess", seen = "2/2" },
 ]
 
+[packet.ScoreMutatorEntity]
+hash = "82610853"
+attrs = [
+  { i = 3, type = "bool", conf = "exe", seen = "7/7", source = "0x008952BC: 32-bit value tested for zero (docs/analysis/game-bench.md §135.4)" },
+]
+
+[packet.ScoringBonus]
+hash = "aeaf6570"
+attrs = [
+  { i = 3, type = "bool", conf = "exe", seen = "59/59", source = "0x008B279D: 32-bit value tested for zero (docs/analysis/game-bench.md §135.4)" },
+]
+
 [packet.ScriptedSequence]
 hash = "8bd0e0eb"
 attrs = [
-  { i = 3, type = "ref:4c8a721a", conf = "data", seen = "42/42" },
+  { i = 3, type = "ref:RagdollComponent", conf = "data", seen = "42/42" },
 ]
 
 [packet.SendStimulus]
@@ -1022,6 +1158,10 @@ attrs = [
   { i = 2, type = "enum:family", conf = "data", seen = "3433/3433" },
   { i = 4, type = "res:hkx", conf = "data", seen = "3433/3433" },
   { i = 5, type = "res:pad", conf = "data", seen = "3433/3433" },
+  { i = 20, type = "seconds", conf = "exe", seen = "3433/3433", source = "data/gf2/class_behavior.toml: reader 0x00734550" },
+  { i = 21, type = "seconds", conf = "exe", seen = "3433/3433", source = "data/gf2/class_behavior.toml: reader 0x00734720" },
+  { i = 22, type = "seconds", conf = "exe", seen = "1368/1368", source = "data/gf2/class_behavior.toml: reader 0x007F7C70" },
+  { i = 35, type = "seconds", conf = "exe", seen = "3433/3433", source = "data/gf2/class_behavior.toml: reader 0x0076DCA0" },
   { i = 63, type = "res:vfx", conf = "data", seen = "3433/3433" },
   { i = 72, type = "res:vfx", conf = "guess", seen = "1/1" },
 ]
@@ -1037,12 +1177,14 @@ attrs = [
 hash = "48af91a8"
 attrs = [
   { i = 2, type = "res:mix", conf = "data", seen = "26/26" },
+  { i = 3, type = "bool", conf = "exe", seen = "24/24", source = "0x0047EF77: 32-bit value tested for zero (docs/analysis/game-bench.md §135.4)" },
+  { i = 4, type = "bool", conf = "exe", seen = "1/1", source = "0x0047EF90: low byte tested for zero (docs/analysis/game-bench.md §135.4)" },
 ]
 
 [packet.SetInvulnerability]
 hash = "596c7dd5"
 attrs = [
-  { i = 0, type = "ref:e851e4f3", conf = "data", seen = "5/5" },
+  { i = 0, type = "ref:CrewLeaderComponent", conf = "data", seen = "5/5" },
 ]
 
 [packet.SetMMVariable]
@@ -1063,6 +1205,12 @@ attrs = [
   { i = 1, type = "ref:NPCPersonality", conf = "data", seen = "20/20" },
 ]
 
+[packet.SetSkyMessage]
+hash = "0d0f12e8"
+attrs = [
+  { i = 21, type = "res:vfx", conf = "data", seen = "204/204" },
+]
+
 [packet.SimNpc]
 hash = "d7e44d6a"
 attrs = [
@@ -1074,7 +1222,7 @@ attrs = [
 hash = "ee0eb534"
 attrs = [
   { i = 7, type = "res:chv", conf = "data", seen = "59/59" },
-  { i = 8, type = "ref:4c8a721a", conf = "data", seen = "17/17" },
+  { i = 8, type = "ref:RagdollComponent", conf = "data", seen = "17/17" },
   { i = 9, type = "ref:CommonNPC", conf = "data", seen = "82/82" },
   { i = 11, type = "bool", conf = "exe", seen = "99/99", source = "data/gf2/class_behavior.toml: reader 0x006F2320" },
   { i = 12, type = "seconds", conf = "exe", seen = "5/5", source = "data/gf2/class_behavior.toml: reader 0x006F2320" },
@@ -1108,7 +1256,21 @@ attrs = [
 [packet.Stim]
 hash = "2017e685"
 attrs = [
+  { i = 1, type = "seconds", conf = "exe", seen = "74/74", source = "data/gf2/class_behavior.toml: reader 0x0077E380" },
   { i = 4, type = "ref:StimulusModifier", conf = "guess", seen = "2/2" },
+]
+
+[packet.StreamBudgetAssignment]
+hash = "06362e72"
+attrs = [
+  { i = 0, type = "ref:StreamBudget", conf = "data", seen = "40/40" },
+]
+
+[packet.TargetingWeights]
+hash = "de349e4a"
+attrs = [
+  { i = 10, type = "bool", conf = "exe", seen = "2/2", source = "data/gf2/class_behavior.toml: reader 0x0081B900" },
+  { i = 11, type = "bool", conf = "guess", seen = "2/2", source = "data/gf2/class_behavior.toml: reader 0x0081B900" },
 ]
 
 [packet.TestBuildingOwnership]
@@ -1148,6 +1310,7 @@ attrs = [
 [packet.ThrowableItem]
 hash = "f26fb813"
 attrs = [
+  { i = 16, type = "bool", conf = "exe", seen = "51/51", source = "0x0070A727: 32-bit value tested for zero (docs/analysis/game-bench.md §135.4)" },
   { i = 17, type = "res:vfx", conf = "data", seen = "119/119" },
   { i = 18, type = "res:vfx", conf = "data", seen = "88/88" },
 ]
@@ -1163,6 +1326,7 @@ hash = "f7a92bbe"
 attrs = [
   { i = 5, type = "ref:TODSequencer", conf = "data", seen = "104/104" },
   { i = 6, type = "ref:TODSequencer", conf = "data", seen = "33/33" },
+  { i = 7, type = "bool", conf = "exe", seen = "34/34", source = "0x0083383B: 32-bit value tested for zero (docs/analysis/game-bench.md §135.4)" },
 ]
 
 [packet.TrafficManager]
@@ -1191,7 +1355,7 @@ attrs = [
 hash = "20d492cd"
 attrs = [
   { i = 0, type = "ref:Entity", conf = "data", seen = "15/15" },
-  { i = 1, type = "ref:e851e4f3", conf = "data", seen = "15/15" },
+  { i = 1, type = "ref:CrewLeaderComponent", conf = "data", seen = "15/15" },
   { i = 9, type = "seconds", conf = "exe", seen = "16/16", source = "data/gf2/class_behavior.toml: reader 0x00902FD0" },
 ]
 
@@ -1235,11 +1399,23 @@ attrs = [
 hash = "fe6cfa1c"
 attrs = [
   { i = 7, type = "bool", conf = "exe", seen = "32/32", source = "data/gf2/class_behavior.toml: reader 0x00948180" },
-  { i = 8, type = "bool", conf = "exe", seen = "338/338", source = "data/gf2/class_behavior.toml: reader 0x00947510" },
+  { i = 8, type = "bool", conf = "guess", seen = "338/338", source = "data/gf2/class_behavior.toml: reader 0x00947510" },
   { i = 16, type = "ref:Entity", conf = "data", seen = "19/19" },
   { i = 18, type = "ref:SimNpc", conf = "data", seen = "84/84" },
   { i = 23, type = "res:vfx", conf = "data", seen = "152/152" },
   { i = 25, type = "bool", conf = "exe", seen = "2/2", source = "data/gf2/class_behavior.toml: reader 0x00948180" },
+]
+
+[packet.UIHudMiniMapParams]
+hash = "3c0d84c8"
+attrs = [
+  { i = 13, type = "bool", conf = "exe", seen = "8/8", source = "0x0094D5EF: 32-bit value tested for zero (docs/analysis/game-bench.md §135.4)" },
+]
+
+[packet.UIHudTutorial]
+hash = "3ca82421"
+attrs = [
+  { i = 3, type = "bool", conf = "exe", seen = "15/15", source = "0x0094F83F: 32-bit value tested for zero (docs/analysis/game-bench.md §135.4)" },
 ]
 
 [packet.UIJobInfo]
@@ -1247,6 +1423,12 @@ hash = "f4636937"
 attrs = [
   { i = 13, type = "ref:SimNpc", conf = "data", seen = "17/17" },
   { i = 15, type = "enum:city", conf = "data", seen = "26/26" },
+]
+
+[packet.UITrickleText]
+hash = "e801bfe5"
+attrs = [
+  { i = 0, type = "bool", conf = "exe", seen = "1/1", source = "0x0098EF33: 32-bit value tested for zero (docs/analysis/game-bench.md §135.4)" },
 ]
 
 [packet.UpgradeData]
@@ -1274,6 +1456,19 @@ attrs = [
   { i = 22, type = "seconds", conf = "exe", seen = "0/0", source = "delay of out pin 21 (docs/logic-graph.md §2)" },
   { i = 25, type = "seconds", conf = "exe", seen = "0/0", source = "delay of out pin 24 (docs/logic-graph.md §2)" },
   { i = 28, type = "seconds", conf = "exe", seen = "0/0", source = "delay of out pin 27 (docs/logic-graph.md §2)" },
+]
+
+[packet.VehicleBrain]
+hash = "37f596aa"
+attrs = [
+  { i = 2, type = "bool", conf = "exe", seen = "1/1", source = "0x0086B6C4: 32-bit value tested for zero (docs/analysis/game-bench.md §135.4)" },
+  { i = 8, type = "bool", conf = "exe", seen = "1/1", source = "0x0086B71F: 32-bit value tested for zero (docs/analysis/game-bench.md §135.4)" },
+]
+
+[packet.VehicleCollisionTuner]
+hash = "beb24ad4"
+attrs = [
+  { i = 0, type = "bool", conf = "exe", seen = "62/62", source = "data/gf2/class_behavior.toml: reader 0x00857C30" },
 ]
 
 [packet.VehicleDamageComponent]
@@ -1363,6 +1558,7 @@ attrs = [
 hash = "894a37e4"
 attrs = [
   { i = 0, type = "res:vfx", conf = "data", seen = "1360/1360" },
+  { i = 3, type = "seconds", conf = "exe", seen = "2072/2072", source = "data/gf2/class_behavior.toml: reader 0x00783A60" },
 ]
 
 [packet.WitnessCrime]

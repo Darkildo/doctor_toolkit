@@ -6,7 +6,7 @@ editions: ["1.0.789.0"]
 stages: [72, 73, 79]
 sources: ["data/gf2/sim_classes.txt", "data/gf2/simgroup_schema.txt", "data/gf2/attr_types.toml", "data/gf2/class_behavior.toml"]
 tags: [simgroup, class]
-updated: 2026-11-16
+updated: 2026-12-30
 ---
 # Класс `CSystemCommands`
 
@@ -14,7 +14,7 @@ updated: 2026-11-16
 
 - Хэш класса: `0xb390b11a` — SDBM имени `CSystemCommands` в нижнем регистре.
 - Объектов этого класса в схеме графа логики нет: это пакет атрибутов базового класса или компонента.
-- Пакет этого класса есть у объектов классов (103): [0x0d0f12e8](class-0d0f12e8.md), [0x563d2b8d](class-563d2b8d.md), [0x82222d2e](class-82222d2e.md), [0x84f8c155](class-84f8c155.md), [ActionableCameraInfo](ActionableCameraInfo.md), [AICarBehavior](AICarBehavior.md), [Animated](Animated.md), [BloomTODMessage](BloomTODMessage.md), [Building](Building.md), [BuildingAggroBox](BuildingAggroBox.md), [BuildingArea](BuildingArea.md), [BuildingWindow](BuildingWindow.md), и ещё 91.
+- Пакет этого класса есть у объектов классов (103): [0x563d2b8d](class-563d2b8d.md), [ActionableCameraInfo](ActionableCameraInfo.md), [AICarBehavior](AICarBehavior.md), [Animated](Animated.md), [BloomTODMessage](BloomTODMessage.md), [Building](Building.md), [BuildingAggroBox](BuildingAggroBox.md), [BuildingArea](BuildingArea.md), [BuildingWindow](BuildingWindow.md), [ChaseCameraInfo](ChaseCameraInfo.md), [Checkpoint](Checkpoint.md), [ClassCapturableCSA](ClassCapturableCSA.md), и ещё 91.
 - Поведение прочитано в коде `godfather2.exe`: раздел «Поведение» ниже.
 
 ## Поведение
@@ -38,7 +38,7 @@ updated: 2026-11-16
 | 1 | matrix | — | `CMD_LoadMatrix` | — | имя: data | 53928 |
 | 2 | int | — | — | — | — | 55110 |
 | 3 | int | — | — | — | — | 55027 |
-| 4 | int | — | — | `Bool` | смысл: exe | 91 |
+| 4 | int | — | — | `Bool` | смысл: guess | 91 |
 
 ## Атрибуты по коду
 

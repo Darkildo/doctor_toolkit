@@ -188,7 +188,7 @@ pub fn chunk_text(chunk: &Chunk, names: Option<&LiveNames>) -> String {
                 let relations: Vec<String> = fam
                     .relations
                     .iter()
-                    .map(|(h, v)| format!("{} {v}", family(*h)))
+                    .map(|(h, v)| format!("{} {}", family(*h), f32::from_bits(*v)))
                     .collect();
                 let _ = writeln!(out, "    relations: {}", relations.join(", "));
                 let _ = writeln!(
@@ -297,6 +297,30 @@ pub fn chunk_text(chunk: &Chunk, names: Option<&LiveNames>) -> String {
                 );
             }
         }
+        Content::Mobface(m) => {
+            let _ = writeln!(
+                out,
+                "layout {}, edited faces {:#x}, edited clothes {:#x}",
+                m.layout, m.edited_faces, m.edited_clothes
+            );
+            for (slot, words) in m.looks.iter().enumerate() {
+                let _ = writeln!(out, "  look {slot}: {} words", words.len());
+            }
+        }
+        Content::Root(records) => {
+            let _ = writeln!(out, "{} Top Don record(s)", records.len());
+            for record in records {
+                let _ = writeln!(
+                    out,
+                    "  {}  best {}",
+                    object(&record.guid, names),
+                    record.best
+                );
+            }
+        }
+        Content::FirstSuccess(word) => {
+            let _ = writeln!(out, "dialogue manager word {word:#010x}");
+        }
         Content::Settings(s) => {
             let _ = writeln!(
                 out,
@@ -324,8 +348,34 @@ pub fn chunk_text(chunk: &Chunk, names: Option<&LiveNames>) -> String {
         }
         Content::Jobs(j) => {
             let _ = writeln!(out, "version {}, {} job(s)", j.version, j.jobs.len());
-            for guid in &j.jobs {
-                let _ = writeln!(out, "  {}", object(guid, names));
+            for (guid, job) in j.jobs.iter().zip(&j.details) {
+                let _ = writeln!(
+                    out,
+                    "  {}  flags {:#x}  city {}",
+                    object(guid, names),
+                    job.flags,
+                    family(job.city)
+                );
+                if job.guid != *guid {
+                    let _ = writeln!(out, "    stored GUID differs: {}", object(&job.guid, names));
+                }
+                for (i, role) in job.roles.iter().enumerate() {
+                    let _ = writeln!(
+                        out,
+                        "    role {i}: flags {:#x}  NPC {}  venue {}  position {:?}  building {}",
+                        role.flags,
+                        object(&role.npc, names),
+                        role.venue,
+                        role.position,
+                        role.building
+                    );
+                }
+                let _ = writeln!(
+                    out,
+                    "    selected reward {}  override {}",
+                    object(&job.selected_reward, names),
+                    object(&job.reward_override, names)
+                );
             }
             let _ = writeln!(out, "{} person(s) with jobs", j.people.len());
             for p in &j.people {
@@ -485,6 +535,14 @@ pub fn to_json(save: &SaveFile, chunks: &[&Chunk]) -> serde_json::Value {
         .map(|c| {
             let value = match c.content() {
                 Ok(Content::Raw) => json!({ "hex": hex(&c.data) }),
+                // Keep the hex field for formerly undecoded chunks.
+                Ok(
+                    content @ (Content::Mobface(_) | Content::Root(_) | Content::FirstSuccess(_)),
+                ) => {
+                    let mut value = json!(content);
+                    value["hex"] = json!(hex(&c.data));
+                    value
+                }
                 Ok(content) => json!(content),
                 Err(e) => json!({ "error": e.to_string(), "hex": hex(&c.data) }),
             };
@@ -543,6 +601,31 @@ mod tests {
         assert_eq!(hashed_name(0xAF19_3075), Some("mangano"));
         assert_eq!(hashed_name(0x8DA8_826F), Some("newyork"));
         assert_eq!(hashed_name(1), None);
+    }
+
+    #[test]
+    fn vendetta_is_a_float_in_text_but_raw_bits_in_json() {
+        let mut families = vec![0; 0x18];
+        families[..4].copy_from_slice(&[9, 0, 1, 0]);
+        let mut record = [0u32; 24];
+        record[0] = 0x529E_27EE;
+        record[11] = 2;
+        families.extend(record.into_iter().flat_map(u32::to_le_bytes));
+        let relations = [0xE713_C5A3, 4.0f32.to_bits(), 0x0637_B907, 0.5f32.to_bits()];
+        families.extend(relations.into_iter().flat_map(u32::to_le_bytes));
+        let bytes = build("P", "Queens", 0, 0xB, &[(0x0B60_4DD4, families)]).unwrap();
+        let save = SaveFile::parse(&bytes).unwrap();
+        let chunk = &save.chunks[0];
+        let text = chunk_text(chunk, None);
+        assert!(
+            text.contains("relations: e713c5a3 4, corleone 0.5"),
+            "{text}"
+        );
+        let json = to_json(&save, &[chunk]);
+        assert_eq!(
+            json["content"]["families"]["families"]["families"][0]["relations"][0],
+            serde_json::json!(["e713c5a3", 1_082_130_432])
+        );
     }
 
     #[test]

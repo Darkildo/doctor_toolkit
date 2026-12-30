@@ -4,13 +4,15 @@ status: partial
 confidence: exe
 editions: ["1.0.789.0"]
 stages: [80]
-sources: ["docs/analysis/asi-platform.md §5", "docs/analysis/asi-platform.md §9", "crates/doctor-toolkit-live/src/platform.rs"]
+sources: ["docs/analysis/asi-platform.md §5", "docs/analysis/asi-platform.md §9", "crates/doctor-toolkit-live/src/platform.rs", "crates/doctor-toolkit-platform-asi/src/hooks.rs", "docs/analysis/game-bench.md §115"]
 tags: [question, hooks, modules]
-updated: 2026-11-16
+updated: 2026-12-30
 ---
 # Перевод модулей тулкита на общий API перехватов во время работы
 
-Этап 80 сделал общим то, что не требует правки модулей: реестр всех мест, которые патчат `doctor_live`, `doctor_render`, `doctor_crash` и `doctor_platform` (`platform::CLAIMS`, 52 места), тесты пересечений и проверку, по которой платформа отказывает модам. Сами три модуля по-прежнему ставят свои перехваты сами в `DllMain` и о занятом месте узнают только по несовпавшим байтам.
+В `platform::CLAIMS` сейчас 61 место. `doctor_live`, `doctor_render` и `doctor_crash` ставят перехваты сами в `DllMain`. Перед установкой они проверяют байты кода. Запроса на владение участком у платформы нет.
+
+Для двух модов через ABI 1 учёт занятых мест уже работает. На [стенде](../../analysis/game-bench.md) §115 первый мод получил `hook_call`, второй получил −3 даже при прямом вызове `hook_call` после отказа `hook_check`. На 30-м такте оба получили по 30 сообщений. Проверено по одному месту каждого из четырёх модулей тулкита.
 
 Слабые места: список мест модуля связи в реестре собран руками по его коду; перехват, поставленный чужим ASI-модом (не через платформу), реестру не виден.
 

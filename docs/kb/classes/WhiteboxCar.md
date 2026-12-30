@@ -6,7 +6,7 @@ editions: ["1.0.789.0"]
 stages: [72, 73, 79]
 sources: ["data/gf2/sim_classes.txt", "data/gf2/simgroup_schema.txt", "data/gf2/logic_schema.toml", "data/gf2/attr_types.toml", "data/gf2/class_behavior.toml"]
 tags: [simgroup, class]
-updated: 2026-12-25
+updated: 2026-12-30
 ---
 # Класс `WhiteboxCar`
 
@@ -74,14 +74,14 @@ updated: 2026-12-25
 | 34 | int | — | — | — | — | 27 |
 | 35 | int | — | — | — | — | 29 |
 | 36 | int | — | — | — | — | 29 |
-| 37 | guid | ссылка на ресурс | — | [`Res<vfx>`](../resources/vfx.md) | роль: data, смысл: data | 53 |
-| 38 | guid | ссылка на ресурс | — | [`Res<vfx>`](../resources/vfx.md) | роль: data, смысл: data | 53 |
-| 39 | guid | ссылка на ресурс | — | [`Res<vfx>`](../resources/vfx.md) | роль: data, смысл: data | 53 |
-| 40 | guid | ссылка на ресурс | — | [`Res<vfx>`](../resources/vfx.md) | роль: data, смысл: data | 53 |
-| 41 | guid | ссылка на ресурс | — | [`Res<vfx>`](../resources/vfx.md) | роль: data, смысл: data | 53 |
+| 37 | guid | ссылка на ресурс | `smoke_light_effect` | [`Res<vfx>`](../resources/vfx.md) | роль: data, имя: data, смысл: data | 53 |
+| 38 | guid | ссылка на ресурс | `smoke_dark_effect` | [`Res<vfx>`](../resources/vfx.md) | роль: data, имя: data, смысл: data | 53 |
+| 39 | guid | ссылка на ресурс | `oil_fire_effect` | [`Res<vfx>`](../resources/vfx.md) | роль: data, имя: data, смысл: data | 53 |
+| 40 | guid | ссылка на ресурс | `vehicle_explosion_effect` | [`Res<vfx>`](../resources/vfx.md) | роль: data, имя: data, смысл: data | 53 |
+| 41 | guid | ссылка на ресурс | `car_bomb_effect` | [`Res<vfx>`](../resources/vfx.md) | роль: data, имя: data, смысл: data | 53 |
 | 42 | int | — | — | — | — | 12 |
-| 43 | guid | ссылка на ресурс | — | [`Res<vfx>`](../resources/vfx.md) | роль: data, смысл: data | 53 |
-| 44 | guid | ссылка на ресурс | — | [`Res<vfx>`](../resources/vfx.md) | роль: data, смысл: data | 53 |
+| 43 | guid | ссылка на ресурс | `exhaust_effect` | [`Res<vfx>`](../resources/vfx.md) | роль: data, имя: data, смысл: data | 53 |
+| 44 | guid | ссылка на ресурс | `shell_impact_small_effect` | [`Res<vfx>`](../resources/vfx.md) | роль: data, имя: data, смысл: data | 53 |
 | 45 | guid | ссылка на ресурс | — | [`Res<vfx>`](../resources/vfx.md) | роль: data, смысл: data | 53 |
 | 46 | guid | ссылка на ресурс | — | [`Res<vfx>`](../resources/vfx.md) | роль: data, смысл: data | 53 |
 | 47 | float | — | — | — | — | 53 |
@@ -90,7 +90,7 @@ updated: 2026-12-25
 | 50 | float | — | — | — | — | 53 |
 | 51 | float | — | — | — | — | 53 |
 | 52 | float | — | — | — | — | 53 |
-| 53 | guid | ссылка на ресурс | — | [`Res<vfx>`](../resources/vfx.md) | роль: data, смысл: data | 53 |
+| 53 | guid | ссылка на ресурс | `ped_car_impact_effect` | [`Res<vfx>`](../resources/vfx.md) | роль: data, имя: data, смысл: data | 53 |
 | 54 | float | — | — | — | — | 53 |
 | 55 | int | — | — | — | — | 51 |
 | 56 | string | вход (сообщение, которое объект слушает) | — | `MsgIn` | роль: exe | 1 |
@@ -102,7 +102,7 @@ updated: 2026-12-25
 | 68 | guid | ссылка на объект (GUID) | — | [`Ref<GenomeFilter>`](GenomeFilter.md) | роль: data, смысл: data | 8 |
 | 69 | int | — | — | — | — | 22 |
 | 70 | float | — | — | — | — | 53 |
-| 71 | guid | ссылка на ресурс | — | [`Res<vfx>`](../resources/vfx.md) | роль: data, смысл: data | 22 |
+| 71 | guid | ссылка на ресурс | `siren_effect` | [`Res<vfx>`](../resources/vfx.md) | роль: data, имя: data, смысл: data | 22 |
 | 72 | float | — | — | — | — | 53 |
 | 73 | float | — | — | — | — | 53 |
 | 74 | float | — | — | — | — | 53 |

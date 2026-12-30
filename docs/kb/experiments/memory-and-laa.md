@@ -4,9 +4,9 @@ status: partial
 confidence: bench
 editions: ["1.0.789.0"]
 stages: [72, 58, 59]
-sources: ["docs/analysis/performance.md §5", "docs/analysis/performance.md §10.5", "docs/analysis/game-bench.md §27", "docs/analysis/game-bench.md §29"]
+sources: ["docs/analysis/game-bench.md §130", "docs/analysis/performance.md §5", "docs/analysis/performance.md §10.5", "docs/analysis/game-bench.md §27", "docs/analysis/game-bench.md §29"]
 tags: [performance, memory, laa, wine, vulkan]
-updated: 2026-11-16
+updated: 2026-12-30
 ---
 # Память и Large Address Aware: опыты на стенде
 
@@ -32,8 +32,18 @@ updated: 2026-11-16
 Вывод: игра с LAA работает и с памятью выше `0x80000000`; риск сравнений указателей со знаком на
 этом прогоне не проявился.
 
-Что не проверено: долгая игра, миссии, сохранения с LAA. Под Wine `VirtualQuery` без LAA показывает
-«свободно 7 МБ» — верная картина только по карте `/proc`.
+В [новом опыте](../../analysis/game-bench.md) §130 с Radeon 610M,
+1024×768, замерили три варианта на старте у аэропорта. В контрольных
+прогонах `base2` и `laa1` (только флаг) выше 2 ГиБ у профиля 0 МиБ.
+В `high1` с флагом и резервом нижних адресов до 256 МиБ свободных
+там 384 МиБ. В соответствующем диапазоне Linux
+`[0xDC4F0000, 0xF44F0000)` нашли таблицу ресурсов, скрипт и данные
+метамоделей, включая появившуюся после телепорта в другую часть города.
+Суммарные показания `VirtualQuery` и карты Linux расходятся.
+В частности, в `laa1` адреса, занятые библиотеками и другими
+отображениями процесса Wine, могут входить в свободный регион профиля.
+
+Долгая игра, миссии, сохранения с LAA и Windows остаются без проверки.
 
 ## Подробнее
 

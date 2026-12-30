@@ -4,13 +4,13 @@ status: partial
 confidence: exe
 editions: ["1.0.789.0"]
 stages: [72, 14, 24, 32, 48, 63, 76, 82]
-sources: ["docs/formats/save.md", "crates/doctor-toolkit/src/save/mod.rs", "crates/doctor-toolkit/tests/saves.rs", "docs/analysis/game-bench.md §3, §13.1, §30, §32", "docs/analysis/queens.md §8", "docs/analysis/launch-flags.md §3"]
+sources: ["docs/formats/save.md", "crates/doctor-toolkit/src/save/mod.rs", "crates/doctor-toolkit/tests/saves.rs", "docs/analysis/game-bench.md §3, §13.1, §30, §32, §117", "docs/analysis/queens.md §8", "docs/analysis/launch-flags.md §3"]
 tags: [saves, autosave, profile, variables, bench]
-updated: 2026-12-29
+updated: 2026-12-30
 ---
 # Сохранения
 
-Сохранение — файл постоянного размера с заголовком, тремя контрольными суммами и 25 блоками: по блоку на объект игры, который умеет себя сохранять. Формат контейнера разобран полностью, содержимое блоков — у 22 из 25. Тулкит сохранения только читает: `doctor-toolkit save`, окно редактора «Посмотреть сохранение…».
+Сохранение — файл постоянного размера с заголовком, тремя контрольными суммами и 25 блоками: по блоку на объект игры, который умеет себя сохранять. Структуры всех 25 блоков читаются, смысл отдельных полей ещё неизвестен. Тулкит сохранения только читает: `doctor-toolkit save`, окно редактора «Посмотреть сохранение…».
 
 ## Что известно
 
@@ -23,6 +23,7 @@ updated: 2026-12-29
 - Блок `families` — шесть семей стратегической игры: деньги, флаги, здания, отношения, члены. Блок `buildings` — 113 зданий: владелец, состояние, охрана. Блок `inventory` — 11 ячеек оружия с патронами. Блок `cities` — состояние трёх городов.
 - Места игрока в сохранении нет: блок `checkpoint` хранит номер чекпоинта, матрицу ближайшей точки `LoadSpawnPoint` и GUID четырёх разделов города. Не найдётся при загрузке ни один раздел — игрок окажется в пустоте ([вопрос](../questions/save-player-position.md)).
 - Состояние объектов SimGroup лежит в блоке `object-state`; записи, вида которых игра не знает, она хранит и пишет дальше ([хранилище](../questions/state-store-records.md), [состояние объекта мода](../questions/native-class-saved-state.md)).
+- В `jobs` попадают только [принятые задания](../experiments/save-accepted-jobs.md). В `root` пишутся рекорды испытаний `TopDonChallenge`, которых в файлах игры не нашли.
 - Автосохранение запускает сообщение `cp_do_autosave_now`: чекпоинты, миссии и пять поводов с переменными `autosave_*` ([вопрос](../questions/autosave-trigger.md)).
 - Свою сохраняемую переменную мод заводит записью вида 1 в словаре; после удаления мода её пара при загрузке пропускается ([опыт](../experiments/save-mod-variable.md)).
 - Сохранение помнит бит «включено» потока (`EnableDisableStreams`) и грузится без мода, с которым сделано ([опыт](../experiments/saves-with-stream-start.md)).
@@ -30,12 +31,12 @@ updated: 2026-12-29
 
 ## Что неизвестно
 
-- Имена битов `first-success`, часть полей остальных блоков: [вопрос](../questions/save-undecoded-chunks.md).
+- Назначение слова `first-success`, часть полей остальных блоков: [вопрос](../questions/save-undecoded-chunks.md).
 - Файл `profiles.dat` и запись сохранений тулкитом — не делались.
 
 ## Подробнее
 
 - [Файл сохранения: формат](../../formats/save.md)
-- [Стенд проверки в игре](../../analysis/game-bench.md) §3, §13.1, §30, §32, §101
+- [Стенд проверки в игре](../../analysis/game-bench.md) §3, §13.1, §30, §32, §101, §117
 - [Опыт: состояние, точка появления, автосохранение](../experiments/save-state-and-spawn.md)
 - [Этап 76](../research/stage-76.md)

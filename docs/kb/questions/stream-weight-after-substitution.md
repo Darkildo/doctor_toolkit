@@ -4,9 +4,9 @@ status: known
 confidence: bench
 editions: ["1.0.789.0"]
 stages: [100, 84, 89]
-sources: ["docs/analysis/world.md §1", "docs/analysis/game-bench.md §104", "docs/analysis/resources-in-memory.md §3.3", "docs/formats/wgi.md §4", "docs/analysis/game-bench.md §42"]
+sources: ["docs/analysis/game-bench.md §130", "docs/analysis/world.md §1", "docs/analysis/game-bench.md §104", "docs/analysis/resources-in-memory.md §3.3", "docs/formats/wgi.md §4", "docs/analysis/game-bench.md §42"]
 tags: [question, zones, memory, toc]
-updated: 2026-12-29
+updated: 2026-12-30
 ---
 # Вес зоны в бюджете сетки после подмены ресурсов другого размера
 
@@ -16,6 +16,8 @@ updated: 2026-12-29
 - С бюджетом 15 МБ выпали девять зон, тоже как в расчёте. С бюджетом 40 МБ не прибавилось ни одной: ближе 180 м всё уже загружено.
 - В кадре пропажа видна: `filler_118_2` — дом рядом с аэропортом.
 - Тулкит пишет в TOC сумму размеров ресурсов и при записи в игру, и при подмене в памяти ([опыт](../experiments/resources-in-memory.md)). В Гаване прирост на одну текстуру у каждой зоны стоил одной зоны из 42.
+
+[Повтор в Куинсе](../../analysis/game-bench.md) §130 проверил реальное добавление ресурса на 3 МиБ в `terrain_13`. При записи на диск, подмене файла и сборке из заплатки в памяти загрузились одни и те же 15 зон `high` вместо 19. В бюджет 25 МиБ помимо этих зон входят океан и небо. Следующая зона превысила бы лимит на 1 209 202 байта. Пересчитать выбор на старте можно скриптом `research/queens_budget.py`.
 
 Не проверено: считает ли игра память иначе для ресурсов, которые уходят в видеокарту. На выбор зон это не влияет.
 

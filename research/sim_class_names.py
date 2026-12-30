@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Recovers SimGroup class names by hashing candidate strings.
 
-Usage: sim_class_names.py <godfather2.exe> <simgroup_dump_dir> [<other dump dirs>...] > data/gf2/sim_classes.txt
+Usage: sim_class_names.py <godfather2.exe> <simgroup_dump_dir> [<other dump dirs>...] > candidates.txt
 
 To count names already known (including component-only hashes):
     sim_class_names.py --coverage <simgroup_dump_dir>
@@ -13,7 +13,10 @@ lower-case class name (`sdbm("entity") == 0x38523FC3`). Candidates are:
 2. concatenations of up to three CamelCase words taken from the names found
    in step 1, optionally prefixed with `C` (`CAttributeHandler`).
 
-Only names whose hash occurs in the SimGroup files are printed.
+Only candidates whose hash occurs in the SimGroup files are printed. Review
+their roles before adding them to data/gf2/sim_classes.txt. The coverage
+report includes packet keys for component lists for historical comparison.
+These keys are SDBM over packed data, so skip them when trying names.
 """
 import collections
 import os
@@ -43,7 +46,7 @@ def identifiers(blob):
         yield re.sub(r"[_0-9]+$", "", t)
 
 
-def class_kinds(simgroup_dir):
+def class_kinds(simgroup_dir, *, include_lists=True):
     objects = collections.Counter()
     packets_by_hash = collections.Counter()
     components = collections.Counter()
@@ -53,20 +56,23 @@ def class_kinds(simgroup_dir):
             n, _, auxsz, strsz, tbl = struct.unpack_from("<5I", d, 0x18)
             offs = struct.unpack_from("<%dI" % n, d, tbl)
             units, _ = packets(d, tbl + 4 * n + auxsz + strsz, offs[0] if n else len(d))
-            for h, _, _, _, _ in units.values():
-                packets_by_hash[h] += 1
+            lists = set()
             for o in offs:
                 objects[struct.unpack_from("<I", d, o + 0x28)[0]] += 1
                 comp = struct.unpack_from("<i", d, o + 0x20)[0]
                 if comp:
+                    lists.add(o + 0x20 + comp)
                     # The component packet holds the class hashes of the components.
                     for q in units[o + 0x20 + comp][3]:
                         components[struct.unpack_from("<I", d, q)[0]] += 1
+            for pos, (h, _, _, _, _) in units.items():
+                if include_lists or pos not in lists:
+                    packets_by_hash[h] += 1
     return {"objects": objects, "packets": packets_by_hash, "components": components}
 
 
 def wanted_hashes(simgroup_dir):
-    return sum(class_kinds(simgroup_dir).values(), collections.Counter())
+    return sum(class_kinds(simgroup_dir, include_lists=False).values(), collections.Counter())
 
 
 def coverage(simgroup_dir):

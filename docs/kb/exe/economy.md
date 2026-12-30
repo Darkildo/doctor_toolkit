@@ -3,10 +3,10 @@ type: exe
 status: partial
 confidence: exe
 editions: ["1.0.789.0"]
-stages: [85]
-sources: ["docs/formats/trb.md", "docs/formats/score.md", "docs/formats/bricknmortarres.md §4.1", "docs/analysis/game-bench.md §71", "research/exe_dis.py"]
+stages: [85, 90]
+sources: ["docs/formats/trb.md", "docs/formats/score.md", "docs/formats/bricknmortarres.md §4.1", "docs/analysis/game-bench.md §71", "research/exe_dis.py", "docs/analysis/money-and-skills.md §1", "docs/analysis/game-bench.md §120"]
 tags: [exe, economy, money, families, buildings]
-updated: 2026-12-24
+updated: 2026-12-30
 ---
 # Экономика: доход, охрана, кольца, цены
 
@@ -46,6 +46,10 @@ updated: 2026-12-24
 | `0x009AD1A0` | улучшения игрока: `UpgradeData` 19 → `player+0x2138`, 20 → `player+0x216C` | score.md §3 |
 | `0x00735980` | чтение денег и аптечки `NPC` 19–26; выпадение — `0x00733740`, `0x0072CDA0` | tunables.md §3 |
 | `0x006AC420` | пополнение хранилища банка; чтение `Bank` 0 и 1 — `0x006AC060` | tunables.md §2 |
+| `0x006ACB10` | добыча за один подбор у банка (запас / 10), до сдачи числится у менеджера | money-and-skills.md §1 |
+| `0x006ACEA0` | сдача добычи в семью, категория 4, и события score | money-and-skills.md §1 |
+| `0x006AD240` | обработчик менеджера банков, в том числе iMsgTransferStolenMoney | money-and-skills.md §1 |
+| `0x008C29A0` | вызов AddMoney с беззнаковой суммой, в том числе добычей из банка | money-and-skills.md §1 |
 
 ## Что неизвестно
 

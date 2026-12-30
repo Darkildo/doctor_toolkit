@@ -66,6 +66,58 @@ pub fn object_state(d: &[u8]) -> Result<Vec<StateRecord>> {
     Ok(out)
 }
 
+/// Chunk `mobface` (exe 0x009BCA90). The player and seven crew members
+/// share one menu layout. A mod may change the number of words per look.
+/// Interpret them with [`crate::resource::mobface::MobFace::saved_looks`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Appearance {
+    pub layout: u32,
+    pub edited_faces: u32,
+    pub edited_clothes: u32,
+    pub looks: Vec<Vec<u32>>,
+}
+
+pub fn appearance(d: &[u8]) -> Result<Appearance> {
+    use crate::resource::mobface::SAVED_LOOKS;
+    let words = d.len().saturating_sub(12) / (4 * SAVED_LOOKS);
+    filled(d, 12 + words * 4 * SAVED_LOOKS)?;
+    Ok(Appearance {
+        layout: u32_at(d, 0)?,
+        edited_faces: u32_at(d, 4)?,
+        edited_clothes: u32_at(d, 8)?,
+        looks: list(12, SAVED_LOOKS, words * 4, |at| {
+            list(at, words, 4, |i| u32_at(d, i))
+        })?,
+    })
+}
+
+/// The best time in milliseconds or the best score of a `TopDonChallenge`.
+/// The mode is part of the challenge itself, not the save.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct ChallengeRecord {
+    pub guid: Guid,
+    pub best: u32,
+}
+
+/// Chunk `root` (exe 0x00839FA0): no header, usually empty.
+pub fn challenges(d: &[u8]) -> Result<Vec<ChallengeRecord>> {
+    let count = d.len() / 20;
+    filled(d, count * 20)?;
+    list(0, count, 20, |at| {
+        Ok(ChallengeRecord {
+            guid: guid_at(d, at)?,
+            best: u32_at(d, at + 16)?,
+        })
+    })
+}
+
+/// Chunk `first-success` (exe 0x006F7C70): one opaque word from the dialogue
+/// manager. No correspondence to individual messages has been established.
+pub fn first_success(d: &[u8]) -> Result<u32> {
+    filled(d, 4)?;
+    u32_at(d, 0)
+}
+
 /// Chunk `settings` (exe 0x0090CB70, read at 0x0090D510). The game reads the
 /// sound and the controls from its ini after a load; from the save it takes
 /// the flags 2, 4, 5 and `number`.
@@ -167,13 +219,69 @@ pub struct Flagged {
     pub flags: u32,
 }
 
+/// One of the three roles of a `DynamicJob`, in order: giver, target, third
+/// actor. A venue actor uses `venue` instead of a character GUID.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+pub struct JobRole {
+    /// The writer clears bit 2 before saving.
+    pub flags: u32,
+    pub npc: Guid,
+    pub venue: u32,
+    /// Only saved for characters in roles 1 and 2.
+    pub position: [f32; 3],
+    /// For those characters, only if bit 1 of the role flags is set.
+    pub building: u32,
+}
+
+/// The 0xB0 bytes following the lookup GUID of an accepted job (exe
+/// 0x008E3980, 0x008E4DA0). The stage index is not among the saved fields.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct JobState {
+    /// A second copy of the lookup GUID, written by the job itself.
+    pub guid: Guid,
+    pub flags: u32,
+    pub roles: [JobRole; 3],
+    /// Hash from the player's demographic region when the job started.
+    pub city: Hash32,
+    /// The reward selected when no fixed reward was specified.
+    pub selected_reward: Guid,
+    /// Takes precedence over the selected and fixed rewards.
+    pub reward_override: Guid,
+}
+
+fn job_state(d: &[u8], at: usize) -> Result<JobState> {
+    let role = |offset: usize| -> Result<JobRole> {
+        let start = at + offset;
+        Ok(JobRole {
+            flags: u32_at(d, start)?,
+            npc: guid_at(d, start + 4)?,
+            venue: u32_at(d, start + 20)?,
+            position: [
+                f32_at(d, start + 24)?,
+                f32_at(d, start + 28)?,
+                f32_at(d, start + 32)?,
+            ],
+            building: u32_at(d, start + 36)?,
+        })
+    };
+    Ok(JobState {
+        guid: guid_at(d, at)?,
+        flags: u32_at(d, at + 0x10)?,
+        roles: [role(0x14)?, role(0x3C)?, role(0x64)?],
+        city: Hash32(u32_at(d, at + 0x8C)?),
+        selected_reward: guid_at(d, at + 0x90)?,
+        reward_override: guid_at(d, at + 0xA0)?,
+    })
+}
+
 /// Chunk `jobs` (exe 0x008E65A0).
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Jobs {
     pub version: u16,
-    /// GUIDs of the jobs the player has; the rest of a record (0xB0 bytes)
-    /// is not decoded, no known save has one.
+    /// Lookup GUIDs used by the loader, in file order.
     pub jobs: Vec<Guid>,
+    /// One record per entry of `jobs`, in the same order.
+    pub details: Vec<JobState>,
     /// `PersonOfInfluence` objects and their flags `+0x8C`.
     pub people: Vec<Flagged>,
 }
@@ -187,6 +295,7 @@ pub fn jobs(d: &[u8]) -> Result<Jobs> {
     Ok(Jobs {
         version: io::read_u16(d, 0, LE)?,
         jobs: list(16, jobs, JOB, |at| guid_at(d, at))?,
+        details: list(16, jobs, JOB, |at| job_state(d, at + 16))?,
         people: list(after, people, 20, |at| {
             Ok(Flagged {
                 guid: guid_at(d, at)?,

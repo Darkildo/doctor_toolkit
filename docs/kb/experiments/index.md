@@ -6,7 +6,7 @@ editions: ["1.0.789.0"]
 stages: [72]
 sources: ["docs/kb/experiments"]
 tags: [index]
-updated: 2026-12-29
+updated: 2026-12-30
 ---
 # Опыты на стенде
 
@@ -14,7 +14,7 @@ updated: 2026-12-29
 
 Опыты в запущенной игре на стенде: что проверяли и что получилось.
 
-Заметок: 92 (`known` — 64, `partial` — 28).
+Заметок: 98 (`known` — 70, `partial` — 28).
 
 | Заметка | Статус | Уверенность | Этапы |
 |---|---|---|---|
@@ -31,7 +31,7 @@ updated: 2026-12-29
 | [Ящик-коллизия в точке появления останавливает вступительную сцену](collision-box-blocks-cutscene.md) | known | bench | 72, 18 |
 | [Точность, урон, зрение и укрытия врага на стенде (этап 88)](combat-ai-on-bench.md) | known | bench | 88 |
 | [Отчёты о падениях: проверка на стенде](crash-reports-bench.md) | known | bench | 99 |
-| [Клипы, пропорции и предметы в роликах на стенде](cutscene-clips-and-proportions.md) | known | bench | 93, 97 |
+| [Клипы, пропорции и предметы в роликах на стенде](cutscene-clips-and-proportions.md) | known | bench | 93, 97, 126 |
 | [Правленый ролик igc01 в игре](cutscene-igc01-edited.md) | partial | bench | 72, 24, 29 |
 | [Ролик igc16: субтитр, фокусное расстояние и угол обзора](cutscene-igc16-subtitle-fov.md) | known | bench | 72, 29, 45, 59 |
 | [Что на стенде отложено и не проверено](deferred-and-unverified.md) | partial | bench | 72, 24, 45, 58, 59, 60, 63 |
@@ -42,6 +42,7 @@ updated: 2026-12-29
 | [Страница «Игрок» меню `doctor_cheats` на стенде (этап 120)](dev-menu-player-page.md) | partial | bench | 120 |
 | [Телепорт к метке по лучу физики игры на стенде (этап 120б)](dev-menu-teleport-ground.md) | partial | bench | 120 |
 | [Страница «Оружие» и «Запомнить настройки» меню `doctor_cheats` на стенде (этап 121)](dev-menu-weapons-page.md) | partial | bench | 121 |
+| [Остановка и подсчёт сообщений одному адресату](direct-message-delivery.md) | known | bench | 78 |
 | [Объединение вызовов отрисовки: опыт на стенде (этап 101)](draw-call-merging.md) | partial | bench | 101 |
 | [DXVK и 32-битный Vulkan: частота кадров на стенде](dxvk-frame-rate.md) | known | bench | 72, 33 |
 | [Доход, цены и новое заведение на стенде (этап 85)](economy-income-and-price.md) | known | bench | 85 |
@@ -60,8 +61,11 @@ updated: 2026-12-29
 | [Живая связь: первый прогон модуля в игре](live-link-module-first-run.md) | known | bench | 72, 34 |
 | [Правка мира вживую: объект, коллизия, отмена (этап 47)](live-world-editing.md) | partial | bench | 72, 47 |
 | [Lua-API на стенде: что проверено](lua-api-on-bench.md) | known | bench | 74 |
+| [Перевод часов и надпись по разным сообщениям Lua](lua-clock-and-banner.md) | known | bench | 45, 74 |
+| [Объект мода в группе Lua](lua-group-member.md) | known | bench | 74, 75 |
 | [Изменённый скрипт Lua работает в уровне](lua-modified-script.md) | known | bench | 72, 16, 24 |
 | [Свои скрипты Lua: где они запускаются и что нужно для этого](lua-own-scripts.md) | known | bench | 72, 28 |
+| [Касания при остановке и уходе игрока](lua-trigger-contacts.md) | known | bench | 74, 79 |
 | [Память и Large Address Aware: опыты на стенде](memory-and-laa.md) | partial | bench | 72, 58, 59 |
 | [Правленые строки и атласы шрифтов видны в меню](menu-strings-and-font-textures.md) | known | bench | 72 |
 | [Отправитель, порядок и данные сообщений на стенде (этап 78)](message-bus-senders.md) | known | bench | 78 |
@@ -92,11 +96,13 @@ updated: 2026-12-29
 | [Быстрый вход без сохранения: -stream и -playerspawn](quick-entry-stream-flag.md) | known | bench | 72, 32 |
 | [Сравнение кадров игры и редактора по времени суток](renderer-frame-comparison.md) | partial | bench | 72, 66, 68, 69, 70 |
 | [Подмена ресурсов в памяти: проверка на стенде (этап 100)](resources-in-memory.md) | known | bench | 100 |
+| [Какие задания попадают в сохранение](save-accepted-jobs.md) | known | bench | 76, 77 |
 | [Сохранение после пролога: быстрый вход и точное место игрока](save-after-prologue.md) | known | bench | 72, 24, 76 |
 | [Своя переменная мода в сохранении и загрузка без мода](save-mod-variable.md) | known | bench | 76 |
 | [Сохранения: состояние объектов, точка появления и автосохранение](save-state-and-spawn.md) | known | bench | 76, 79, 80 |
 | [Сохранения при старте -stream: место игрока и бит потока](saves-with-stream-start.md) | known | bench | 72, 63, 76 |
 | [Вторая волна проверок (этап 45): сводка](second-wave-checks.md) | partial | bench | 72, 45 |
+| [Седьмая семья входит в войну за Куинс](seventh-family.md) | known | bench | 86 |
 | [Правки SimGroup и metamodel видны в кадре](simgroup-edits-visible.md) | known | bench | 72, 6, 11, 24 |
 | [Параметры навыков: подписи проверены в меню игры](skill-parameters.md) | partial | bench | 72, 45 |
 | [Своё задание и падение длинного пути: проверка на стенде](story-bench.md) | known | bench | 77 |

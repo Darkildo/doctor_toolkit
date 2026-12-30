@@ -6,7 +6,7 @@ editions: ["1.0.789.0"]
 stages: [72, 73, 79]
 sources: ["data/gf2/sim_classes.txt", "data/gf2/simgroup_schema.txt", "data/gf2/logic_schema.toml", "data/gf2/attr_types.toml", "data/gf2/class_behavior.toml", "data/gf2/tunables.toml"]
 tags: [simgroup, class, object]
-updated: 2026-12-29
+updated: 2026-12-30
 ---
 # Класс `Gun`
 
@@ -28,7 +28,7 @@ updated: 2026-12-29
 
 Что не выяснено:
 
-- Атрибуты 3, 13, 26, 36–51, 102–117: места хранения известны (0x00700270), смысл или чтение не прочитаны.
+- Атрибуты 3, 13, 26, 36–43, 45–51, 102–117: места хранения известны (0x00700270), смысл или чтение не прочитаны.
 
 ## Атрибуты
 
@@ -48,20 +48,20 @@ updated: 2026-12-29
 | 10 | int | параметр | `ammo_type` | — | имя: exe | 179 |
 | 11 | float | параметр | `sight_scale` | — | имя: exe | 179 |
 | 12 | float | параметр | `interval_spread` | — | имя: exe | 63 |
-| 13 | int | — | — | — | — | 27 |
-| 14 | int | параметр | `automatic` | — | имя: exe | 50 |
-| 15 | float | параметр | `fire_interval` | `Seconds` | имя: exe, смысл: guess | 178 |
+| 13 | int | — | — | `Bool` | смысл: exe | 27 |
+| 14 | int | параметр | `automatic` | `Bool` | имя: exe, смысл: exe | 50 |
+| 15 | float | параметр | `fire_interval` | `Seconds` | имя: exe, смысл: exe | 178 |
 | 16 | int | — | — | — | — | 112 |
 | 17 | float | параметр | `spread_start` | — | имя: exe | 179 |
 | 18 | float | параметр | `spread_aimed` | — | имя: exe | 179 |
-| 19 | float | параметр | `aim_time` | — | имя: exe | 179 |
+| 19 | float | параметр | `aim_time` | `Seconds` | имя: exe, смысл: exe | 179 |
 | 20 | float | параметр | `recoil_spread` | — | имя: exe | 150 |
 | 22 | float | — | — | — | — | 150 |
 | 23 | int | параметр | `loudness` | — | имя: exe | 179 |
 | 24 | float | — | — | — | — | 179 |
 | 25 | int | параметр | `pellets` | — | имя: exe | 179 |
 | 26 | int | — | — | — | — | 179 |
-| 27 | int | параметр | `infinite_reload` | — | имя: exe | 1 |
+| 27 | int | параметр | `infinite_reload` | `Bool` | имя: exe, смысл: exe | 1 |
 | 28 | float | — | — | — | — | 179 |
 | 29 | float | — | — | — | — | 179 |
 | 30 | float | параметр | `close_distance_player` | — | имя: exe | 29 |
@@ -78,58 +78,58 @@ updated: 2026-12-29
 | 41 | guid | ссылка на ресурс | — | [`Res<vfx>`](../resources/vfx.md) | роль: data, смысл: data | 179 |
 | 42 | float | — | — | — | — | 179 |
 | 43 | float | — | — | — | — | 179 |
-| 44 | float | — | — | — | — | 179 |
+| 44 | float | параметр | `aim_reticle_scale` | — | имя: exe | 179 |
 | 45 | float | — | — | — | — | 179 |
 | 46 | float | — | — | — | — | 179 |
 | 47 | float | — | — | — | — | 179 |
 | 48 | float | — | — | — | — | 179 |
 | 51 | float | — | — | — | — | 179 |
-| 52 | int | параметр | `use_npc_numbers` | — | имя: exe | 179 |
+| 52 | int | параметр | `use_npc_numbers` | `Bool` | имя: exe, смысл: exe | 179 |
 | 53 | int | параметр | `rank01_ammo` | — | имя: guess | 179 |
 | 54 | float | — | — | — | — | 179 |
 | 55 | float | параметр | `rank01_damage` | — | имя: exe | 179 |
-| 56 | float | параметр | `rank01_interval` | — | имя: exe | 179 |
+| 56 | float | параметр | `rank01_interval` | `Seconds` | имя: exe, смысл: exe | 179 |
 | 57 | float | параметр | `rank01_spread` | — | имя: exe | 179 |
 | 58 | float | параметр | `rank01_spread_aimed` | — | имя: exe | 179 |
-| 59 | float | параметр | `rank01_aim_time` | — | имя: exe | 179 |
+| 59 | float | параметр | `rank01_aim_time` | `Seconds` | имя: exe, смысл: exe | 179 |
 | 60 | int | параметр | `rank23_ammo` | — | имя: guess | 179 |
 | 61 | float | — | — | — | — | 179 |
 | 62 | float | параметр | `rank23_damage` | — | имя: exe | 179 |
-| 63 | float | параметр | `rank23_interval` | — | имя: exe | 179 |
+| 63 | float | параметр | `rank23_interval` | `Seconds` | имя: exe, смысл: exe | 179 |
 | 64 | float | параметр | `rank23_spread` | — | имя: exe | 179 |
 | 65 | float | параметр | `rank23_spread_aimed` | — | имя: exe | 179 |
-| 66 | float | параметр | `rank23_aim_time` | — | имя: exe | 179 |
+| 66 | float | параметр | `rank23_aim_time` | `Seconds` | имя: exe, смысл: exe | 179 |
 | 67 | int | параметр | `rank4_ammo` | — | имя: guess | 179 |
 | 68 | float | — | — | — | — | 179 |
 | 69 | float | параметр | `rank4_damage` | — | имя: exe | 179 |
-| 70 | float | параметр | `rank4_interval` | — | имя: exe | 179 |
+| 70 | float | параметр | `rank4_interval` | `Seconds` | имя: exe, смысл: exe | 179 |
 | 71 | float | параметр | `rank4_spread` | — | имя: exe | 179 |
 | 72 | float | параметр | `rank4_spread_aimed` | — | имя: exe | 179 |
-| 73 | float | параметр | `rank4_aim_time` | — | имя: exe | 179 |
+| 73 | float | параметр | `rank4_aim_time` | `Seconds` | имя: exe, смысл: exe | 179 |
 | 74 | int | параметр | `rank5_ammo` | — | имя: guess | 179 |
 | 75 | float | — | — | — | — | 179 |
 | 76 | float | параметр | `rank5_damage` | — | имя: exe | 179 |
-| 77 | float | параметр | `rank5_interval` | — | имя: exe | 179 |
+| 77 | float | параметр | `rank5_interval` | `Seconds` | имя: exe, смысл: exe | 179 |
 | 78 | float | параметр | `rank5_spread` | — | имя: exe | 179 |
 | 79 | float | параметр | `rank5_spread_aimed` | — | имя: exe | 179 |
-| 80 | float | параметр | `rank5_aim_time` | — | имя: exe | 179 |
+| 80 | float | параметр | `rank5_aim_time` | `Seconds` | имя: exe, смысл: exe | 179 |
 | 81 | int | параметр | `rank67_ammo` | — | имя: guess | 179 |
 | 82 | float | — | — | — | — | 179 |
 | 83 | float | параметр | `rank67_damage` | — | имя: exe | 179 |
-| 84 | float | параметр | `rank67_interval` | — | имя: exe | 179 |
+| 84 | float | параметр | `rank67_interval` | `Seconds` | имя: exe, смысл: exe | 179 |
 | 85 | float | параметр | `rank67_spread` | — | имя: exe | 179 |
 | 86 | float | параметр | `rank67_spread_aimed` | — | имя: exe | 179 |
-| 87 | float | параметр | `rank67_aim_time` | — | имя: exe | 179 |
+| 87 | float | параметр | `rank67_aim_time` | `Seconds` | имя: exe, смысл: exe | 179 |
 | 88 | float | параметр | `level1_damage` | — | имя: guess | 179 |
-| 89 | float | параметр | `level1_interval` | — | имя: guess | 179 |
+| 89 | float | параметр | `level1_interval` | `Seconds` | имя: guess, смысл: guess | 179 |
 | 90 | int | параметр | `level1_clip` | — | имя: guess | 179 |
 | 91 | int | параметр | `level1_max_ammo` | — | имя: guess | 179 |
 | 92 | float | параметр | `level2_damage` | — | имя: guess | 179 |
-| 93 | float | параметр | `level2_interval` | — | имя: guess | 179 |
+| 93 | float | параметр | `level2_interval` | `Seconds` | имя: guess, смысл: guess | 179 |
 | 94 | int | параметр | `level2_clip` | — | имя: guess | 179 |
 | 95 | int | параметр | `level2_max_ammo` | — | имя: guess | 179 |
 | 96 | float | параметр | `level3_damage` | — | имя: guess | 179 |
-| 97 | float | параметр | `level3_interval` | — | имя: guess | 179 |
+| 97 | float | параметр | `level3_interval` | `Seconds` | имя: guess, смысл: guess | 179 |
 | 98 | int | параметр | `level3_clip` | — | имя: guess | 179 |
 | 99 | int | параметр | `level3_max_ammo` | — | имя: guess | 179 |
 | 100 | guid | ссылка на ресурс | `impact_effect` | [`Res<vfx>`](../resources/vfx.md) | роль: data, имя: guess, смысл: data | 179 |
@@ -143,7 +143,7 @@ updated: 2026-12-29
 | 108 | float | — | — | — | — | 179 |
 | 109 | float | — | — | — | — | 179 |
 | 110 | float | — | — | — | — | 179 |
-| 111 | guid | ссылка на ресурс | — | [`Res<vfx>`](../resources/vfx.md) | роль: data, смысл: data | 179 |
+| 111 | guid | ссылка на ресурс | `muzzle_light_effect` | [`Res<vfx>`](../resources/vfx.md) | роль: data, имя: data, смысл: data | 179 |
 | 113 | int | — | — | — | — | 179 |
 | 114 | int | — | — | — | — | 179 |
 | 115 | int | — | — | — | — | 179 |
@@ -180,6 +180,7 @@ updated: 2026-12-29
 | 31 | `close_damage_player` | float | `+0x2E4` | Множитель урона игрока вблизи. У дробовиков 3. | `0x008529A0` | exe |
 | 32 | `close_distance_npc` | float | `+0x2E8` | То же для NPC: расстояние. Единица: метры. | `0x008529A0` | exe |
 | 33 | `close_damage_npc` | float | `+0x2EC` | То же для NPC: множитель. | `0x008529A0` | exe |
+| 44 | `aim_reticle_scale` | float | `+0x50C` | Базовый масштаб метки при точном прицеливании. При бите 2 слова Gun+0x2D8 у видов оружия 1–4 умножается на коэффициент UpgradeData 45, 52 или 59. На стенде у пистолета 0,65 × 0,6 дало масштаб 0,39 и радиус метки 10 пикселей вместо 25 при масштабе 1 (1024 × 768). | `0x007022C0` | exe |
 | 52 | `use_npc_numbers` | bool | `+0x380` | 1 — у NPC берутся наборы 53–87. Без него NPC стреляет числами игрока. | `0x00701580` | exe |
 | 53 | `rank01_ammo` | int | `+0x3A0` | Патронов у NPC рангов 0 и 1 (рядовые, полиция, охрана) при выдаче. | `0x00701580` | guess |
 | 55 | `rank01_damage` | float | `+0x3A8` | Урон пули у NPC рангов 0 и 1 (рядовые, полиция, охрана). | `0x00701580` | exe |

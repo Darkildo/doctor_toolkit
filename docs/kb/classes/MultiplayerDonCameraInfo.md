@@ -6,7 +6,7 @@ editions: ["1.0.789.0"]
 stages: [72, 73]
 sources: ["data/gf2/sim_classes.txt", "data/gf2/simgroup_schema.txt", "data/gf2/logic_schema.toml", "data/gf2/attr_types.toml"]
 tags: [simgroup, class, object]
-updated: 2026-11-16
+updated: 2026-12-30
 ---
 # Класс `MultiplayerDonCameraInfo`
 
@@ -28,28 +28,28 @@ updated: 2026-11-16
 | 2 | float | — | — | — | — | 7 |
 | 4 | float | — | — | — | — | 7 |
 | 5 | float | — | — | — | — | 7 |
-| 6 | guid | ссылка на ресурс | — | [`Res<vfx>`](../resources/vfx.md) | роль: data, смысл: data | 7 |
-| 7 | guid | ссылка на ресурс | — | [`Res<vfx>`](../resources/vfx.md) | роль: data, смысл: data | 7 |
-| 8 | guid | ссылка на ресурс | — | [`Res<vfx>`](../resources/vfx.md) | роль: data, смысл: data | 7 |
-| 9 | guid | ссылка на ресурс | — | [`Res<vfx>`](../resources/vfx.md) | роль: data, смысл: data | 7 |
-| 10 | guid | ссылка на ресурс | — | [`Res<vfx>`](../resources/vfx.md) | роль: data, смысл: data | 7 |
-| 11 | guid | ссылка на ресурс | — | [`Res<vfx>`](../resources/vfx.md) | роль: data, смысл: data | 7 |
-| 12 | guid | ссылка на ресурс | — | [`Res<vfx>`](../resources/vfx.md) | роль: data, смысл: data | 7 |
-| 13 | guid | ссылка на ресурс | — | [`Res<vfx>`](../resources/vfx.md) | роль: data, смысл: data | 7 |
-| 14 | guid | ссылка на ресурс | — | [`Res<vfx>`](../resources/vfx.md) | роль: data, смысл: data | 7 |
-| 15 | guid | ссылка на ресурс | — | [`Res<vfx>`](../resources/vfx.md) | роль: data, смысл: data | 7 |
-| 16 | guid | ссылка на ресурс | — | [`Res<vfx>`](../resources/vfx.md) | роль: data, смысл: data | 7 |
-| 17 | guid | ссылка на ресурс | — | [`Res<vfx>`](../resources/vfx.md) | роль: data, смысл: data | 7 |
-| 18 | guid | ссылка на ресурс | — | [`Res<vfx>`](../resources/vfx.md) | роль: data, смысл: data | 7 |
-| 19 | guid | ссылка на ресурс | — | [`Res<vfx>`](../resources/vfx.md) | роль: data, смысл: data | 7 |
-| 20 | guid | ссылка на ресурс | — | [`Res<vfx>`](../resources/vfx.md) | роль: data, смысл: data | 7 |
-| 21 | guid | ссылка на ресурс | — | [`Res<vfx>`](../resources/vfx.md) | роль: data, смысл: data | 7 |
-| 22 | guid | ссылка на ресурс | — | [`Res<vfx>`](../resources/vfx.md) | роль: data, смысл: data | 7 |
-| 23 | guid | ссылка на ресурс | — | [`Res<vfx>`](../resources/vfx.md) | роль: data, смысл: data | 7 |
-| 24 | guid | ссылка на ресурс | — | [`Res<vfx>`](../resources/vfx.md) | роль: data, смысл: data | 7 |
-| 25 | guid | ссылка на ресурс | — | [`Res<vfx>`](../resources/vfx.md) | роль: data, смысл: data | 7 |
-| 26 | guid | ссылка на ресурс | — | [`Res<vfx>`](../resources/vfx.md) | роль: data, смысл: data | 7 |
-| 27 | guid | ссылка на ресурс | — | [`Res<vfx>`](../resources/vfx.md) | роль: data, смысл: data | 7 |
+| 6 | guid | ссылка на ресурс | `player_name_dc_effect` | [`Res<vfx>`](../resources/vfx.md) | роль: data, имя: data, смысл: data | 7 |
+| 7 | guid | ссылка на ресурс | `mp_dv_camopen_effect` | [`Res<vfx>`](../resources/vfx.md) | роль: data, имя: data, смысл: data | 7 |
+| 8 | guid | ссылка на ресурс | `mp_dv_camred_effect` | [`Res<vfx>`](../resources/vfx.md) | роль: data, имя: data, смысл: data | 7 |
+| 9 | guid | ссылка на ресурс | `mp_dv_camblue_effect` | [`Res<vfx>`](../resources/vfx.md) | роль: data, имя: data, смысл: data | 7 |
+| 10 | guid | ссылка на ресурс | `mp_waypnt_red_effect` | [`Res<vfx>`](../resources/vfx.md) | роль: data, имя: data, смысл: data | 7 |
+| 11 | guid | ссылка на ресурс | `mp_waypnt_arson_effect` | [`Res<vfx>`](../resources/vfx.md) | роль: data, имя: data, смысл: data | 7 |
+| 12 | guid | ссылка на ресурс | `mp_waypnt_bruiser_effect` | [`Res<vfx>`](../resources/vfx.md) | роль: data, имя: data, смысл: data | 7 |
+| 13 | guid | ссылка на ресурс | `mp_waypnt_demo_effect` | [`Res<vfx>`](../resources/vfx.md) | роль: data, имя: data, смысл: data | 7 |
+| 14 | guid | ссылка на ресурс | `mp_waypnt_eng_effect` | [`Res<vfx>`](../resources/vfx.md) | роль: data, имя: data, смысл: data | 7 |
+| 15 | guid | ссылка на ресурс | `mp_waypnt_med_effect` | [`Res<vfx>`](../resources/vfx.md) | роль: data, имя: data, смысл: data | 7 |
+| 16 | guid | ссылка на ресурс | `mp_waypnt_safe_effect` | [`Res<vfx>`](../resources/vfx.md) | роль: data, имя: data, смысл: data | 7 |
+| 17 | guid | ссылка на ресурс | `hud_wp_gen_effect` | [`Res<vfx>`](../resources/vfx.md) | роль: data, имя: data, смысл: data | 7 |
+| 18 | guid | ссылка на ресурс | `hud_wp_ars_effect` | [`Res<vfx>`](../resources/vfx.md) | роль: data, имя: data, смысл: data | 7 |
+| 19 | guid | ссылка на ресурс | `hud_wp_brs_effect` | [`Res<vfx>`](../resources/vfx.md) | роль: data, имя: data, смысл: data | 7 |
+| 20 | guid | ссылка на ресурс | `hud_wp_dmo_effect` | [`Res<vfx>`](../resources/vfx.md) | роль: data, имя: data, смысл: data | 7 |
+| 21 | guid | ссылка на ресурс | `hud_wp_eng_effect` | [`Res<vfx>`](../resources/vfx.md) | роль: data, имя: data, смысл: data | 7 |
+| 22 | guid | ссылка на ресурс | `hud_wp_med_effect` | [`Res<vfx>`](../resources/vfx.md) | роль: data, имя: data, смысл: data | 7 |
+| 23 | guid | ссылка на ресурс | `hud_wp_saf_effect` | [`Res<vfx>`](../resources/vfx.md) | роль: data, имя: data, смысл: data | 7 |
+| 24 | guid | ссылка на ресурс | `mp_dv_xb_x_effect` | [`Res<vfx>`](../resources/vfx.md) | роль: data, имя: data, смысл: data | 7 |
+| 25 | guid | ссылка на ресурс | `mp_dv_xb_b_effect` | [`Res<vfx>`](../resources/vfx.md) | роль: data, имя: data, смысл: data | 7 |
+| 26 | guid | ссылка на ресурс | `mp_dv_xb_y_effect` | [`Res<vfx>`](../resources/vfx.md) | роль: data, имя: data, смысл: data | 7 |
+| 27 | guid | ссылка на ресурс | `mp_dv_xb_a_effect` | [`Res<vfx>`](../resources/vfx.md) | роль: data, имя: data, смысл: data | 7 |
 
 ## Подробнее
 

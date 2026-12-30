@@ -6,7 +6,7 @@ editions: ["1.0.789.0"]
 stages: [72, 73]
 sources: ["data/gf2/sim_classes.txt", "data/gf2/simgroup_schema.txt", "data/gf2/logic_schema.toml", "data/gf2/attr_types.toml"]
 tags: [simgroup, class, cinematic]
-updated: 2026-11-16
+updated: 2026-12-30
 ---
 # Класс `ScriptedSequence`
 
@@ -26,7 +26,7 @@ updated: 2026-11-16
 | 0 | string | вход (сообщение, которое объект слушает) | `start` | `MsgIn` | роль: exe, имя: data | 41 |
 | 1 | string | выход (сообщение, которое объект шлёт) | `on_end` | `MsgOut` | роль: exe, имя: guess | 17 |
 | 2 | string | выход (сообщение, которое объект шлёт) | `on_end_2` | `MsgOut` | роль: exe, имя: guess | 15 |
-| 3 | guid | ссылка на объект (GUID) | `actor` | [`Ref<4c8a721a>`](class-4c8a721a.md) | роль: data, имя: guess, смысл: data | 42 |
+| 3 | guid | ссылка на объект (GUID) | `actor` | [`Ref<RagdollComponent>`](RagdollComponent.md) | роль: data, имя: guess, смысл: data | 42 |
 | 4 | string | — | — | — | — | 21 |
 | 6 | string | — | — | — | — | 16 |
 | 8 | int | — | — | — | — | 8 |

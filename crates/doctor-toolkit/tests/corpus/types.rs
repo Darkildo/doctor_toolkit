@@ -271,7 +271,12 @@ fn the_bus_sites_are_calls_of_the_executable() {
             .count()
     };
     assert_eq!(calls_of(0x0040_8A00), 688);
+    assert_eq!(calls_of(0x0040_2050), 266);
+    assert_eq!(calls_of(0x0040_2F40), 10);
+    assert_eq!(calls_of(0x007F_FF40), 39);
+    assert_eq!(calls_of(0x0092_9A20), 19);
     assert_eq!(calls_of(0x0040_8BF0), 93);
+    assert_eq!(calls_of(0x0040_8C70), 17);
     assert_eq!(calls_of(0x0040_8B80), 11);
     assert_eq!(calls_of(0x0040_8BB0), 23);
     assert_eq!(calls_of(0x0044_0590), 62);
@@ -283,11 +288,23 @@ fn the_bus_sites_are_calls_of_the_executable() {
     let hex = |s: &str| u32::from_str_radix(s.trim_start_matches("0x"), 16).unwrap();
     // Every engine message name is ASCII. Invalid UTF-8 bytes become
     // non-ASCII separators, so a substring ending at NUL still proves
-    // an exact byte match. Avoid scanning every byte for each of 717 rows.
+    // an exact byte match. Avoid scanning every byte for each name row.
     let strings = String::from_utf8_lossy(&exe);
     let mut sends = HashSet::new();
     let mut priority_sites = HashSet::new();
     let mut trigger_names = BTreeSet::new();
+    let mut tree_names = BTreeSet::new();
+    let mut conversation_names = BTreeSet::new();
+    let mut stream_sites = HashSet::new();
+    let mut object_sites = HashSet::new();
+    let mut deaths = BTreeSet::new();
+    let mut menu_sites = HashSet::new();
+    let mut plain_sites = HashSet::new();
+    let mut plain_names = HashSet::new();
+    let mut plain_fields = 0;
+    let mut guarded_sites = HashSet::new();
+    let mut occupants = BTreeSet::new();
+    let mut names = HashSet::new();
     let mut rows = 0;
     for line in text.lines().filter(|l| !l.starts_with('#')) {
         let f: Vec<&str> = line.split('\t').collect();
@@ -295,11 +312,56 @@ fn the_bus_sites_are_calls_of_the_executable() {
         let (site, target) = (hex(f[1]), hex(f[3]));
         assert_eq!(call_at(site), Some(target), "{line}");
         rows += 1;
+        if site == 0x007C_C301 {
+            assert_eq!(
+                (f[0], target, f[5], f[6]),
+                ("send", 0x0040_8A00, "none", "0")
+            );
+            assert!(conversation_names.insert(f[4]), "{line}");
+        }
+        if site == 0x006E_C61A {
+            assert_eq!(f[5], "obj:0x00E31E2C");
+            assert!(tree_names.insert(f[4]), "{line}");
+        }
         if site == 0x004C_1FF8 {
             assert_eq!(f[5], "obj:0x00E31E2C");
             trigger_names.insert(f[4]);
         }
         match f[0] {
+            "send" if target == 0x0040_2F40 => {
+                assert_eq!((f[5], f[6]), ("obj:0x00E2F0CC", "1"));
+                assert!(f[4].starts_with("iMsgStream"));
+                assert!(stream_sites.insert(site));
+            }
+            "send" if target == 0x007F_FF40 => {
+                assert_eq!((f[5], f[6]), ("obj:0x00E31E2C", "0"));
+                object_sites.insert(site);
+                if site == 0x007A_3CEB {
+                    deaths.insert(f[4]);
+                }
+            }
+            "send" if target == 0x0092_9A20 => {
+                assert_eq!((f[5], f[6]), ("none", "0"));
+                assert!(menu_sites.insert((site, f[4] == "iMsgSubMenuInvalid")));
+            }
+            "send" if target == 0x0040_2050 => {
+                assert!(plain_sites.insert(site), "{line}");
+                assert_eq!((f[5], f[6]), ("none", "0"));
+                if f[4].starts_with("[obj+") {
+                    plain_fields += 1;
+                } else {
+                    assert!(matches!(MessageId::from_name(f[4]), MessageId::Engine(_)));
+                    plain_names.insert(f[4]);
+                }
+            }
+            "direct" if target == 0x0040_8C70 => {
+                assert_eq!(f[5], "none");
+                assert!(!matches!(site, 0x007F_79F7 | 0x007F_7A37));
+                guarded_sites.insert(site);
+                if site == 0x0087_DC55 {
+                    occupants.insert(f[4]);
+                }
+            }
             "listen" if target == 0x0040_86B0 => {
                 priority_sites.insert(site);
             }
@@ -308,6 +370,7 @@ fn the_bus_sites_are_calls_of_the_executable() {
             }
             "name" => {
                 let name = f[4];
+                names.insert(name.to_ascii_lowercase());
                 assert!(
                     name.is_ascii() && strings.contains(&format!("{name}\0")),
                     "{line}"
@@ -327,7 +390,53 @@ fn the_bus_sites_are_calls_of_the_executable() {
         trigger_names,
         BTreeSet::from(["iMsgReverseTrigger", "iMsgTrigger"])
     );
-    assert_eq!(rows, 2771);
+    // Cases 0x52..=0x59 share one call, with eight slots at 0x006E_C5B6.
+    assert_eq!(
+        tree_names,
+        BTreeSet::from([
+            "iMsgTreeType1S",
+            "iMsgTreeType2S",
+            "iMsgTreeType3S",
+            "iMsgTreeType1C3S",
+            "iMsgTreeType1C4S",
+            "iMsgTreeType1Con1C4S",
+            "iMsgTreeType1Con2C4S",
+            "iMsgTreeType1Con1U2C4S",
+        ])
+    );
+    assert_eq!(names.len(), 645);
+    // Two of the 17 calls always pass a null listener. One of the
+    // remaining 15 chooses between two message variables.
+    assert_eq!(guarded_sites.len(), 15);
+    assert_eq!(
+        occupants,
+        BTreeSet::from(["iMsgOccupantsSpawned", "iMsgOccupantsDeSpawned"])
+    );
+    // Every call of the no-data broadcast wrapper. The remaining
+    // 247 sites use 61 distinct named variables.
+    assert_eq!(plain_sites.len(), 266);
+    assert_eq!(plain_fields, 19);
+    assert_eq!(plain_names.len(), 61);
+    assert_eq!(stream_sites.len(), 10);
+    assert_eq!(object_sites.len(), 39);
+    assert_eq!(
+        deaths,
+        BTreeSet::from(["iMsgPlayerDeathBloodSplatter", "iMsgPlayerDeathExplosion"])
+    );
+    // 19 menu calls, each with a move and a rejection branch.
+    assert_eq!(menu_sites.len(), 38);
+    // Five message variables share the broadcast at the start of a conversation.
+    assert_eq!(
+        conversation_names,
+        BTreeSet::from([
+            "iMsgAudioF2FInitiatedBribeLite",
+            "iMsgAudioF2FInitiatedPoliceOfficer",
+            "iMsgAudioF2FInitiatedMerchant",
+            "iMsgAudioF2FInitiatedRacket",
+            "iMsgAudioF2FInitiatedInterrogation",
+        ])
+    );
+    assert_eq!(rows, 3175);
 }
 
 /// Stage 79, `0x00446BF0`: the loader does not walk the `Base` packet of a

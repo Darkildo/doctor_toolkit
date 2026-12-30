@@ -6,7 +6,7 @@ editions: ["1.0.789.0"]
 stages: [72, 73]
 sources: ["data/gf2/sim_classes.txt", "data/gf2/simgroup_schema.txt", "data/gf2/logic_schema.toml", "data/gf2/attr_types.toml"]
 tags: [simgroup, class]
-updated: 2026-11-16
+updated: 2026-12-30
 ---
 # Класс `CarAudio`
 
@@ -25,7 +25,7 @@ updated: 2026-11-16
 |---:|---|---|---|---|---|---:|
 | 0 | int | — | — | — | — | 22 |
 | 1 | float | — | — | — | — | 22 |
-| 2 | guid | ссылка на ресурс | — | [`Res<vfx>`](../resources/vfx.md) | роль: data, смысл: data | 22 |
+| 2 | guid | ссылка на ресурс | `aud_auto_bump_curb_effect` | [`Res<vfx>`](../resources/vfx.md) | роль: data, имя: data, смысл: data | 22 |
 | 3 | guid | ссылка на ресурс | — | — | роль: data | 22 |
 | 4 | guid | ссылка на ресурс | — | — | роль: data | 22 |
 | 5 | guid | ссылка на ресурс | — | — | роль: data | 21 |

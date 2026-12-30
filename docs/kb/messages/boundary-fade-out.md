@@ -6,7 +6,7 @@ editions: ["1.0.789.0"]
 stages: [72, 45]
 sources: ["docs/scripts.md §1", "docs/analysis/queens.md §1", "docs/mcp.md §9"]
 tags: [messages, fade, triggers]
-updated: 2026-11-16
+updated: 2026-12-30
 ---
 # Сообщение `boundary_fade_out`
 
@@ -19,5 +19,5 @@ updated: 2026-11-16
 - [Шина сообщений](../engine/message-bus.md)
 - [Lua в игре](../engine/lua.md)
 - [Свои скрипты Lua: где они запускаются и что нужно для этого](../experiments/lua-own-scripts.md)
-- [`SetTimeOfDay` и `UIFanfare` из скрипта в кадре не сверялись](../questions/lua-settimeofday-uifanfare-in-frame.md)
+- [Как вызвать `SetTimeOfDay` и `UIFanfare` из Lua](../questions/lua-settimeofday-uifanfare-in-frame.md)
 - [docs/scripts.md](../../scripts.md) §1

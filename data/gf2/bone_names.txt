@@ -164,3 +164,23 @@ jo_wire2
 jo_wire3
 l_armpit
 r_armpit
+
+# Confirmed against rcb hierarchies. Both propeller spellings occur in 0x603.
+jo_chest_section
+jo_cork
+jo_lft_page
+jo_lft_propeller
+jo_lft_proppeller
+jo_lft_section
+jo_lower_section
+jo_rgt_page
+jo_rgt_propeller
+jo_rgt_proppeller
+jo_rgt_section
+jo_rgt_wheel
+jo_rope_2
+jo_whole_cake
+l_haira
+l_hairb
+r_haira
+r_hairb

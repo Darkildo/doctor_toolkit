@@ -6,7 +6,7 @@ editions: ["1.0.789.0"]
 stages: [73]
 sources: ["data/gf2/enums.toml", "data/gf2/attr_types.toml", "research/enum_values.py"]
 tags: [enum, types]
-updated: 2026-11-16
+updated: 2026-12-30
 ---
 # Перечисление `city`: города
 
@@ -41,6 +41,7 @@ updated: 2026-11-16
 - [CrimeDefinitions](../classes/CrimeDefinitions.md) 0 (data, подходит 3 из 3 значений)
 - [DemographicRegion](../classes/DemographicRegion.md) 1 (data, подходит 107 из 107 значений)
 - [GenomeFilter](../classes/GenomeFilter.md) 7 (data, подходит 5 из 5 значений)
+- [GenomeFilter](../classes/GenomeFilter.md) 8 (data, подходит 5 из 5 значений)
 - [JobReward](../classes/JobReward.md) 6 (guess, подходит 1 из 1 значений)
 - [SimNpc](../classes/SimNpc.md) 7 (data, подходит 1876 из 1876 значений)
 - [UIJobInfo](../classes/UIJobInfo.md) 15 (data, подходит 26 из 26 значений)

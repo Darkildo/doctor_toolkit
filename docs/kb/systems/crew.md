@@ -6,7 +6,7 @@ editions: ["1.0.789.0"]
 stages: [72, 73, 23, 48, 63, 82]
 sources: ["docs/analysis/crew.md", "docs/analysis/game-bench.md §44", "research/crew_survey.py", "crates/doctor-toolkit/tests/corpus/crew.rs", "docs/analysis/live-link.md §13.5", "docs/analysis/tunables.md §2, §3", "data/gf2/class_behavior.toml", "data/gf2/enums.toml"]
 tags: [crew, family, player, made-men, recruits, live-link, upgrades]
-updated: 2026-11-16
+updated: 2026-12-30
 ---
 # Команда игрока (семья)
 
@@ -17,6 +17,7 @@ updated: 2026-11-16
 - Семья — объект `*0x0112989C`: семь мест по 0x24 байта с `+0x18`: флаги (бит 0 открыто, бит 1 занято), ранг места (3, 3, 3, 3, 4, 4, 5), ручка `SimNpc`, специальности, GUID оружия ([адреса](../exe/player-crew.md)).
 - Рекруты — 81 шаблон `CommonNPC` с именем `NPC_CRW_0001…0081` в атрибуте `NPC.2` (`gf2/globals_global`), у каждого свой [SimNpc](../classes/SimNpc.md). Хэш текста имени (`NPC.18`) — `sdbm("name_" + NPC.2)`; биография — текст `<имя>_background`.
 - Специальности — биты `0x04`…`0x80` слова [NPCCrewComponent](../classes/NPCCrewComponent.md).0 ([crew_specialty](../enums/crew_specialty.md)); внешность — набор, пресет и элемент пресета базы частей `player` (`PartedAnimated`).
+- `NPCCrewComponent.0` управляет также наймом. Бит `0x100` открывает путь к найму разговором, маска `1` разрешает обработку `iMsgHireCrew`. Порог таймера `NPCReviveSM` масштабирует атрибут 1 ([разбор](../../analysis/crew.md) §5.1).
 - Места открывает сюжет: восемь сообщений `iMsgTreeType…` поднимают уровень древа 0…8 (`0x0090BA70`); уровень пишется в сохранение.
 - Найм: рекрут стоит в мире ([SpecificNpcRequester](../classes/SpecificNpcRequester.md) + `SpawnPoint`, 80 мест в трёх городах), игрок нанимает его разговором, если есть открытое свободное место солдата (`0x0090B220`). Объект [AddPlayerFamilyMember](../classes/AddPlayerFamilyMember.md) принимает человека сразу и сам открывает место.
 - Повышение — кнопка «Promote»: человек переходит в место старшего ранга и получает ещё одну специальность (`0x0090B330`, [ранги](../enums/crew_rank.md)).
@@ -29,7 +30,7 @@ updated: 2026-11-16
 
 - Портрет — кадр клипа интерфейса с хэшем имени: [ответ](../questions/crew-portrait-of-new-member.md).
 - Специальность в деле (`CSACrewComponent`), таймеры больницы и тюрьмы, кто шлёт `iMsgCrewDeath`.
-- Биты 0 и 8 слова `NPCCrewComponent.0`, атрибуты `SimNpc` 2–7.
+- Фактическое время помощи при изменении `NPCCrewComponent.1`, атрибуты `SimNpc` 2–7.
 - На что действуют множители `Jail Break` и Specialty Focus.
 
 ## Подробнее

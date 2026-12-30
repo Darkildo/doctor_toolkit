@@ -154,7 +154,7 @@ pub const CHUNKS: &[ChunkInfo] = &[
     chunk(
         0xC14C_90E8,
         "root",
-        "states of story objects that asked to be saved; empty in every known save (0x00839D40)",
+        "personal records of TopDonChallenge objects (0x00839D40)",
     ),
     chunk(
         0x584F_55BF,
@@ -229,7 +229,7 @@ pub const CHUNKS: &[ChunkInfo] = &[
     chunk(
         0x2592_0C72,
         "first-success",
-        "bits of the hints \"first success with ...\" (0x006F85C0)",
+        "word of the dialogue manager, purpose unknown (0x006F85C0)",
     ),
     chunk(
         0xDED5_1537,
@@ -315,6 +315,9 @@ impl Chunk {
             0x04AB_A815 => Content::Checkpoint(checkpoint(d)?),
             0x9AB6_7F60 => Content::Safehouses(safehouses(d)?),
             0xE655_30E4 | 0x38EF_E5A9 => Content::ObjectState(state::object_state(d)?),
+            0x87E0_3A5D => Content::Mobface(state::appearance(d)?),
+            0xC14C_90E8 => Content::Root(state::challenges(d)?),
+            0x2592_0C72 => Content::FirstSuccess(state::first_success(d)?),
             0x584F_55BF => Content::Settings(state::settings(d)?),
             0x23AE_A276 => Content::Score(state::score(d)?),
             0x964A_0392 => Content::Streams(state::switched_streams(d)?),
@@ -574,6 +577,9 @@ pub enum Content {
     Checkpoint(Checkpoint),
     Safehouses(Vec<u32>),
     ObjectState(Vec<state::StateRecord>),
+    Mobface(state::Appearance),
+    Root(Vec<state::ChallengeRecord>),
+    FirstSuccess(u32),
     Settings(state::Settings),
     Score(Vec<state::ScoreValue>),
     Streams(Vec<state::SwitchedStream>),
@@ -698,7 +704,7 @@ pub struct Family {
     pub buildings: Vec<u32>,
     /// Ids of the buildings of the second list (`+0x114`).
     pub buildings_2: Vec<u32>,
-    /// Other families and a number for each (`+0x18C`).
+    /// Other families and the raw f32 bits of each vendetta (`+0x18C`).
     pub relations: Vec<(Hash32, u32)>,
     /// GUIDs of the members (`+0x1A8`).
     pub members: Vec<Guid>,
@@ -1206,6 +1212,49 @@ mod tests {
             ],
         )
         .unwrap()
+    }
+
+    #[test]
+    fn families_use_the_saved_count() {
+        // The game can save a seventh family (game-bench.md §118). Vary the
+        // number of records and keep the player's books and relation lists.
+        for count in [0u16, 1, 6, 7, 9] {
+            let mut d = vec![0; 0x18];
+            d[..2].copy_from_slice(&9u16.to_le_bytes());
+            d[2..4].copy_from_slice(&count.to_le_bytes());
+            let name = |i| match i {
+                0 => CORLEONE,
+                6 => 0xE713_C5A3,
+                _ => i,
+            };
+            for i in 0..u32::from(count) {
+                let mut record = [0; 24];
+                record[0] = name(i);
+                record[11] = u32::from(count) - 1;
+                d.extend(words(&record));
+                for j in 0..u32::from(count) {
+                    if j != i {
+                        d.extend(words(&[name(j), j + 1]));
+                    }
+                }
+                if i == 0 {
+                    d.extend([0; 0x60]);
+                }
+            }
+            let saved = families(&d).unwrap();
+            assert_eq!(saved.families.len(), usize::from(count));
+            if count >= 7 {
+                let seventh = &saved.families[6];
+                assert_eq!(seventh.name, Hash32(0xE713_C5A3));
+                assert_eq!(seventh.relations.len(), usize::from(count - 1));
+                assert_eq!(seventh.relations[5], (Hash32(5), 6));
+            }
+            if count == 7 {
+                assert!(families(&d[..d.len() - 1]).is_err());
+                d[2..4].copy_from_slice(&8u16.to_le_bytes());
+                assert!(families(&d).is_err());
+            }
+        }
     }
 
     #[test]

@@ -3,10 +3,10 @@ type: class
 status: partial
 confidence: data
 editions: ["1.0.789.0"]
-stages: [72]
-sources: ["data/gf2/sim_classes.txt", "data/gf2/simgroup_schema.txt", "data/gf2/logic_schema.toml"]
+stages: [72, 73]
+sources: ["data/gf2/sim_classes.txt", "data/gf2/simgroup_schema.txt", "data/gf2/logic_schema.toml", "data/gf2/attr_types.toml"]
 tags: [simgroup, class, object]
-updated: 2026-11-16
+updated: 2026-12-30
 ---
 # Класс `MobfaceCameraInfo`
 
@@ -24,7 +24,7 @@ updated: 2026-11-16
 | № | Вид | Роль | Имя | Смысл | Уверенность | Значений |
 |---:|---|---|---|---|---|---:|
 | 0 | string | — | — | — | — | 8 |
-| 1 | int | — | — | — | — | 1 |
+| 1 | int | — | — | `Bool` | смысл: exe | 1 |
 | 2 | float | — | — | — | — | 8 |
 | 3 | float | — | — | — | — | 8 |
 | 4 | float | — | — | — | — | 8 |

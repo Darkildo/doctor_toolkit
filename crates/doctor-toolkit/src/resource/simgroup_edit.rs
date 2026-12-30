@@ -1577,6 +1577,27 @@ mod tests {
         assert!(g.set_attr_text(o, "TestScore.99", "1").is_err());
     }
 
+    /// Family.5 has no non-default value in the corpus. The loader
+    /// reads a string there, independently of Family.2.
+    #[test]
+    fn family_strings_remain_separate_when_round_tripped() {
+        let class = crate::game_types::class_hash("Family");
+        let mut g = SimGroup::empty();
+        assert!(Schema::gf2().get(class, 5).is_none());
+        assert_eq!(g.attr_kind(class, 5), Some(Kind::String));
+        let o = g
+            .push_object(class, Guid(*b"LOGICOBJECT00001"), &[(class, 31)])
+            .unwrap();
+        g.set_attr_text(o, "Family.2", "TopicTwo").unwrap();
+        g.set_attr_text(o, "Family.5", "TopicFive").unwrap();
+        let mut g = SimGroup::parse(&g.encode()).unwrap();
+        assert_eq!(value(&g, o, 0, 5), Some(Value::String("TopicFive".into())));
+        g.set_attr_text(o, "Family.5", "").unwrap();
+        let g = SimGroup::parse(&g.encode()).unwrap();
+        assert_eq!(value(&g, o, 0, 5), None);
+        assert_eq!(value(&g, o, 0, 2), Some(Value::String("TopicTwo".into())));
+    }
+
     /// Such an attribute has the same value after the file is written and
     /// read, and can be changed again: a small number is not taken for a
     /// pointer to the strings before the packet.

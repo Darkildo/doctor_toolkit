@@ -3,10 +3,10 @@ type: class
 status: partial
 confidence: exe
 editions: ["1.0.789.0"]
-stages: [72]
-sources: ["data/gf2/sim_classes.txt", "data/gf2/simgroup_schema.txt", "data/gf2/logic_schema.toml"]
+stages: [72, 73]
+sources: ["data/gf2/sim_classes.txt", "data/gf2/simgroup_schema.txt", "data/gf2/logic_schema.toml", "data/gf2/attr_types.toml"]
 tags: [simgroup, class, cinematic]
-updated: 2026-11-16
+updated: 2026-12-30
 ---
 # Класс `InGameVideoPlayer`
 
@@ -28,9 +28,9 @@ updated: 2026-11-16
 | 2 | string | параметр | `folder` | — | роль: exe, имя: data | 31 |
 | 3 | string | выход (сообщение, которое объект шлёт) | `on_end` | `MsgOut` | роль: exe, имя: data | 19 |
 | 4 | float | — | — | — | — | 15 |
-| 5 | int | — | — | — | — | 1 |
-| 6 | int | — | — | — | — | 30 |
-| 7 | int | — | — | — | — | 30 |
+| 5 | int | — | — | `Bool` | смысл: exe | 1 |
+| 6 | int | — | — | `Bool` | смысл: exe | 30 |
+| 7 | int | — | — | `Bool` | смысл: exe | 30 |
 | 8 | int | — | — | — | — | 2 |
 
 ## Подробнее

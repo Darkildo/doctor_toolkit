@@ -33,7 +33,8 @@ Types written (messages are not: `in` and `out` pins of logic_schema.toml are
 - MANUAL below: types read from documents, with their source;
 - data/gf2/class_behavior.toml (attributes as the code of the classes uses
   them): kind `bool` gives the type `bool`, `unit = "seconds"` the type
-  `seconds`, both with confidence `exe`.
+  `seconds`. Both keep the confidence of the reader. If an out pin,
+  a manual entry and a reader overlap, use the strongest source.
 
 Confidence: `exe` — the code, `data` — the game files (at least MIN_VALUES
 values seen), `guess` — fewer values or an assumption. `seen` is
@@ -47,6 +48,7 @@ import tomllib
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from simgroup_survey import packets, rel  # noqa: E402
+from field_bools import BRANCHES, LOW_BYTE  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DATA = os.path.join(HERE, '..', 'data', 'gf2')
@@ -83,6 +85,14 @@ MANUAL = {
     ('HitMission', 4): ('enum:kill_method', 'exe', '0x008C8750 of godfather2.exe tests the bit of NPC+0x2188'),
     ('HitMission', 5): ('enum:kill_method', 'exe', '0x008C8750 of godfather2.exe tests the bit of NPC+0x2188'),
 }
+
+
+# Unnamed switches are typed independently of the purpose of each bit.
+# field_bools.py verifies their switch tables and the complete corpus.
+for key, branch in BRANCHES.items():
+    entry = branch[1]
+    width = 'low byte' if key in LOW_BYTE else '32-bit value'
+    MANUAL[key] = ('bool', 'exe', f'0x{entry:08X}: {width} tested for zero (docs/analysis/game-bench.md §135.4)')
 
 
 # GUID attributes whose targets in the game files all have one class, while
@@ -182,8 +192,17 @@ def main(root, keys_path):
                 values[(h, i)].append(v)
 
     found = {}
+    confidence = {'guess': 0, 'data': 1, 'exe': 2}
 
     def put(h, i, kind, conf, fit, total, source=None):
+        previous = found.get((h, i))
+        if previous and previous[4] is not None:
+            # Explicit sources must agree. Keep the confidence and citation
+            # together (e.g. the reader confirms the manual guess for Gun 15).
+            if previous[0] != kind:
+                raise ValueError(f'{cname(h)} {i}: {previous[0]} vs {kind}')
+            if confidence[previous[1]] > confidence[conf]:
+                return
         found[(h, i)] = (kind, conf, fit, total, source)
 
     def conf_of(n):
@@ -258,7 +277,7 @@ def main(root, keys_path):
             put(h, a['delay'], 'seconds', a.get('conf', 'data'), len(values.get(d, ())), len(values.get(d, ())),
                 'delay of out pin %d (docs/logic-graph.md §2)' % i)
     for (cls, i), (kind, conf, source) in MANUAL.items():
-        h = sdbm_lower(cls)
+        h = cls if isinstance(cls, int) else sdbm_lower(cls)
         vs = values.get((h, i), ())
         put(h, i, kind, conf, fitting(kind, kinds.get((h, i)), vs), len(vs), source)
 
@@ -278,12 +297,12 @@ def main(root, keys_path):
                 # of the classes says the rest.
                 continue
             source = 'data/gf2/class_behavior.toml: reader %s' % a['addr']
-            if a['kind'] == 'bool':
-                put(h, a['i'], 'bool', 'exe', sum(1 for v in vs if v in (0, 1)), len(vs), source)
-            elif a.get('unit') == 'seconds':
-                put(h, a['i'], 'seconds', 'exe', len(vs), len(vs), source)
-            elif found.get((h, a['i']), ('',))[0] == 'bool':
-                del found[(h, a['i'])]
+            key = h, a['i']
+            if a['kind'] == 'bool' or a.get('unit') == 'seconds':
+                kind = 'bool' if a['kind'] == 'bool' else 'seconds'
+                put(h, a['i'], kind, a['conf'], fitting(kind, kinds.get(key), vs), len(vs), source)
+            elif key in found and found[key][0] == 'bool' and found[key][4] is None:
+                del found[key]
 
     out = sys.stdout
     w = out.write

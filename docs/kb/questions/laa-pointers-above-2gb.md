@@ -4,9 +4,9 @@ status: partial
 confidence: bench
 editions: ["1.0.789.0"]
 stages: [72, 58, 100]
-sources: ["docs/analysis/performance.md §9", "docs/analysis/game-bench.md §42", "docs/analysis/resources-in-memory.md §9", "docs/analysis/performance.md §10.5", "docs/analysis/game-bench.md §29", "crates/doctor-toolkit-live/src/profile.rs", "crates/doctor-toolkit-render-asi/src/memory.rs"]
+sources: ["docs/analysis/game-bench.md §130", "docs/analysis/performance.md §9", "docs/analysis/game-bench.md §42", "docs/analysis/resources-in-memory.md §9", "docs/analysis/performance.md §10.5", "docs/analysis/game-bench.md §29", "crates/doctor-toolkit-live/src/profile.rs", "crates/doctor-toolkit-render-asi/src/memory.rs"]
 tags: [question, memory, laa]
-updated: 2026-12-29
+updated: 2026-12-30
 ---
 # Указатели выше 2 ГБ в коде игры с LAA
 
@@ -16,9 +16,11 @@ updated: 2026-12-29
 
 Проверка счётчиков выявила пограничный случай. Если регион `VirtualQuery` пересекает `0x80000000`, раньше обе реализации относили его целиком к нижней половине. Теперь общая функция `region_bytes` делит его по границе. Тесты покрывают также верхний адрес и повторно видимую часть региона. Старые измерения приведены по исходным отчётам без пересчёта.
 
+В [повторе с обновлёнными модулями](../../analysis/game-bench.md) §130 скрипт `18c220d3` по адресу `0xDCB08660` совпал с исходными 8393 байтами. При телепорте и возврате в том же диапазоне выше 2 ГиБ обнаружены данные метамоделей двух зон. Во всех четырёх точках верхняя часть `MEM_COMMIT` по профилю заняла 384 МиБ, столько же заняла анонимная область в обеих картах Linux вокруг каждого замера. С одним флагом LAA и без него выбранные указатели оставались внизу. На живом пересечении границы одним регионом `MEM_COMMIT` разделение пока не проверено.
+
 ## Следующий шаг
 
-Сравнить обновлённые счётчики с картой адресов в игре и проверить долгое прохождение, загрузку зон, миссии и сохранения в изолированной копии. Для Windows нужен отдельный прогон.
+Проверить долгое прохождение, миссии и сохранения в изолированной копии. Для Windows нужен отдельный прогон.
 
 ## Связанное
 

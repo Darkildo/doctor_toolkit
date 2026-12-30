@@ -6,7 +6,7 @@ editions: ["1.0.789.0"]
 stages: [72, 73]
 sources: ["data/gf2/sim_classes.txt", "data/gf2/simgroup_schema.txt", "data/gf2/logic_schema.toml", "data/gf2/attr_types.toml", "data/gf2/tunables.toml"]
 tags: [simgroup, class]
-updated: 2026-11-16
+updated: 2026-12-30
 ---
 # Класс `VehicleDamageComponent`
 
@@ -29,8 +29,8 @@ updated: 2026-11-16
 | 3 | float | — | — | — | — | 16 |
 | 4 | int | — | — | — | — | 16 |
 | 5 | float | — | — | — | — | 16 |
-| 6 | guid | ссылка на ресурс | — | [`Res<vfx>`](../resources/vfx.md) | роль: data, смысл: data | 16 |
-| 7 | guid | ссылка на ресурс | — | [`Res<vfx>`](../resources/vfx.md) | роль: data, смысл: data | 16 |
+| 6 | guid | ссылка на ресурс | `vehicle_scrape_effect` | [`Res<vfx>`](../resources/vfx.md) | роль: data, имя: data, смысл: data | 16 |
+| 7 | guid | ссылка на ресурс | `vehicle_window_shatter_effect` | [`Res<vfx>`](../resources/vfx.md) | роль: data, имя: data, смысл: data | 16 |
 | 8 | float | — | — | — | — | 16 |
 | 9 | float | — | — | — | — | 16 |
 | 11 | float | — | — | — | — | 16 |

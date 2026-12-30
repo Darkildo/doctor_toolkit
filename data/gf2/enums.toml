@@ -465,19 +465,21 @@ values = [
 title = "Ways to kill"
 ru = "Способы убийства"
 kind = "int"
-source = "bits of NPC+0x2188 set through 0x0072C050 of godfather2.exe; the names are ours; note conf=guess: the place that sets the bit was not found, the name comes from the clue of the game"
-source_ru = "номера битов NPC+0x2188, которые ставит 0x0072C050 в godfather2.exe; имена наши; примечание `conf=guess` — кто ставит бит, не найдено, имя взято из подсказки игры"
+source = "bits of NPC+0x2188 and NPC+0x218C in godfather2.exe (0x0072C050, 0x00733080, 0x007C522A). Names follow score events and code. Bit 61 is set on entry to the death handler."
+source_ru = "биты NPC+0x2188 и NPC+0x218C в godfather2.exe (0x0072C050, 0x00733080, 0x007C522A). Имена по событиям score и коду. Бит 61 ставится при входе в обработчик смерти."
 conf = "exe"
 values = [
+  { name = "disarmed", value = 1 },
   { name = "shot_kneeling", value = 2 },
+  { name = "oven", value = 3 },
   { name = "in_vehicle", value = 4 },
   { name = "slam_wall", value = 5 },
   { name = "slam_side", value = 6 },
   { name = "garrote", value = 7 },
   { name = "strangled", value = 8 },
   { name = "run_over", value = 9 },
-  { name = "explosion", value = 10, note = "conf=guess" },
-  { name = "fire", value = 11, note = "conf=guess" },
+  { name = "molotov", value = 10 },
+  { name = "explosion", value = 11 },
   { name = "melee_weapon", value = 12 },
   { name = "headshot", value = 13 },
   { name = "fists", value = 14 },
@@ -490,11 +492,21 @@ values = [
   { name = "gun_kind_15", value = 21 },
   { name = "gun_kind_16", value = 22 },
   { name = "gun_kind_17", value = 23 },
-  { name = "bottle", value = 24, note = "conf=guess" },
+  { name = "breakable", value = 24 },
   { name = "execute_melee", value = 25 },
   { name = "execute_melee_kneeling", value = 26 },
   { name = "execute_fists", value = 27 },
   { name = "execute_fists_kneeling", value = 28 },
+  { name = "execute_lead_pipe", value = 29 },
+  { name = "execute_lead_pipe_kneeling", value = 30 },
+  { name = "execute_tire_iron", value = 31 },
+  { name = "execute_tire_iron_kneeling", value = 32 },
+  { name = "execute_baton", value = 33 },
+  { name = "execute_baton_kneeling", value = 34 },
+  { name = "execute_pool_cue", value = 35 },
+  { name = "execute_pool_cue_kneeling", value = 36 },
+  { name = "execute_2x4", value = 37 },
+  { name = "execute_2x4_kneeling", value = 38 },
   { name = "execute_rifle", value = 39 },
   { name = "execute_rifle_kneeling", value = 40 },
   { name = "execute_pistol", value = 41 },
@@ -505,10 +517,16 @@ values = [
   { name = "execute_shotgun_kneeling", value = 46 },
   { name = "execute_smg", value = 47 },
   { name = "execute_smg_kneeling", value = 48 },
+  { name = "execute_tommygun_alt", value = 49 },
+  { name = "execute_tommygun_alt_kneeling", value = 50 },
   { name = "neck_snap", value = 51 },
   { name = "neck_snap_kneeling", value = 52 },
   { name = "gun_while_held", value = 53 },
   { name = "gun_while_held_kneeling", value = 54 },
-  { name = "bruiser_from_behind", value = 58, note = "conf=guess" },
-  { name = "compound_blown_up", value = 61, note = "conf=guess" },
+  { name = "electrocution", value = 55 },
+  { name = "drowned", value = 56 },
+  { name = "pistol_whipped", value = 57 },
+  { name = "bruiser_from_behind", value = 58 },
+  { name = "death_handler", value = 61 },
+  { name = "grilled", value = 62 },
 ]

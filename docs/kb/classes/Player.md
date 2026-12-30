@@ -6,7 +6,7 @@ editions: ["1.0.789.0"]
 stages: [72, 73, 79]
 sources: ["data/gf2/sim_classes.txt", "data/gf2/simgroup_schema.txt", "data/gf2/logic_schema.toml", "data/gf2/attr_types.toml", "data/gf2/class_behavior.toml", "data/gf2/tunables.toml"]
 tags: [simgroup, class, object]
-updated: 2026-12-29
+updated: 2026-12-30
 ---
 # Класс `Player`
 
@@ -14,7 +14,7 @@ updated: 2026-12-29
 
 - Хэш класса: `0x383225a1` — SDBM имени `Player` в нижнем регистре.
 - Класс объектов; категория в графе логики: `object`.
-- Пакеты нового объекта, базовый класс первым (в скобках — число атрибутов): [CAttributeHandler](CAttributeHandler.md) (1), [Base](Base.md) (1), [CSystemCommands](CSystemCommands.md) (5), [Entity](Entity.md) (5), [Animated](Animated.md) (5), [PartedAnimated](PartedAnimated.md) (3), [ChatterComponent](ChatterComponent.md) (7), [StandardDamageComponent](StandardDamageComponent.md) (8), [Sentient](Sentient.md) (84), [0xe851e4f3](class-e851e4f3.md) (11), [0xf740cc12](class-f740cc12.md) (9), [0x4c8a721a](class-4c8a721a.md) (2), [Player](Player.md) (184).
+- Пакеты нового объекта, базовый класс первым (в скобках — число атрибутов): [CAttributeHandler](CAttributeHandler.md) (1), [Base](Base.md) (1), [CSystemCommands](CSystemCommands.md) (5), [Entity](Entity.md) (5), [Animated](Animated.md) (5), [PartedAnimated](PartedAnimated.md) (3), [ChatterComponent](ChatterComponent.md) (7), [StandardDamageComponent](StandardDamageComponent.md) (8), [Sentient](Sentient.md) (84), [CrewLeaderComponent](CrewLeaderComponent.md) (11), [PlayerCrewLeaderComponent](PlayerCrewLeaderComponent.md) (9), [RagdollComponent](RagdollComponent.md) (2), [Player](Player.md) (184).
 - Поведение прочитано в коде `godfather2.exe`: раздел «Поведение» ниже.
 
 ## Поведение
@@ -22,7 +22,7 @@ updated: 2026-12-29
 Игрок. Разобраны только числа боя: множители урона пуль и наборы прицела; остальное прочитано не в этой теме (снаряжение 113–145 — оружие игрока, см. docs/analysis/tunables.md).
 
 - Код класса прочитан частично: что осталось — в списке ниже (`data/gf2/class_behavior.toml`; адреса — издание 1.0.789.0).
-- Код: читатель атрибутов `0x0079B520`.
+- Код: читатель атрибутов `0x0079B550`.
 - Обновление: не разобрано: описаны только чтение и смысл атрибутов
 - Когда срабатывает: Сообщений не рассылает.
 
@@ -64,7 +64,7 @@ updated: 2026-12-29
 | 30 | float | — | — | — | — | 1 |
 | 32 | float | — | — | — | — | 1 |
 | 33 | float | параметр | `choke_break_damage` | — | имя: exe | 1 |
-| 34 | float | параметр | `choke_break_time` | — | имя: exe | 1 |
+| 34 | float | параметр | `choke_break_time` | `Seconds` | имя: exe, смысл: exe | 1 |
 | 35 | float | — | — | — | — | 1 |
 | 36 | float | — | — | — | — | 1 |
 | 37 | float | — | — | — | — | 1 |
@@ -105,7 +105,7 @@ updated: 2026-12-29
 | 75 | float | — | — | — | — | 1 |
 | 76 | float | — | — | — | — | 1 |
 | 78 | float | — | — | — | — | 1 |
-| 79 | float | параметр | `pressure_pause` | — | имя: exe | 1 |
+| 79 | float | параметр | `pressure_pause` | `Seconds` | имя: exe, смысл: exe | 1 |
 | 80 | float | — | — | — | — | 1 |
 | 81 | float | — | — | — | — | 1 |
 | 82 | float | — | — | — | — | 1 |
@@ -139,31 +139,31 @@ updated: 2026-12-29
 | 110 | float | — | — | — | — | 1 |
 | 111 | float | — | — | — | — | 1 |
 | 112 | float | параметр | `vehicle_bullet_damage` | — | имя: exe | 1 |
-| 113 | guid | ссылка на объект (GUID) | — | [`Ref<Gun>`](Gun.md) | роль: data, смысл: guess | 1 |
-| 114 | guid | ссылка на объект (GUID) | — | [`Ref<Gun>`](Gun.md) | роль: data, смысл: guess | 1 |
-| 115 | guid | ссылка на объект (GUID) | — | [`Ref<Gun>`](Gun.md) | роль: data, смысл: guess | 1 |
-| 116 | guid | ссылка на объект (GUID) | — | [`Ref<Gun>`](Gun.md) | роль: data, смысл: guess | 1 |
-| 117 | guid | ссылка на объект (GUID) | — | [`Ref<Gun>`](Gun.md) | роль: data, смысл: guess | 1 |
-| 118 | guid | ссылка на объект (GUID) | — | [`Ref<Item>`](Item.md) | роль: data, смысл: guess | 1 |
-| 119 | guid | ссылка на объект (GUID) | — | [`Ref<ThrowableItem>`](ThrowableItem.md) | роль: data, смысл: guess | 1 |
-| 120 | guid | ссылка на объект (GUID) | — | [`Ref<ThrowableItem>`](ThrowableItem.md) | роль: data, смысл: guess | 1 |
-| 121 | guid | ссылка на объект (GUID) | — | [`Ref<ThrowableItem>`](ThrowableItem.md) | роль: data, смысл: guess | 1 |
-| 122 | guid | ссылка на объект (GUID) | — | [`Ref<Item>`](Item.md) | роль: data, смысл: guess | 1 |
-| 131 | guid | ссылка на объект (GUID) | — | [`Ref<Gun>`](Gun.md) | роль: data, смысл: guess | 1 |
-| 132 | guid | ссылка на объект (GUID) | — | [`Ref<Gun>`](Gun.md) | роль: data, смысл: guess | 1 |
-| 133 | guid | ссылка на объект (GUID) | — | [`Ref<Gun>`](Gun.md) | роль: data, смысл: guess | 1 |
-| 134 | guid | ссылка на объект (GUID) | — | [`Ref<Gun>`](Gun.md) | роль: data, смысл: guess | 1 |
-| 135 | guid | ссылка на объект (GUID) | — | [`Ref<Gun>`](Gun.md) | роль: data, смысл: guess | 1 |
-| 136 | guid | ссылка на объект (GUID) | — | [`Ref<Gun>`](Gun.md) | роль: data, смысл: guess | 1 |
-| 137 | guid | ссылка на объект (GUID) | — | [`Ref<Gun>`](Gun.md) | роль: data, смысл: guess | 1 |
-| 138 | guid | ссылка на объект (GUID) | — | [`Ref<Gun>`](Gun.md) | роль: data, смысл: guess | 1 |
-| 139 | guid | ссылка на объект (GUID) | — | [`Ref<Gun>`](Gun.md) | роль: data, смысл: guess | 1 |
-| 140 | guid | ссылка на объект (GUID) | — | [`Ref<Gun>`](Gun.md) | роль: data, смысл: guess | 1 |
-| 141 | guid | ссылка на объект (GUID) | — | [`Ref<Gun>`](Gun.md) | роль: data, смысл: guess | 1 |
-| 142 | guid | ссылка на объект (GUID) | — | [`Ref<Gun>`](Gun.md) | роль: data, смысл: guess | 1 |
-| 143 | guid | ссылка на объект (GUID) | — | [`Ref<Gun>`](Gun.md) | роль: data, смысл: guess | 1 |
-| 144 | guid | ссылка на объект (GUID) | — | [`Ref<Gun>`](Gun.md) | роль: data, смысл: guess | 1 |
-| 145 | guid | ссылка на объект (GUID) | — | [`Ref<Gun>`](Gun.md) | роль: data, смысл: guess | 1 |
+| 113 | guid | ссылка на объект (GUID) | `weapon_rifle_level_01` | [`Ref<Gun>`](Gun.md) | роль: data, имя: data, смысл: guess | 1 |
+| 114 | guid | ссылка на объект (GUID) | `weapon_pistol_level_01` | [`Ref<Gun>`](Gun.md) | роль: data, имя: data, смысл: guess | 1 |
+| 115 | guid | ссылка на объект (GUID) | `weapon_magnum_level_01` | [`Ref<Gun>`](Gun.md) | роль: data, имя: data, смысл: guess | 1 |
+| 116 | guid | ссылка на объект (GUID) | `weapon_automatic_level_01` | [`Ref<Gun>`](Gun.md) | роль: data, имя: data, смысл: guess | 1 |
+| 117 | guid | ссылка на объект (GUID) | `weapon_shotgun_level_01` | [`Ref<Gun>`](Gun.md) | роль: data, имя: data, смысл: guess | 1 |
+| 118 | guid | ссылка на объект (GUID) | `weapon_melee_bat` | [`Ref<Item>`](Item.md) | роль: data, имя: data, смысл: guess | 1 |
+| 119 | guid | ссылка на объект (GUID) | `weapon_explosive_molotov` | [`Ref<ThrowableItem>`](ThrowableItem.md) | роль: data, имя: data, смысл: guess | 1 |
+| 120 | guid | ссылка на объект (GUID) | `weapon_explosive_dynamite` | [`Ref<ThrowableItem>`](ThrowableItem.md) | роль: data, имя: data, смысл: guess | 1 |
+| 121 | guid | ссылка на объект (GUID) | `weapon_explosive_bomb` | [`Ref<ThrowableItem>`](ThrowableItem.md) | роль: data, имя: data, смысл: guess | 1 |
+| 122 | guid | ссылка на объект (GUID) | `weapon_garrote` | [`Ref<Item>`](Item.md) | роль: data, имя: data, смысл: guess | 1 |
+| 131 | guid | ссылка на объект (GUID) | `weapon_rifle_level_02` | [`Ref<Gun>`](Gun.md) | роль: data, имя: data, смысл: guess | 1 |
+| 132 | guid | ссылка на объект (GUID) | `weapon_pistol_level_02` | [`Ref<Gun>`](Gun.md) | роль: data, имя: data, смысл: guess | 1 |
+| 133 | guid | ссылка на объект (GUID) | `weapon_magnum_level_02` | [`Ref<Gun>`](Gun.md) | роль: data, имя: data, смысл: guess | 1 |
+| 134 | guid | ссылка на объект (GUID) | `weapon_automatic_level_02` | [`Ref<Gun>`](Gun.md) | роль: data, имя: data, смысл: guess | 1 |
+| 135 | guid | ссылка на объект (GUID) | `weapon_shotgun_level_02` | [`Ref<Gun>`](Gun.md) | роль: data, имя: data, смысл: guess | 1 |
+| 136 | guid | ссылка на объект (GUID) | `weapon_rifle_level_03` | [`Ref<Gun>`](Gun.md) | роль: data, имя: data, смысл: guess | 1 |
+| 137 | guid | ссылка на объект (GUID) | `weapon_pistol_level_03` | [`Ref<Gun>`](Gun.md) | роль: data, имя: data, смысл: guess | 1 |
+| 138 | guid | ссылка на объект (GUID) | `weapon_magnum_level_03` | [`Ref<Gun>`](Gun.md) | роль: data, имя: data, смысл: guess | 1 |
+| 139 | guid | ссылка на объект (GUID) | `weapon_automatic_level_03` | [`Ref<Gun>`](Gun.md) | роль: data, имя: data, смысл: guess | 1 |
+| 140 | guid | ссылка на объект (GUID) | `weapon_shotgun_level_03` | [`Ref<Gun>`](Gun.md) | роль: data, имя: data, смысл: guess | 1 |
+| 141 | guid | ссылка на объект (GUID) | `weapon_rifle_level_04` | [`Ref<Gun>`](Gun.md) | роль: data, имя: data, смысл: guess | 1 |
+| 142 | guid | ссылка на объект (GUID) | `weapon_pistol_level_04` | [`Ref<Gun>`](Gun.md) | роль: data, имя: data, смысл: guess | 1 |
+| 143 | guid | ссылка на объект (GUID) | `weapon_magnum_level_04` | [`Ref<Gun>`](Gun.md) | роль: data, имя: data, смысл: guess | 1 |
+| 144 | guid | ссылка на объект (GUID) | `weapon_automatic_level_04` | [`Ref<Gun>`](Gun.md) | роль: data, имя: data, смысл: guess | 1 |
+| 145 | guid | ссылка на объект (GUID) | `weapon_shotgun_level_04` | [`Ref<Gun>`](Gun.md) | роль: data, имя: data, смысл: guess | 1 |
 | 146 | float | — | — | — | — | 1 |
 | 147 | hash | — | — | — | — | 1 |
 | 148 | hash | — | — | — | — | 1 |
@@ -175,13 +175,14 @@ updated: 2026-12-29
 | 156 | float | — | — | — | — | 1 |
 | 157 | float | — | — | — | — | 1 |
 | 158 | float | — | — | — | — | 1 |
-| 159 | guid | ссылка на ресурс | — | [`Res<vfx>`](../resources/vfx.md) | роль: data, смысл: guess | 1 |
+| 159 | guid | ссылка на ресурс | `multiplayer_spawn_effect` | [`Res<vfx>`](../resources/vfx.md) | роль: data, имя: exe, смысл: guess | 1 |
 | 160 | guid | ссылка на ресурс | — | [`Res<metamodel>`](../resources/metamodel.md) | роль: data, смысл: guess | 1 |
-| 161 | float | — | — | — | — | 1 |
-| 162 | float | — | — | — | — | 1 |
-| 164 | float | — | — | — | — | 1 |
-| 165 | float | — | — | — | — | 1 |
-| 166 | float | — | — | — | — | 1 |
+| 161 | float | параметр | `multiplayer_spawn_delay` | `Seconds` | имя: exe, смысл: exe | 1 |
+| 162 | float | параметр | `max_health_override` | — | имя: exe | 1 |
+| 163 | — | параметр | `health_regen_override` | — | имя: exe | — |
+| 164 | float | параметр | `bullet_damage_override_scale` | — | имя: exe | 1 |
+| 165 | float | параметр | `melee_damage_override` | — | имя: exe | 1 |
+| 166 | float | параметр | `revive_window_override` | `Seconds` | имя: exe, смысл: exe | 1 |
 | 167 | guid | ссылка на объект (GUID) | `targeting_normal` | [`Ref<TargetingWeights>`](TargetingWeights.md) | роль: data, имя: exe, смысл: guess | 1 |
 | 168 | guid | ссылка на объект (GUID) | `targeting_lock` | [`Ref<TargetingWeights>`](TargetingWeights.md) | роль: data, имя: exe, смысл: guess | 1 |
 | 169 | float | — | — | — | — | 1 |
@@ -207,15 +208,22 @@ updated: 2026-12-29
 | № | Имя | Вид по коду | Поле | Что делает | Код | Уверенность |
 |---:|---|---|---|---|---|---|
 | 24 | `knees_hits` | int | — | Сколько ударов за один захват нужно, чтобы раненого можно было поставить на колени. В файлах 4. | `0x007B3F30` | exe |
-| 33 | `choke_break_damage` | float | — | Удушение срывается, если игрок получил столько урона за время из атрибута 34. В файлах 500. | `0x0079B520` | exe |
-| 34 | `choke_break_time` | float, секунды | — | За сколько секунд считается урон атрибута 33. В файлах 2,5. | `0x0079B520` | exe |
+| 33 | `choke_break_damage` | float | `+0x30F8` | Удушение срывается, если игрок получил столько урона за время из атрибута 34. В файлах 500. | `0x0079B943` | exe |
+| 34 | `choke_break_time` | float, секунды | `+0x30FC` | За сколько секунд считается урон атрибута 33. В файлах 2,5. | `0x0079B980` | exe |
 | 40 | `player_bullet_damage` | float | `[0x00E515DC]` | Множитель урона всех пуль игрока. В файлах 1. | `0x00702FC0` | exe |
 | 41 | `npc_bullet_damage` | float | `[0x00E516C8]` | Множитель урона всех пуль, которые выпустил не игрок: враги, полиция, люди игрока. В файлах 1. Проверено в игре: при 2 урон вдвое больше. | `0x00702FC0` | exe |
 | 42 | `offscreen_bullet_damage` | float | `+0x2020` | Множитель урона игроку от пуль стрелка, которого нет на экране (проверка места стрелка по камере — 0x006C0050). В файлах 0.7. Проверено в игре: при 0.1 попадание сняло 25–29 вместо 220. | `0x0079CE60` | exe |
-| 79 | `pressure_pause` | float, секунды | — | Пауза приёма запугивания после предела подряд. В файлах 7,5. | `0x007D5D10` | exe |
-| 112 | `vehicle_bullet_damage` | float | `+0x2004` | Множитель урона от пуль тому, кто сидит в машине: игроку и его людям. В файлах 0.8. | `0x008001E0` | exe |
-| 167 | `targeting_normal` | guid | `+0x3180` | TargetingWeights обычного выбора цели (разговор, удар, захват руками): 15 м. | `0x0079B520` | exe |
-| 168 | `targeting_lock` | guid | `+0x3184` | TargetingWeights захвата цели прицелом: 100 м. | `0x0079B520` | exe |
+| 79 | `pressure_pause` | float, секунды | — | Пауза приёма запугивания, 7,5 с. Пока приём удерживают на пределе, пауза выставляется заново на каждом шаге. Убывает в 0x007D5960. | `0x007D5D10` | exe |
+| 112 | `vehicle_bullet_damage` | float | `+0x2004` | Множитель урона от пуль игроку и его людям в машине. Для NPC проверяются ссылка на ведущего в NPCCrewComponent+0x1C и маска 0x100 в +0x48. При исходных 0,8 пуля с уроном 325 сняла 260 здоровья, при 0,1 сняла 32,5. Проверено на игроке за рулём и пассажире из его команды. | `0x008001E0` | exe |
+| 159 | `multiplayer_spawn_effect` | guid | `+0x3138` | Эффект защиты при появлении в сетевом режиме. Если GUID нулевой, ветка 0x007A6810 пропускается. | `0x007A6810` | exe |
+| 161 | `multiplayer_spawn_delay` | float, секунды | `+0x3134` | Задержка сообщения iMsgMultiplayerPostSpawnDelayExpired, которое снимает защиту от урона и останавливает эффект 159. В файле 5 секунд. | `0x007A68F4` | exe |
+| 162 | `max_health_override` | float | `+0x3164` | Значение SetMaxHealth при вызове метода игрока +0x1D0. В файле 3000. На обычном старте в Квинсе максимум задаёт StandardDamageComponent.0. | `0x007A908D` | exe |
+| 163 | `health_regen_override` | float | `+0x3168` | Темп восстановления здоровья, который метод игрока +0x1D0 копирует в поле Sentient.27. В исходных файлах атрибут не задан. | `0x007A90A4` | exe |
+| 164 | `bullet_damage_override_scale` | float | `+0x316C` | В ветке 0x008A4380 умножает урон категории 2 при совпадении DamageInfo+0x3C со словом игрока +0x68C, сдвинутым на два бита вправо. В файле 4. | `0x0079D13E` | exe |
+| 165 | `melee_damage_override` | float | `+0x3170` | В ветке 0x008A4380 подставляется вместо урона категории 1. При бите 7 в +0x1E98 атакующего значение удваивается. В файле 1000. | `0x0079D152` | exe |
+| 166 | `revive_window_override` | float, секунды | `+0x1D90` | Заменяет срок помощи раненому игроку из Sentient.35, только если 0x008A4380 возвращает истину. В файле 15 секунд, в памяти миллисекунды. | `0x0079C6BE` | exe |
+| 167 | `targeting_normal` | guid | `+0x3180` | GUID в +0x3188. TargetingWeights обычного выбора цели (разговор, удар, захват руками): 15 м. | `0x0079C6DE` | exe |
+| 168 | `targeting_lock` | guid | `+0x3184` | GUID в +0x3198. TargetingWeights захвата цели прицелом: 100 м. | `0x0079C6FF` | exe |
 
 ## Параметры игры
 

@@ -3,8 +3,8 @@ type: class
 status: partial
 confidence: exe
 editions: ["1.0.789.0"]
-stages: [72, 79]
-sources: ["data/gf2/sim_classes.txt", "data/gf2/simgroup_schema.txt", "data/gf2/logic_schema.toml", "data/gf2/class_behavior.toml", "data/gf2/tunables.toml"]
+stages: [72, 73, 79]
+sources: ["data/gf2/sim_classes.txt", "data/gf2/simgroup_schema.txt", "data/gf2/logic_schema.toml", "data/gf2/attr_types.toml", "data/gf2/class_behavior.toml", "data/gf2/tunables.toml"]
 tags: [simgroup, class, action]
 updated: 2026-12-29
 ---
@@ -46,14 +46,14 @@ updated: 2026-12-29
 | 10 | float | — | — | — | — | 4 |
 | 11 | int | — | — | — | — | 4 |
 | 12 | float | параметр | `charge_cosine` | — | имя: exe | 4 |
-| 13 | float | параметр | `cover_shot_delay` | — | имя: exe | 4 |
+| 13 | float | параметр | `cover_shot_delay` | `Seconds` | имя: exe, смысл: exe | 4 |
 | 14 | float | — | — | — | — | 4 |
 | 15 | float | параметр | `delay_spread` | — | имя: exe | 4 |
-| 16 | float | параметр | `lost_target_time` | — | имя: guess | 4 |
-| 17 | float | параметр | `burst_pause_pistol` | — | имя: exe | 4 |
-| 18 | float | параметр | `burst_pause_smg` | — | имя: exe | 4 |
-| 19 | float | параметр | `burst_pause_shotgun` | — | имя: exe | 4 |
-| 20 | float | параметр | `burst_pause_rifle` | — | имя: exe | 4 |
+| 16 | float | параметр | `lost_target_time` | `Seconds` | имя: guess, смысл: guess | 4 |
+| 17 | float | параметр | `burst_pause_pistol` | `Seconds` | имя: exe, смысл: exe | 4 |
+| 18 | float | параметр | `burst_pause_smg` | `Seconds` | имя: exe, смысл: exe | 4 |
+| 19 | float | параметр | `burst_pause_shotgun` | `Seconds` | имя: exe, смысл: exe | 4 |
+| 20 | float | параметр | `burst_pause_rifle` | `Seconds` | имя: exe, смысл: exe | 4 |
 | 21 | int | параметр | `burst_pistol` | — | имя: exe | 4 |
 | 22 | int | параметр | `burst_smg` | — | имя: exe | 4 |
 | 23 | int | параметр | `burst_shotgun` | — | имя: exe | 4 |

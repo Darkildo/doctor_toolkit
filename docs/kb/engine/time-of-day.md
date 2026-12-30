@@ -4,9 +4,9 @@ status: partial
 confidence: bench
 editions: ["1.0.789.0"]
 stages: [72, 48, 58, 59, 66, 70]
-sources: ["docs/analysis/live-link.md §3", "docs/analysis/live-link.md §13.1", "docs/analysis/live-link.md §13.2", "docs/analysis/performance.md §7", "docs/analysis/performance.md §10.1", "docs/analysis/renderer.md §10.2", "docs/analysis/renderer.md §10.4", "docs/analysis/renderer.md §10.9", "docs/logic-graph.md §2"]
+sources: ["docs/analysis/live-link.md §3", "docs/analysis/live-link.md §13.1", "docs/analysis/live-link.md §13.2", "docs/analysis/performance.md §7", "docs/analysis/performance.md §10.1", "docs/analysis/renderer.md §10.2", "docs/analysis/renderer.md §10.4", "docs/analysis/renderer.md §10.9", "docs/logic-graph.md §2", "docs/analysis/game-bench.md §127"]
 tags: [time-of-day, weather, lighting, tod]
-updated: 2026-12-29
+updated: 2026-12-30
 ---
 # Время суток, свет и погода
 
@@ -21,7 +21,7 @@ updated: 2026-12-29
 - В параметрах игры можно менять плотность тени и обёртку света по пяти ключам каждого города. Применяет их `0x0082DB00`.
 - Ключи: в `gf2/<город>/local` два `TODSequencer` (улица и интерьеры); ключи — объекты семейства `TODMessage` (атрибуты 0–2 — часы, минуты, секунды, 4 — GUID последовательности). Между ключами одного вида — линейная интерполяция, через полночь тоже (`0x0082DF70`). В Гаване на улице 8 ключей тумана и 14 неба.
 - Виды ключей: `SetFogMessage` (цвета, начало и конец тумана), `SetSkyMessage` (`0x0D0F12E8`), `LightingTODMessage` (тень и «обёртка» света → `*0x0110AC2C`, `*0x0110AC30`), `GlobalSHTODMessage`, `ToneMappingTODMessage`, `LUTTODMessage` (таблица цвета 32³; все три города берут таблицы Майами), `NightDayControlTODMessage` (06:30 — 1, 07:00 — 0, 18:45 — 0, 19:30 — 1 → `g_NightControl`), `BloomTODMessage`, `RimLightingTODMessage`, `SheenTODMessage`, `WaterTODMessage`. Цвета — `0xAABBGGRR`.
-- Солнце — не ключ: игра ведёт его по своему пути, оно стоит с 04:00 до 06:00 и с 18:00 до 21:00 (луна); вектор света — `*0x01211240`. У Нью-Йорка путь другой.
+- Вектор света в `0x01211240` дан в координатах камеры. При нулевых углах во всех трёх городах направления в целые часы совпали с точностью до 0,000001. С 18:00 до 21:00 в почасовом ряду вектор постоянен, но в отдельной пробе в Нью-Йорке порядок установки часов дал расхождение 0,185° ([стенд](../../analysis/game-bench.md) §127).
 - Фонари: части `TODEARSLight` метамоделей с силой днём и ночью (`CMD_SetDayIntensity`, `CMD_SetNightIntensity`, `CMD_SetRampUpTime`).
 - Логика: объекты `SetTimeOfDay` и `TestTimeOfDay` в SimGroup.
 - Погода: класс `WeatherManager` (фабрика `0x00684E60`, указатель `*0x0112AFF4`) — дождь по таймеру с сообщениями `iMsgStartRainFadeIn` и др. Ни одна из 2 006 SimGroup его не создаёт, на стенде указатель 0 — в одиночной игре дождя нет. «Погоду» уровня меняет время суток.
@@ -29,8 +29,8 @@ updated: 2026-12-29
 
 ## Что неизвестно
 
-- Цвет солнца и доля рассеянного света (`g_lightColor`, `g_lightColorSH`) задаются кодом, значений не нашли.
-- Направление тени в сумерки и применение [атрибутов 2 и 3](../questions/lighting-tod-message-attrs.md) после интерполяции.
+- Цвет `g_lightColor` измерен. Значение `g_lightColorSH` требует отдельной проверки.
+- Совпадение границы тени в сумерки после исправления системы координат редактора и применение [атрибутов 2 и 3](../questions/lighting-tod-message-attrs.md) после интерполяции.
 - Соответствие атрибутов `SetSkyMessage` константам неба — гипотеза по кадрам.
 - Ключи блума, обводящего света, блеска и воды в редактор не перенесены.
 

@@ -6,7 +6,7 @@ editions: ["1.0.789.0"]
 stages: [72, 73, 79]
 sources: ["data/gf2/sim_classes.txt", "data/gf2/simgroup_schema.txt", "data/gf2/logic_schema.toml", "data/gf2/attr_types.toml", "data/gf2/class_behavior.toml"]
 tags: [simgroup, class, object]
-updated: 2026-12-29
+updated: 2026-12-30
 ---
 # Класс `EntityDamageDealer`
 
@@ -54,7 +54,7 @@ updated: 2026-12-29
 | 0 | `target` | guid | `+0x58` | Кому. | `0x0099DC30` | exe |
 | 1 | `deal` | msg_in | `+0x50` | Нанести урон. | `0x0099DC30` | exe |
 | 2 | `damage` | float | `+0x70` | Величина; в файлах игры не задана. | `0x0099DC30` | exe |
-| 3 | `damage_param_38` | int | `+0x74` | Поле +0x38 данных урона, как TriggerHurt 2; в файлах 3. | `0x0099DC30` | exe |
+| 3 | `damage_param_38` | int | `+0x74` | Поле +0x38 данных урона, как TriggerHurt 2. В файлах 3. Значение 6 подставляет текущее здоровье вместо величины урона перед фильтрацией (0x009AF863). | `0x0099DC30` | exe |
 | 4 | `damage_kind` | int | `+0x78` | Вид урона (+0x30), как TriggerHurt 1; в файлах 11. | `0x0099DC30` | exe |
 | 5 | `flags` | flags | `+0x88` | Бит 0 (1): положение урона — место этого объекта. | `0x0099DC30` | exe |
 

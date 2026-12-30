@@ -6,7 +6,7 @@ editions: ["1.0.789.0"]
 stages: [72]
 sources: ["data/gf2/sim_classes.txt", "data/gf2/simgroup_schema.txt", "data/gf2/logic_schema.toml"]
 tags: [simgroup, class, ui]
-updated: 2026-12-29
+updated: 2026-12-30
 ---
 # Класс `UIFanfare`
 
@@ -36,5 +36,6 @@ updated: 2026-12-29
 ## Заметки
 
 По сообщению (0) показывает надпись крупными буквами через экран: текст — строка с хэшем атрибута 1. Читатель `0x0093F130`, обработчик `0x0093F240` → `0x0093F510` (`exe`); новая строка показана на стенде.
+В [опыте с Lua](../experiments/lua-clock-and-banner.md) вызов `SendMessage` по имени из атрибута 0 показал штатную строку.
 Источник: docs/analysis/story.md §7; docs/analysis/game-bench.md §40.
 <!-- kb:manual:end -->

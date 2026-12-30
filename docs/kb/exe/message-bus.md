@@ -4,9 +4,9 @@ status: known
 confidence: exe
 editions: ["1.0.789.0"]
 stages: [72, 34, 49, 16, 99, 78, 80]
-sources: ["docs/analysis/live-link.md §5", "docs/analysis/live-link.md §11.3", "docs/logic-graph.md §1", "docs/logic-graph.md §9", "docs/formats/mission-logic.md §2.1", "research/ghidra/README.md", "crates/doctor-toolkit-live/src/addr.rs", "crates/doctor-toolkit-live/src/edition.rs", "docs/analysis/crash-reports.md §4", "crates/doctor-toolkit-live/src/crash.rs", "docs/analysis/message-bus.md §2", "docs/analysis/live-link.md §11.7", "research/bus_sites.py", "data/gf2/bus_sites.tsv", "docs/analysis/asi-platform.md §4"]
+sources: ["docs/analysis/live-link.md §5", "docs/analysis/live-link.md §11.3", "docs/logic-graph.md §1", "docs/logic-graph.md §9", "docs/formats/mission-logic.md §2.1", "research/ghidra/README.md", "crates/doctor-toolkit-live/src/addr.rs", "crates/doctor-toolkit-live/src/edition.rs", "docs/analysis/crash-reports.md §4", "crates/doctor-toolkit-live/src/crash.rs", "docs/analysis/message-bus.md §2", "docs/analysis/message-bus.md §3.4", "docs/analysis/live-link.md §11.7", "research/bus_sites.py", "data/gf2/bus_sites.tsv", "docs/analysis/asi-platform.md §4"]
 tags: [exe, messages, bus]
-updated: 2026-12-29
+updated: 2026-12-30
 ---
 # Шина сообщений: имена, подписка, отправка
 
@@ -26,19 +26,27 @@ updated: 2026-12-29
 | `0x004086B0` | `thiscall` слушатель`(переменная, приоритет)` передаёт аргументы в `0x00408900`, 23 места | message-bus.md §2 |
 | `0x004084D0`, `0x00409090` | общий хвост подписки: создать узел; поставить его в блок своего приоритета (в голову) | message-bus.md §3 |
 | `0x004086D0` | `thiscall` слушатель`(переменная)`: отписка | message-bus.md §2 |
+| `0x004088C0`, `0x00449E90` | вызов слота 2 слушателя и подписка на `iMsgDeleteEntity` | message-bus.md §3.4 |
+| `0x00408800` | удалить слушателей списка, для `iMsgDeleteEntity` вызывается из `0x0040EC3C` | message-bus.md §3.4 |
+| `0x0040886A` | прямой вызов обработчика `iMsgNotifyDeleteEntity` со слушателем в данных при маске 2 поля `+4` | message-bus.md §3.4 |
+| `0x00408874` | вызвать слот 0 слушателя с аргументом 1 и заново взять голову списка | message-bus.md §3.4 |
 | `0x00408A00` | рассылка `bool Send(Message*, bool force)`, `cdecl`; сообщение `{u32 хэш, u32 данные, u8 доставляется}`; 688 мест вызова | live-link.md §5; message-bus.md §2 |
 | `0x00408A05` | продолжение `0x00408A00` после пяти байт, занятых переходом модуля | live-link.md §11.3 |
 | `0x00408A11` | `and esi, 0xFFF` после чтения хэша (`ECX`) и таблицы (`EDI`); перехват модуля падений: запись «сообщение, адрес возврата отправки» ([подробнее](crash-handler.md)) | crash-reports.md §4; crates/doctor-toolkit-live/src/crash.rs |
 | `0x00408A70` | обход слушателей: флаги узла `+0x14`, слушатель `+0xC`, включён — бит 0 в `+4` | live-link.md §6 |
 | `0x00408A8B` | рассылка зовёт обработчик слушателя (`mov edx,[eax+4]; call edx`); возврат `0x00408A90` | message-bus.md §8 |
 | `0x00408AF0` | применить отложенные подписки и отписки записи после рассылки | message-bus.md §3 |
+| `0x00402050` | рассылка без данных, два аргумента (переменная, force), 266 мест | message-bus.md §2, §5 |
+| `0x00402F40` | событие потока с данными по `+0x34`, переменная в ECX | message-bus.md §4.2 |
+| `0x00929A20` | выбор сообщения по ответу меню, переменные в третьем и четвёртом аргументах | message-bus.md §5 |
 | `0x0045C400` | обёртка `Send(переменная, данные, force)`; 25 мест | message-bus.md §2 |
 | `0x00408BF0` | доставка одному слушателю `(сообщение, слушатель, force)`; 93 места и переход | message-bus.md §3.1 |
 | `0x00408B80`, `0x00408BB0` | обёртки `0x00408BF0`: без данных (11 мест) и с данными (23) | message-bus.md §3.1 |
+| `0x00408C70` | доставка без данных. При нулевом слушателе пропускает вызов `0x00408BF0` в `0x00408C9A` | message-bus.md §3.1 |
 | `0x00408C31` | доставка одному зовёт обработчик (`and bl,1; call edx`); возврат `0x00408C36` | message-bus.md §8 |
 | `0x00440590` | очередь задержки `thiscall(переменная, слушатель или 0, f32 секунды, данные, флаги)`; очередь — `*0x01223420`; 62 места | message-bus.md §3.2 |
 | `0x004760D0` | обёртка очереди для всех слушателей; 3 места | message-bus.md §3.2 |
-| `0x00440760` | обработчик очереди по `iMsgRunningTick`; `0x00440819` — вызов обработчика адресата | message-bus.md §3.2 |
+| `0x00440760` | обработчик очереди по `iMsgRunningTick`. Начало перехвата `0x00440819`, вызов обработчика адресата `0x0044081C`, рассылка без адресата `0x0044088C` | message-bus.md §3.2 |
 | `0x004414B0` | запись узла очереди задержки, 32 байта | message-bus.md §3.2 |
 | `0x00445AB0`, `0x00445C04` | обход подписок на `iMsgPostSpawnInitialize` и прямой вызов обработчика после отбора по потоку | message-bus.md §3.3 |
 | `0x00439580`, `0x004395BC` | обработчик состояния звукового потока и отправка сообщения конца потока с указателем на ручку | message-bus.md §7 |

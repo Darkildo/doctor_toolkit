@@ -4,9 +4,9 @@ status: partial
 confidence: exe
 editions: ["1.0.789.0"]
 stages: [98]
-sources: ["docs/formats/resource-tables.md", "research/resource_tables.py", "docs/analysis/game-bench.md §112"]
+sources: ["docs/formats/resource-tables.md", "research/resource_tables.py", "research/light_fields.py", "docs/analysis/game-bench.md §112"]
 tags: [exe, resource-type, effects, materials, lighting]
-updated: 2026-12-29
+updated: 2026-12-30
 ---
 # Таблицы эффектов, материалов и света
 
@@ -20,6 +20,7 @@ updated: 2026-12-29
 | `0x00890FD0` | Загрузка списков замен, привязка к потоку |
 | `0x008900D0`, `0x00890E40` | Номер списка из `ZoneRenderLOD`, поиск по потоку и номеру |
 | `0x0044DD50`, `0x0044DEC0` | Загрузка источников `lighttoc` и освобождение по счётчику ссылок |
+| `0x0044DF10`, `0x0044E3E0` | Поля записи источника по командам EARSLight и EARSBoxLight |
 | `0x004AA3B0`, `0x004AAC50` | Создание источника и расширенного источника с двумя матрицами |
 
 [Раскладки](../../formats/resource-tables.md) и [проверка по файлам](../../analysis/game-bench.md) §112.

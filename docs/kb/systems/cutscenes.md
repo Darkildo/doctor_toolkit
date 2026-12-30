@@ -3,10 +3,10 @@ type: system
 status: known
 confidence: exe
 editions: ["1.0.789.0"]
-stages: [72, 29, 24, 31, 61, 62, 65, 97]
+stages: [72, 29, 24, 31, 61, 62, 65, 97, 126]
 sources: ["docs/formats/cutscenes.md §1–§4, §8, §10", "docs/formats/video.md §1, §2, §6", "docs/formats/mission-logic.md §5.1", "docs/analysis/game-bench.md §31.2"]
 tags: [cutscenes, trinity, camera, video, vp6, subtitles]
-updated: 2026-12-29
+updated: 2026-12-30
 ---
 # Ролики
 
@@ -37,7 +37,7 @@ updated: 2026-12-29
 
 ## Что неизвестно
 
-- Два последних слова команды `0x205` ([вопрос](../questions/cutscene-command-205-words.md)); признака «идёт ролик» для графического модуля нет.
+- Эффект режима 2 последнего слова команды `0x205` на движение корня ещё не проверен в игре ([вопрос](../questions/cutscene-command-205-words.md)). Признака «идёт ролик» для графического модуля нет.
 
 ## Подробнее
 

@@ -308,7 +308,7 @@ register = ["0x00435E50"]
 impl = "0x00437700"
 args = "stream: number, name: string|number, offset?: number"
 returns = "-"
-ru = "0x437700 -> 0x458d10(менеджер *0x12233FC, hasOffset, offset, delay=0.0). stream — 0 или 1; к имени дописывается \".exa\" (0x4d3ca0) и ищется запись 0x456070; найдена: 0x458110 запускает сразу, поток[+0xD0]=категория микса записи. Не найдена: ставится флаг ошибки поток[+0x200] (GetStreamStatus вернёт 0). offset — guess: секунды (скрипты: длительность_мс*0.001). Неверные типы: молча."
+ru = "0x437700 -> 0x458d10(менеджер *0x12233FC, hasOffset, offset, delay=0.0). stream — 0 или 1; к имени дописывается \".exa\" (0x4d3ca0) и ищется запись 0x456070; найдена: 0x458110 запускает сразу, поток[+0xD0]=категория микса записи. Не найдена: ставится флаг ошибки поток[+0x200] (GetStreamStatus вернёт 0). offset в секундах. При заданном смещении и доступной длине положительное значение отсчитывается от начала, отрицательное от конца, 0 выбирает позицию через 0x427180 (0x457D6E–0x457DF7). Неверные типы: молча."
 conf = "exe"
 
 [[function]]
@@ -341,7 +341,7 @@ register = ["0x00435F49"]
 impl = "0x00437850"
 args = "stream: number, fadeTime: number = 0"
 returns = "-"
-ru = "0x437850 -> 0x458370(fadeTime). fadeTime зажимается в [0, 100]; < 1.19e-7: немедленная остановка; иначе затухание громкости до 0 через 0x4584f0(0, fadeTime) и флаг поток[+0xE0]=1. Единицы fadeTime — guess: секунды (по скриптам)."
+ru = "0x437850 -> 0x458370(fadeTime). fadeTime зажимается в [0, 100]; < 1.19e-7: немедленная остановка; иначе затухание громкости до 0 через 0x4584f0(0, fadeTime) и флаг поток[+0xE0]=1. fadeTime в секундах. В 0x4578BC из остатка вычитается шаг кадра в секундах."
 conf = "exe"
 
 [[function]]
@@ -374,7 +374,7 @@ register = ["0x00436042"]
 impl = "0x00437D80"
 args = "stream: number, volume: number, time: number"
 returns = "-"
-ru = "0x437d80 -> 0x4584f0(volume, time). Все три обязательны. volume зажимается в [0,1], time в [0,100] (guess: секунды); пишет целевую громкость поток[+0xEC] и время поток[+0xF0]; игнорируется, пока идёт затухание StopStream (поток[+0xE0])."
+ru = "0x437d80 -> 0x4584f0(volume, time). Все три обязательны. volume зажимается в [0,1], time в [0,100] секунд (0x4578BC вычитает шаг кадра); пишет целевую громкость поток[+0xEC] и время поток[+0xF0]; игнорируется, пока идёт затухание StopStream (поток[+0xE0])."
 conf = "exe"
 
 [[function]]
@@ -873,9 +873,9 @@ register = ["0x0046B69C"]
 impl = "0x0046B7C0"
 args = "object: Base|string"
 returns = "object: Base"
-ru = "0x46B7C0. Base — как есть. Строка — GUID текстом {xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx} (скобка не обязательна; 32 цифры подряд не годятся). Разбор 0x46B4D0 в этой сборке сломан: сдвигается байт, а не слово (shl dl, cl), поэтому из 32 цифр остаются 8 — байты 0, 4, 8 и 12 GUID, каждый один в своём слове; {32C8D726-FA3D-AA11-464F-574C45523130} ищется как {00000026-003D-0000-4600-000045000000}. Поиск — реестр SimManager по GUID (0x445FF0), нужен флаг 0x8000000 в +0x14 (он есть почти у всех объектов). Объекты игры так не находятся: результат — пустая ссылка (userdata Base, tostring даёт nil). Ошибки: \"ToBasePtr: 1st argument should be a string or Base.\\n\", \"ToBasePtr: Could not turn '%s' into a GUID.\\n\"."
+ru = "0x46B7C0. Base — как есть. Строка — GUID текстом {xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx} (скобка не обязательна; 32 цифры подряд не годятся). Разбор 0x46B4D0 в этой сборке сломан: сдвигается байт, а не слово (shl dl, cl), поэтому из 32 цифр остаются 8 — байты 0, 4, 8 и 12 GUID, каждый один в своём слове; {32C8D726-FA3D-AA11-464F-574C45523130} ищется как {00000026-003D-0000-4600-000045000000}. Поиск — реестр SimManager по GUID (0x445FF0), нужен флаг 0x8000000 в +0x14 (он есть почти у всех объектов). Среди исходных объектов SimGroup совпадений нет. На стенде найден свой TriggerBox с GUID {0000002A-004B-0000-6C00-00008D000000}. Сверяйте полную строку tostring с ожидаемой. Если объект не найден, результат — пустая ссылка (userdata Base, tostring даёт nil). Ошибки: \"ToBasePtr: 1st argument should be a string or Base.\\n\", \"ToBasePtr: Could not turn '%s' into a GUID.\\n\"."
 conf = "bench"
-bench = "§35"
+bench = "§35, §116.2"
 
 [[function]]
 name = "DeleteBase"
@@ -1016,7 +1016,7 @@ register = ["0x00880E60"]
 impl = "0x008808C0"
 args = ""
 returns = "speed: number, isReversing: boolean"
-ru = "0x8808c0. speed = машина->vtbl[+0x1A8](); isReversing = байт [[машина+0x378]+0x18]+0x11 (0x549a40). Не в машине: 0, false. Единицы speed — guess: мили в час (скрипты называют MPH)."
+ru = "0x8808c0. speed = машина->vtbl[+0x1A8](); isReversing = байт [[машина+0x378]+0x18]+0x11 (0x549a40). Не в машине: 0, false. Скорость в милях в час. Таблица 0x00D759C0 ведёт к 0x875E10, множитель 2,23636. В игре при 34,02 м/с получено 76,06 (game-bench.md §72)."
 conf = "bench"
 bench = "§35"
 
@@ -1064,7 +1064,7 @@ register = ["0x00880EEE"]
 impl = "0x00880A70"
 args = ""
 returns = "health: number"
-ru = "0x880a70. Возвращает машина->vtbl[+0xC0]() / машина->vtbl[+0xC4]() (guess: текущее/максимальное, доля 0..1); не в машине: 0. В скриптах не вызывается."
+ru = "0x880a70. Возвращает машина->vtbl[+0xC0]() / машина->vtbl[+0xC4]() без ограничения результата. Для таблиц машины 0x00D759C0 и компонента 0x00D754B0 это текущее здоровье (+0x10) / полное (+0x14). Без машины 0. В скриптах не вызывается."
 conf = "bench"
 bench = "§35"
 
@@ -1804,7 +1804,7 @@ args = "self, name: string|number"
 returns = "group: Group | nil"
 ru = "0x469e60. Поиск слота по sdbm(name) 0x43c250 в *0x1223414; не найдено — nil, группа не создаётся. Ошибка: \"Expected group name argument to GroupManager:FindGroup.\\n\"."
 conf = "bench"
-bench = "§35"
+bench = "§35, §116.2"
 
 [[function]]
 name = "RemoveFromAllGroups"
@@ -1816,7 +1816,8 @@ impl = "0x00469F00"
 args = "self, object: Base"
 returns = "(последний аргумент)"
 ru = "0x469f00. Из Base (0x46b980) запрашивает компонент 0x38523FC3 (vtbl[+0x10]) и вызывает 0x43c5d0(менеджер, компонент). return 1 без push. Ошибка: \"GroupManager:RemoveFromAllGroups called with nil Base object.\\n\". Пустая ссылка Base (объект не найден) роняет игру: 0x46B980 возвращает 0, и по нему читают без проверки (у AddMember — 0x469F85; стенд §35)."
-conf = "exe"
+conf = "bench"
+bench = "§116.2"
 
 [[function]]
 name = "__index"
@@ -1841,7 +1842,7 @@ args = "self: Group, object: Base"
 returns = "(последний аргумент)"
 ru = "0x469f60. Через двоеточие. Компонент 0x38523FC3 объекта добавляется в группу 0x43c490 (бит группы в 64-битной маске компонент[+0x148]). Ошибки: \"Object is not a '%s'.\\n\" (Group), \"Expected Base as 2nd argument\". Пустая ссылка Base (объект не найден) роняет игру: 0x46B980 возвращает 0, и по нему читают без проверки (у AddMember — 0x469F85; стенд §35)."
 conf = "bench"
-bench = "§35"
+bench = "§35, §116.2"
 
 [[function]]
 name = "RemoveMember"
@@ -1853,7 +1854,8 @@ impl = "0x00469FF0"
 args = "self: Group, object: Base"
 returns = "(последний аргумент)"
 ru = "0x469ff0. Исключает объект из группы 0x43c4e0 (если индекс группы 0..63). Ошибки те же, что у AddMember. Пустая ссылка Base (объект не найден) роняет игру: 0x46B980 возвращает 0, и по нему читают без проверки (у AddMember — 0x469F85; стенд §35)."
-conf = "exe"
+conf = "bench"
+bench = "§116.2"
 
 [[function]]
 name = "IsMember"
@@ -1865,7 +1867,8 @@ impl = "0x0046A080"
 args = "self: Group, object: Base"
 returns = "(последний аргумент)"
 ru = "0x46a080. Заглушка: проверяет типы и получает компонент, но принадлежность не проверяет и boolean не кладёт; return 1 отдаёт верхний элемент стека (object), то есть всегда истинное значение. Ошибки те же, что у AddMember. Пустая ссылка Base (объект не найден) роняет игру: 0x46B980 возвращает 0, и по нему читают без проверки (у AddMember — 0x469F85; стенд §35)."
-conf = "exe"
+conf = "bench"
+bench = "§116.2"
 
 [[function]]
 name = "Clear"
@@ -1878,7 +1881,7 @@ args = "self: Group"
 returns = "(последний аргумент)"
 ru = "0x46a0f0. Заглушка: mov eax,1; ret — ничего не очищает, возвращает верхний элемент стека."
 conf = "bench"
-bench = "§35"
+bench = "§35, §116.2"
 
 [[function]]
 name = "GetMemberCount"
@@ -1891,7 +1894,7 @@ args = "self: Group"
 returns = "count: UInt32"
 ru = "0x46a100. Возвращает слот[+0x10] (число членов) как userdata UInt32, не число Lua. Ошибка: \"Object is not a '%s'.\\n\"."
 conf = "bench"
-bench = "§35"
+bench = "§35, §116.2"
 
 [[function]]
 name = "ForEachMember"
@@ -1904,7 +1907,7 @@ args = "self: Group, callback: function"
 returns = "(последний аргумент)"
 ru = "0x46a160. Идёт по списку членов (слот[+8], узел {объект, следующий}); для каждого вызывает копию верхнего аргумента с одним аргументом — Base объекта (0x46b880) — через luaD_call 0x6362d0 с 0 результатов. Результат callback отбрасывается, остановить обход нельзя; ошибка в callback пробрасывается наружу."
 conf = "bench"
-bench = "§35"
+bench = "§35, §116.2"
 
 [[function]]
 name = "__index"

@@ -1,9 +1,9 @@
-//! Tests against real save files of The Godfather II (PC 1.0.789.0).
+//! Synthetic examples and game saves of The Godfather II (PC 1.0.789.0).
 //!
-//! Saves are the player's files and are not in the repository. Set
-//! `EARS_GF2_SAVES` to a folder with copies of saves (`GF2-EN-autosave`,
-//! `GF2-EN-<digits>` under any name; folders are searched) to run the test;
-//! without it the test passes without doing anything.
+//! The synthetic tests always run. To include real saves, point
+//! `EARS_GF2_SAVES` at a directory containing copies of test saves.
+//! The corpus test searches its subdirectories and uses file size to
+//! identify candidate files. No save files are in the repository.
 //!
 //! ```sh
 //! EARS_GF2_SAVES=/path/to/copies cargo test -p doctor-toolkit --test saves
@@ -126,6 +126,19 @@ fn every_save_parses_and_every_known_chunk_decodes() {
                 }
                 Content::PlayerFamily(f) => assert_eq!(f.version, 4, "{name}"),
                 Content::Safehouses(s) => assert_eq!(s.len(), 25, "{name}"),
+                Content::Jobs(j) => {
+                    assert_eq!(j.version, 2, "{name}");
+                    assert_eq!(j.details.len(), j.jobs.len(), "{name}");
+                    for (guid, details) in j.jobs.iter().zip(&j.details) {
+                        assert_eq!(*guid, details.guid, "{name}");
+                        assert!(
+                            details.roles.iter().all(|role| role.flags & 4 == 0),
+                            "{name}"
+                        );
+                    }
+                }
+                Content::Mobface(m) => assert_eq!(m.looks.len(), 8, "{name}"),
+                Content::Raw => panic!("{name}: undecoded chunk {}", chunk.name()),
                 _ => {}
             }
         }
@@ -149,4 +162,112 @@ fn every_save_parses_and_every_known_chunk_decodes() {
         assert!(!view::full_text(&file, None).is_empty());
     }
     println!("{} save(s)", files.len());
+}
+
+#[test]
+fn accepted_jobs_keep_both_guids_roles_rewards_and_following_people() {
+    // Two accepted jobs, then one PersonOfInfluence. Give each job
+    // different lookup and inner GUIDs on purpose: the reader must retain both.
+    let mut data = vec![0; 16 + 2 * 0xC0 + 20];
+    data[..8].copy_from_slice(&[2, 0, 0xA1, 0xB2, 2, 0, 1, 0]);
+    for (i, seed) in [0x10, 0x40].into_iter().enumerate() {
+        let start = 16 + i * 0xC0;
+        let record = &mut data[start..start + 0xC0];
+        record[..16].fill(seed);
+        record[16..32].fill(seed + 1);
+        record[32..36].copy_from_slice(&0x10003u32.to_le_bytes());
+        for (role, offset) in [0x24, 0x4C, 0x74].into_iter().enumerate() {
+            let item = &mut record[offset..offset + 40];
+            item[0] = 2;
+            item[4..20].fill(seed + role as u8);
+            item[20] = seed + 2;
+            let position = [1.5f32, -2.0, f32::from(seed) + role as f32];
+            for (xyz, value) in item[24..36].chunks_exact_mut(4).zip(position) {
+                xyz.copy_from_slice(&value.to_le_bytes());
+            }
+            item[36] = seed + 3;
+        }
+        record[0x9C..0xA0].copy_from_slice(&0x8DA8_826Fu32.to_le_bytes());
+        record[0xA0..0xB0].fill(seed + 4);
+        record[0xB0..].fill(seed + 5);
+    }
+    data[400..416].fill(0xAB);
+    data[416] = 7;
+    for end in [0, 15, 16, 207, 208, 399, 400, 419] {
+        assert!(save::state::jobs(&data[..end]).is_err());
+    }
+    let bytes = save::build("bench", "New York", 7, 11, &[(0xC8ED_3B85, data)]).unwrap();
+    let file = SaveFile::parse(&bytes).unwrap();
+    let chunk = file.chunk_named("jobs").unwrap();
+    let Content::Jobs(jobs) = chunk.content().unwrap() else {
+        panic!("jobs chunk");
+    };
+    assert_eq!(jobs.jobs.len(), 2);
+    assert_eq!(jobs.details.len(), 2);
+    assert_eq!(jobs.jobs[0].0, [0x10; 16]);
+    assert_eq!(jobs.details[0].guid.0, [0x11; 16]);
+    let second = &jobs.details[1];
+    assert_eq!(second.flags, 0x10003);
+    assert_eq!(view::hashed_name(second.city.0), Some("newyork"));
+    assert_eq!(second.roles[0].npc.0, [0x40; 16]);
+    assert_eq!(second.roles[1].position, [1.5, -2.0, 65.0]);
+    assert_eq!(second.roles[2].building, 0x43);
+    assert_eq!(second.roles[2].venue, 0x42);
+    assert_eq!(second.roles[2].flags, 2);
+    assert_eq!(second.selected_reward.0, [0x44; 16]);
+    assert_eq!(second.reward_override.0, [0x45; 16]);
+    assert_eq!(jobs.people[0].guid.0, [0xAB; 16]);
+    assert_eq!(jobs.people[0].flags, 7);
+    let json = view::to_json(&file, &[chunk]);
+    let old = &json["content"]["jobs"]["jobs"];
+    assert_eq!(old["version"], 2);
+    assert_eq!(old["jobs"][1], "40".repeat(16));
+    assert_eq!(old["people"][0]["flags"], 7);
+    assert_eq!(old["details"][1]["roles"][2]["position"][2], 66.0);
+    let rebuilt = save::build(
+        "bench",
+        "New York",
+        7,
+        11,
+        &[(chunk.id, chunk.data.clone())],
+    )
+    .unwrap();
+    assert_eq!(bytes, rebuilt);
+}
+
+#[test]
+fn dialogue_word_records_and_appearance_keep_the_hex_view() {
+    let mut appearance = vec![0u8; 12 + 8 * 4];
+    appearance[0] = 17;
+    appearance[4] = 1;
+    appearance[8] = 0x80;
+    appearance[40] = 9;
+    let mut records = vec![0u8; 40];
+    records[20..36].fill(0xAA);
+    records[36..].copy_from_slice(&12345u32.to_le_bytes());
+    assert!(save::state::challenges(&[]).unwrap().is_empty());
+    assert!(save::state::challenges(&records[..39]).is_err());
+    assert!(save::state::appearance(&appearance[..43]).is_err());
+    assert!(save::state::first_success(&[0; 3]).is_err());
+    assert!(save::state::first_success(&[0; 5]).is_err());
+    let chunks = [
+        (0x87E0_3A5D, appearance),
+        (0xC14C_90E8, records),
+        (0x2592_0C72, 0xA55A_1234u32.to_le_bytes().to_vec()),
+    ];
+    let bytes = save::build("bench", "New York", 0, 11, &chunks).unwrap();
+    let file = SaveFile::parse(&bytes).unwrap();
+    let json = view::to_json(&file, &file.chunks.iter().collect::<Vec<_>>());
+    let content = &json["content"];
+    assert_eq!(content["first-success"]["hex"], "34125aa5");
+    assert_eq!(content["first-success"]["first-success"], 0xA55A_1234u32);
+    assert_eq!(content["root"]["root"][1]["best"], 12345);
+    assert_eq!(content["root"]["hex"].as_str().unwrap().len(), 80);
+    let face = &content["mobface"]["mobface"];
+    assert_eq!(face["layout"], 17);
+    assert_eq!(face["edited_faces"], 1);
+    assert_eq!(face["edited_clothes"], 128);
+    assert_eq!(face["looks"][7][0], 9);
+    assert_eq!(content["mobface"]["hex"].as_str().unwrap().len(), 88);
+    assert!(view::full_text(&file, None).contains("12345"));
 }

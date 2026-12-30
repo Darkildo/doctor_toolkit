@@ -4,9 +4,9 @@ status: known
 confidence: exe
 editions: ["1.0.789.0"]
 stages: [72, 26]
-sources: ["docs/formats/characters.md §6", "docs/formats/characters.md §6.2", "docs/formats/characters.md §6.4", "docs/formats/characters.md §6.7"]
+sources: ["docs/formats/characters.md §6", "docs/formats/characters.md §6.2", "docs/formats/characters.md §6.4", "docs/formats/characters.md §6.7", "docs/formats/resource-types.md §8.1"]
 tags: [exe, animation, clips]
-updated: 2026-11-16
+updated: 2026-12-30
 ---
 # Анимации: банки bnk, клипы, декодеры
 
@@ -35,6 +35,20 @@ updated: 2026-11-16
 | `0x0045FA90` | «длина анимации в секундах» | characters.md §6.4 |
 | `0x0045FAD0` | «оставшееся время» анимации | characters.md §6.4 |
 
+## Мимика по данным pad
+
+| Адрес | Что это | Источник |
+|---|---|---|
+| `0x007EF360` | установка индексов каналов движения в массиве параметров эмоции | resource-types.md §8.1 |
+| `0x007EF9C0` | движения век | resource-types.md §8.1 |
+| `0x007EFC40` | движение челюсти и восемь сдвигов лица | resource-types.md §8.1 |
+| `0x007EFEA0` | четыре сдвига лица по тройкам с `0x1D0` | resource-types.md §8.1 |
+| `0x007F0080` | применение позы лица к персонажу | resource-types.md §8.1 |
+| `0x007F13C0` | четыре сдвига лица по тройкам с `0x140` | resource-types.md §8.1 |
+| `0x007F2810` | смешивание чисел двух эмоций | resource-types.md §8.1 |
+| `0x007F3200` | коэффициент движения от 0 до 1 по шести параметрам канала | resource-types.md §8.1 |
+
 ## Подробнее
 
+- [Мимика](../../formats/resource-types.md) §8.1
 - [Персонажи](../../formats/characters.md) §6, §6.2, §6.4

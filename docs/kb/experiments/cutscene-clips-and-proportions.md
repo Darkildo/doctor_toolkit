@@ -3,10 +3,10 @@ type: experiment
 status: known
 confidence: bench
 editions: ["1.0.789.0"]
-stages: [93, 97]
-sources: ["docs/analysis/game-bench.md §107"]
+stages: [93, 97, 126]
+sources: ["docs/analysis/game-bench.md §107", "docs/analysis/game-bench.md §126"]
 tags: [bench, cutscene, animation, rig, props]
-updated: 2026-12-29
+updated: 2026-12-30
 ---
 # Клипы, пропорции и предметы в роликах на стенде
 
@@ -25,10 +25,14 @@ updated: 2026-12-29
 - `igc16`, `igc13`: добавились только потоки кадров, объекты интерьера не изменились.
 - Следы пуль `venue_046`: зона загружена, объекта следов нет.
 
-Не проверено: состояния эффектов, прикрепление `0x212`, узел 9, темы разговоров.
+В §126.2–§126.3 на той же сцене проверены режимы перехода `0x205`,
+привязка двух актёров за `m_root` и её снятие (`0x212`), влияние флага
+вступления (узел 9) на длину входа, запуск с другим хэшем блока.
+В §126.1 проверено объявление и снятие темы задания, слышимость речи
+остаётся открытой.
 
 ## Подробнее
 
-- [Стенд](../../analysis/game-bench.md) §107
+- [Стенд](../../analysis/game-bench.md) §107, §126
 - [Риги](../../formats/rig.md) §2.2, §2.3; [ролики](../../formats/cutscenes.md) §5
 - [Чужие пропорции](../questions/clip-for-other-proportions.md), [предметы](../questions/cutscene-prop-animation.md)

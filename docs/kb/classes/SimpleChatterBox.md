@@ -6,7 +6,7 @@ editions: ["1.0.789.0"]
 stages: [72, 73, 79]
 sources: ["data/gf2/sim_classes.txt", "data/gf2/simgroup_schema.txt", "data/gf2/logic_schema.toml", "data/gf2/attr_types.toml", "data/gf2/class_behavior.toml"]
 tags: [simgroup, class, action]
-updated: 2026-12-29
+updated: 2026-12-30
 ---
 # Класс `SimpleChatterBox`
 
@@ -52,7 +52,7 @@ updated: 2026-12-29
 | 5 | string | вход (сообщение, которое объект слушает) | `enable` | `MsgIn` | роль: exe, имя: exe | 8 |
 | 6 | — | вход (сообщение, которое объект слушает) | `disable` | `MsgIn` | роль: exe, имя: exe | — |
 | 7 | guid | ссылка на ресурс | `voice` | [`Res<chv>`](../resources/chv.md) | роль: data, имя: exe, смысл: data | 59 |
-| 8 | guid | ссылка на объект (GUID) | `other_actor` | [`Ref<4c8a721a>`](class-4c8a721a.md) | роль: data, имя: exe, смысл: data | 17 |
+| 8 | guid | ссылка на объект (GUID) | `other_actor` | [`Ref<RagdollComponent>`](RagdollComponent.md) | роль: data, имя: exe, смысл: data | 17 |
 | 9 | guid | ссылка на объект (GUID) | `speaker` | [`Ref<CommonNPC>`](CommonNPC.md) | роль: data, имя: exe, смысл: data | 82 |
 | 10 | string | параметр | `speech_event` | — | имя: exe | 100 |
 | 11 | int | параметр | `request_flag_4` | `Bool` | имя: exe, смысл: exe | 99 |

@@ -1,8 +1,10 @@
 //! `materialswaplistresource` (`0xFFB235E6`): lists of material swaps, the
 //! variants of a model (`docs/analysis/resource-placement.md` §3).
 //!
-//! Its ids are a NeoGuid, and SimGroup objects name the resource by that
-//! GUID. Every material is named by the CRC-32 of its lower-case name, the
+//! In stock data its ids match the NeoGuid of the ZoneRenderLOD object
+//! using list zero. Each ZoneRenderLOD selects a list by stream and index
+//! (docs/formats/resource-tables.md §3). Every material is named by the
+//! CRC-32 of its lower-case name, the
 //! hash a mesh draw record uses.
 //!
 //! ```text

@@ -156,7 +156,7 @@ JSON пишется детерминированно (узлы по id, пров
 | `game.vehicle_speed`, `game.vehicle_type` | `GetVehicleSpeed()`, `GetVehicleType()` | пешком оба 0, в седане тип 3 при остановке |
 | `game.in_vehicle` | тип машины выше 0. Если тип недоступен, запасная проверка — здоровье машины выше 0 | пешком `false`, в седане `true` даже на остановке. Второй результат `GetVehicleSpeed()` показывает задний ход |
 | `game.vehicle_speed_delta`, `game.vehicle_acceleration`, `game.vehicle_skid`, `game.vehicle_health` | `GetVehicleSpeedDelta()`, `GetVehicleAcceleration()`, `GetVehicleSkidEnergy()`, `GetVehicleHealth()` | пешком 0 (проверено) |
-| `object.from_guid`, `object.valid`, `object.guid` | `Base(guid)`, `tostring(object) ~= nil`, `tostring(object)` | ссылка на объект по GUID `{xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx}`. В игре разбор GUID сломан (`lua-api.md` §3): объекты игры не находятся, ссылка пустая, `object.valid` — `false` |
+| `object.from_guid`, `object.valid`, `object.guid` | `Base(guid)`, `tostring(object) ~= nil`, `tostring(object)` | ссылка на объект по GUID `{xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx}`. В игре работают только [особые GUID](analysis/lua-api.md) §3. Сверяйте результат с ожидаемым GUID, при совпадении части цифр можно получить другой объект |
 | `game.platform` | `GetPlatform()` | в игре — `"windows"` |
 
 ### Группы
@@ -167,15 +167,18 @@ JSON пишется детерминированно (узлы по id, пров
 (`Int32ToNumber(group:GetMemberCount())`), `group.contains`,
 `flow.for_each_member`.
 
-Этап 74 (`docs/analysis/lua-api.md` §3–§4): члены группы — объекты игры
-(`Base`), а взять объект игры скрипту неоткуда: `Base` от строки в этой
-сборке не находит объектов. Вызов `AddMember`, `RemoveMember` или `IsMember`
-с ненайденным объектом **роняет игру** (чтение по нулю, `0x00469F85`),
-поэтому узлы `group.add` и `group.remove` сначала проверяют ссылку и для
-пустой ничего не делают. `IsMember` и `Clear` в exe — заглушки; узлы
-`group.contains` и `group.clear` сделаны через `ForEachMember`. На стенде
-проверены пустая группа (создание, поиск, счётчик, обход) и то, что узлы с
-ненайденным объектом игру не роняют; группа с настоящим объектом — нет.
+Чтобы получить объект с обычным GUID, задайте ему имя группы в атрибуте 2
+пакета `Entity`. После загрузки зоны найдите группу (`group.find`) и
+обойдите участников (`flow.for_each_member`). На стенде [пример Lua](kb/experiments/lua-group-member.md)
+с `TriggerBox` дал полный GUID участника. Сами узлы с непустой группой
+на стенде не проверяли.
+
+Вызов `AddMember`, `RemoveMember` или `IsMember` с ненайденным объектом
+**роняет игру** (чтение по нулю, `0x00469F85`), поэтому узлы `group.add`
+и `group.remove` сначала проверяют ссылку и для пустой ничего не делают.
+`IsMember` и `Clear` в exe — заглушки. Узлы `group.contains` и
+`group.clear` сделаны через `ForEachMember`. Проверены создание, поиск,
+счётчик и обход пустой группы и работа узлов с ненайденным объектом.
 
 ### Сообщения, таймеры, звук, Lua, отладка
 
@@ -464,14 +467,17 @@ On message `doctor_dbg_ping` → Send message) с отметками в
 
 ## 9. Открыто
 
+[Проверка в кадре](analysis/game-bench.md) §116.1 подтвердила перевод часов
+и показ надписи из Lua. Разместите `SetTimeOfDay` и `UIFanfare` в зоне,
+дайте им разные имена входов (атрибут 0) и после загрузки зоны вызовите
+`SendMessage(имя)` для нужного действия.
+Для [группы со своим объектом](kb/experiments/lua-group-member.md)
+укажите имя в `Entity.2` и вызовите `FindGroup`. Прямому поиску через
+`Base` нужен особый GUID.
+
 Этап 74 (`docs/analysis/lua-api.md`, стенд — `game-bench.md` §35) закрыл
 `PlayEarsAudioStream`, данные сообщений, `shutdown` и сопрограммы; осталось:
 
-- `SetTimeOfDay` и `UIFanfare` по отдельности в кадре не сверялись
-  (видимое действие от сообщения скрипта проверено на этапе 45).
-- Объект игры скрипту взять неоткуда (`Base` от строки сломан); группы с
-  настоящим объектом не проверены. Догадка: объект мода с GUID особого вида
-  `Base` найдёт (`lua-api.md` §3).
 - Что лежит по указателю в данных каждого сообщения игры.
 - Как аргумент громкости потока переводится в громкость; стоповое
   сообщение при естественном конце потока.

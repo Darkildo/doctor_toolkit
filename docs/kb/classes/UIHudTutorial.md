@@ -3,10 +3,10 @@ type: class
 status: partial
 confidence: exe
 editions: ["1.0.789.0"]
-stages: [72]
-sources: ["data/gf2/sim_classes.txt", "data/gf2/simgroup_schema.txt", "data/gf2/logic_schema.toml"]
+stages: [72, 73]
+sources: ["data/gf2/sim_classes.txt", "data/gf2/simgroup_schema.txt", "data/gf2/logic_schema.toml", "data/gf2/attr_types.toml"]
 tags: [simgroup, class, ui]
-updated: 2026-11-16
+updated: 2026-12-30
 ---
 # Класс `UIHudTutorial`
 
@@ -26,7 +26,7 @@ updated: 2026-11-16
 | 0 | string | вход (сообщение, которое объект слушает) | `show` | `MsgIn` | роль: exe, имя: data | 128 |
 | 1 | string | вход (сообщение, которое объект слушает) | `hide` | `MsgIn` | роль: exe, имя: data | 126 |
 | 2 | hash | параметр | `text` | — | роль: exe, имя: guess | 129 |
-| 3 | int | — | — | — | — | 15 |
+| 3 | int | — | — | `Bool` | смысл: exe | 15 |
 | 4 | int | — | — | — | — | 7 |
 
 ## Подробнее

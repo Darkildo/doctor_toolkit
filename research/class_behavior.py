@@ -95,6 +95,10 @@ def apply_schema(text):
     stay. research/logic_schema.py calls this on what it generates;
     `class_behavior.py schema` rewrites the file in place."""
     dk = data_kinds()
+    # Existing logic-schema kind for Bank.4, absent in stock packets.
+    # This is the integer loot type at +0x24 (0x006ACB10), not an
+    # observation to add to the physical schema or its coverage.
+    dk.setdefault((phash("Bank"), 4), "int")
     want = collections.defaultdict(dict)  # packet hash -> index -> attribute
     names = {}
     for _, a in attrs(load()):

@@ -17,9 +17,11 @@
 //! Chunk `0x3596A436` is an `LCH2` string table ([`StringTable`]) with one
 //! entry, `string_id` of the line name (`mob3_xxx_0001806`), in eight columns
 //! `EN CS NL PL RU ES SS LL`: the subtitle in every language (the `SS`
-//! column holds the line name). Chunk `0x30B00ADF`, present in about half of
-//! the files, is not decoded (lip sync data, most likely). Music and other
-//! streamed sounds have other metadata or none.
+//! column holds the line name). Chunk `0x30B00ADF` holds a facial animation
+//! bank with a single clip. In the PC corpus, 4,441 of 24,913 speech files
+//! contain this chunk. See `docs/formats/dialogues.md` §5.2 and
+//! `research/snu_clips.py`. Music and other streamed sounds have different
+//! metadata or none.
 
 use crate::io::{self, Endian};
 use crate::resource::lh2::StringTable;

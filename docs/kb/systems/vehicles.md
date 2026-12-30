@@ -4,9 +4,9 @@ status: partial
 confidence: exe
 editions: ["1.0.789.0"]
 stages: [72, 23, 42, 58, 59, 60, 63, 89]
-sources: ["docs/analysis/tunables.md §2 «Машины», §3", "docs/analysis/performance.md §6, §9, §10.7", "docs/analysis/queens.md §2, §7, §8", "docs/formats/navigation-graph.md §4.1, §5", "docs/formats/mission-logic.md §2.3", "data/gf2/sim_classes.txt", "data/gf2/class_behavior.toml", "docs/analysis/game-bench.md §72"]
+sources: ["docs/analysis/tunables.md §2 «Машины», §3", "docs/analysis/performance.md §6, §9, §10.7", "docs/analysis/queens.md §2, §7, §8", "docs/formats/navigation-graph.md §4.1, §5", "docs/formats/mission-logic.md §2.3", "data/gf2/sim_classes.txt", "data/gf2/class_behavior.toml", "docs/analysis/game-bench.md §72, §124", "docs/analysis/world.md §5"]
 tags: [vehicles, traffic, physics, tunables, navigation]
-updated: 2026-12-25
+updated: 2026-12-30
 ---
 # Транспорт и трафик
 
@@ -28,10 +28,11 @@ updated: 2026-12-25
 - Материал коллизии решает, держит ли она машину: поверхность 11 (образец-дерево) — машина проваливается до днища, поверхность 18 (земля дока) — стоит (проверено в игре). Одного материала мало: на площадке этапа 89 с поверхностью 18, но с метамоделью предмета машины проваливались; с метамоделью земли города — стоят ([опыт](../experiments/new-land-traffic.md)).
 - Наблюдение на стенде: машины задания (`AICarBehavior`) есть не в каждом запуске и уходят после смерти игрока.
 - Lua: `GetVehicleType`, `GetVehicleSpeed`, `GetVehicleHealth`, `GetVehicleSkidEnergy` и др. (звук машин).
+- Налёт на новых машинах выбирается между границами `VehicleTrafficManager` 1 и 2. Район меняет границы при входе и смене набора. Для дня менять в [DemographicRegion](../classes/DemographicRegion.md) 15 и 16. [Стенд](../../analysis/game-bench.md) §124.
 
 ## Что неизвестно
 
-- Атрибуты `WheeledVehicle` 11–25, `VehicleTrafficManager` 1–2.
+- Атрибуты `WheeledVehicle` 11–25.
 - Полностью новая машина (своя модель) [работает](../experiments/new-car-own-model.md): [из чего она собрана](../exe/vehicle-model.md), [что не проверено](../questions/new-vehicle.md).
 - Как погоня и полиция выбирают дорогу: известно только, что они берут тот же тип графа и свой запрет на рёбрах.
 

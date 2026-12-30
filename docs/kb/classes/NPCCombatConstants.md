@@ -3,10 +3,10 @@ type: class
 status: partial
 confidence: exe
 editions: ["1.0.789.0"]
-stages: [72, 79]
-sources: ["data/gf2/sim_classes.txt", "data/gf2/simgroup_schema.txt", "data/gf2/logic_schema.toml", "data/gf2/class_behavior.toml", "data/gf2/tunables.toml"]
+stages: [72, 73, 79]
+sources: ["data/gf2/sim_classes.txt", "data/gf2/simgroup_schema.txt", "data/gf2/logic_schema.toml", "data/gf2/attr_types.toml", "data/gf2/class_behavior.toml", "data/gf2/tunables.toml"]
 tags: [simgroup, class, object]
-updated: 2026-12-29
+updated: 2026-12-30
 ---
 # Класс `NPCCombatConstants`
 
@@ -63,20 +63,20 @@ updated: 2026-12-29
 | 23 | float | параметр | `ally_alert_radius_quiet` | — | имя: exe | 1 |
 | 24 | float | параметр | `sound13_radius_loud` | — | имя: guess | 1 |
 | 25 | float | параметр | `sound13_radius_quiet` | — | имя: guess | 1 |
-| 26 | float | параметр | `gunshot_memory` | — | имя: exe | 1 |
-| 27 | float | параметр | `explosion_memory` | — | имя: exe | 1 |
-| 28 | float | параметр | `sound3_memory` | — | имя: guess | 1 |
-| 29 | float | параметр | `sound4_memory` | — | имя: guess | 1 |
-| 30 | float | параметр | `breakage_memory` | — | имя: exe | 1 |
+| 26 | float | параметр | `gunshot_memory` | `Seconds` | имя: exe, смысл: exe | 1 |
+| 27 | float | параметр | `explosion_memory` | `Seconds` | имя: exe, смысл: exe | 1 |
+| 28 | float | параметр | `sound3_memory` | `Seconds` | имя: guess, смысл: guess | 1 |
+| 29 | float | параметр | `sound4_memory` | `Seconds` | имя: guess, смысл: guess | 1 |
+| 30 | float | параметр | `breakage_memory` | `Seconds` | имя: exe, смысл: exe | 1 |
 | 31 | — | параметр | `footstep_memory` | — | имя: exe | — |
-| 32 | float | параметр | `sound7_memory` | — | имя: guess | 1 |
-| 33 | float | параметр | `sound8_memory` | — | имя: guess | 1 |
-| 34 | float | параметр | `sound9_memory` | — | имя: guess | 1 |
-| 35 | float | параметр | `sound10_memory` | — | имя: guess | 1 |
-| 36 | float | параметр | `sound11_memory` | — | имя: guess | 1 |
-| 37 | float | параметр | `ally_alert_memory` | — | имя: exe | 1 |
+| 32 | float | параметр | `sound7_memory` | `Seconds` | имя: guess, смысл: guess | 1 |
+| 33 | float | параметр | `sound8_memory` | `Seconds` | имя: guess, смысл: guess | 1 |
+| 34 | float | параметр | `sound9_memory` | `Seconds` | имя: guess, смысл: guess | 1 |
+| 35 | float | параметр | `sound10_memory` | `Seconds` | имя: guess, смысл: guess | 1 |
+| 36 | float | параметр | `sound11_memory` | `Seconds` | имя: guess, смысл: guess | 1 |
+| 37 | float | параметр | `ally_alert_memory` | `Seconds` | имя: exe, смысл: exe | 1 |
 | 38 | — | параметр | `sound13_memory` | — | имя: guess | — |
-| 39 | float | параметр | `reaction_time` | — | имя: exe | 1 |
+| 39 | float | параметр | `reaction_time` | `Seconds` | имя: exe, смысл: exe | 1 |
 | 40 | float | — | — | — | — | 1 |
 | 41 | float | — | — | — | — | 1 |
 
@@ -86,7 +86,7 @@ updated: 2026-12-29
 
 | № | Имя | Вид по коду | Поле | Что делает | Код | Уверенность |
 |---:|---|---|---|---|---|---|
-| 0 | `gunshot_radius_loud` | float | `[0x0112ACAC]` | На каком расстоянии слышен выстрел самой большой громкости (100). Единица: метры. | `0x00713200` | exe |
+| 0 | `gunshot_radius_loud` | float | `[0x0112ACAC]` | На каком расстоянии слышен выстрел самой большой громкости (100). У охранника в 30,6 м есть запись HEAR_GUNSHOT при 75 м, нет при 0,001 м (стенд §121). Единица: метры. | `0x00713200` | exe |
 | 1 | `gunshot_radius_quiet` | float | `[0x0112ACA8]` | На каком расстоянии слышен выстрел нулевой громкости. Единица: метры. | `0x00713200` | exe |
 | 2 | `explosion_radius_loud` | float | `[0x0112ACB4]` | На каком расстоянии слышен взрыв самой большой громкости (100). Единица: метры. | `0x00713200` | exe |
 | 3 | `explosion_radius_quiet` | float | `[0x0112ACB0]` | На каком расстоянии слышен взрыв нулевой громкости. Единица: метры. | `0x00713200` | exe |

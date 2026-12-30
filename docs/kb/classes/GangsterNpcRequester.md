@@ -3,10 +3,10 @@ type: class
 status: partial
 confidence: exe
 editions: ["1.0.789.0"]
-stages: [72]
-sources: ["data/gf2/sim_classes.txt", "data/gf2/simgroup_schema.txt", "data/gf2/logic_schema.toml"]
+stages: [72, 73]
+sources: ["data/gf2/sim_classes.txt", "data/gf2/simgroup_schema.txt", "data/gf2/logic_schema.toml", "data/gf2/attr_types.toml"]
 tags: [simgroup, class, spawn]
-updated: 2026-11-16
+updated: 2026-12-30
 ---
 # Класс `GangsterNpcRequester`
 
@@ -23,9 +23,9 @@ updated: 2026-11-16
 
 | № | Вид | Роль | Имя | Смысл | Уверенность | Значений |
 |---:|---|---|---|---|---|---:|
-| 0 | int | — | — | — | — | 46 |
-| 1 | int | — | — | — | — | 49 |
-| 2 | int | — | — | — | — | 48 |
+| 0 | int | — | — | `Bool` | смысл: exe | 46 |
+| 1 | int | — | — | `Bool` | смысл: exe | 49 |
+| 2 | int | — | — | `Bool` | смысл: exe | 48 |
 | 3 | int | — | — | — | — | 6 |
 | 4 | int | — | — | — | — | 52 |
 | 5 | string | — | — | — | — | 1 |

@@ -6,7 +6,7 @@ editions: ["1.0.789.0"]
 stages: [72, 73]
 sources: ["data/gf2/sim_classes.txt", "data/gf2/simgroup_schema.txt", "data/gf2/logic_schema.toml", "data/gf2/attr_types.toml"]
 tags: [simgroup, class, action]
-updated: 2026-11-16
+updated: 2026-12-30
 ---
 # Класс `TODSequencerAction`
 
@@ -31,7 +31,7 @@ updated: 2026-11-16
 | 4 | int | — | — | — | — | 70 |
 | 5 | guid | ссылка на объект (GUID) | — | [`Ref<TODSequencer>`](TODSequencer.md) | роль: data, смысл: data | 104 |
 | 6 | guid | ссылка на объект (GUID) | — | [`Ref<TODSequencer>`](TODSequencer.md) | роль: data, смысл: data | 33 |
-| 7 | int | — | — | — | — | 34 |
+| 7 | int | — | — | `Bool` | смысл: exe | 34 |
 | 8 | int | — | — | — | — | 71 |
 
 ## Подробнее

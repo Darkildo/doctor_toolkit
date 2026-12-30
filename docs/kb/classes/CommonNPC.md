@@ -6,7 +6,7 @@ editions: ["1.0.789.0"]
 stages: [72, 73, 79]
 sources: ["data/gf2/sim_classes.txt", "data/gf2/simgroup_schema.txt", "data/gf2/logic_schema.toml", "data/gf2/attr_types.toml", "data/gf2/class_behavior.toml"]
 tags: [simgroup, class, object]
-updated: 2026-12-29
+updated: 2026-12-30
 ---
 # Класс `CommonNPC`
 
@@ -14,7 +14,7 @@ updated: 2026-12-29
 
 - Хэш класса: `0xa0d329d6` — SDBM имени `CommonNPC` в нижнем регистре.
 - Класс объектов; категория в графе логики: `object`.
-- Пакеты нового объекта, базовый класс первым (в скобках — число атрибутов): [CAttributeHandler](CAttributeHandler.md) (1), [Base](Base.md) (1), [CSystemCommands](CSystemCommands.md) (5), [Entity](Entity.md) (5), [Animated](Animated.md) (5), [PartedAnimated](PartedAnimated.md) (3), [ChatterComponent](ChatterComponent.md) (7), [StandardDamageComponent](StandardDamageComponent.md) (8), [Sentient](Sentient.md) (84), [0x4c8a721a](class-4c8a721a.md) (2), [PressureComponent](PressureComponent.md) (4), [NPC](NPC.md) (59), [0x246a9b4e](class-246a9b4e.md) (1), [0x5e44b539](class-5e44b539.md) (28), [WitnessComponent](WitnessComponent.md) (4), [0xe851e4f3](class-e851e4f3.md) (11), [0x5e2170fa](class-5e2170fa.md) (1), [NPCCrewComponent](NPCCrewComponent.md) (2), [NPCFollowComponent](NPCFollowComponent.md) (11), [NPCGuardComponent](NPCGuardComponent.md) (4), [NPCPatrolComponent](NPCPatrolComponent.md) (3), [0x0cc8c337](class-0cc8c337.md) (1), [0x6f3a6886](class-6f3a6886.md) (1), [CommonNPC](CommonNPC.md) (3).
+- Пакеты нового объекта, базовый класс первым (в скобках — число атрибутов): [CAttributeHandler](CAttributeHandler.md) (1), [Base](Base.md) (1), [CSystemCommands](CSystemCommands.md) (5), [Entity](Entity.md) (5), [Animated](Animated.md) (5), [PartedAnimated](PartedAnimated.md) (3), [ChatterComponent](ChatterComponent.md) (7), [StandardDamageComponent](StandardDamageComponent.md) (8), [Sentient](Sentient.md) (84), [RagdollComponent](RagdollComponent.md) (2), [PressureComponent](PressureComponent.md) (4), [NPC](NPC.md) (59), [0x246a9b4e](class-246a9b4e.md) (1), [CombatPerception](CombatPerception.md) (28), [WitnessComponent](WitnessComponent.md) (4), [CrewLeaderComponent](CrewLeaderComponent.md) (11), [NPCBackupComponent](NPCBackupComponent.md) (1), [NPCCrewComponent](NPCCrewComponent.md) (2), [NPCFollowComponent](NPCFollowComponent.md) (11), [NPCGuardComponent](NPCGuardComponent.md) (4), [NPCPatrolComponent](NPCPatrolComponent.md) (3), [ObjectDetectionComponent](ObjectDetectionComponent.md) (1), [AudioOcclusionComponent](AudioOcclusionComponent.md) (1), [CommonNPC](CommonNPC.md) (3).
 - Поведение прочитано в коде `godfather2.exe`: раздел «Поведение» ниже.
 
 ## Поведение
@@ -28,8 +28,8 @@ updated: 2026-12-29
 
 Что не выяснено:
 
-- Биты 0x4, 0x20, 0x400 атрибута 9 и атрибуты 1, 10–12, 27, 28, 32, 51, 54, 56–58 пакета NPC: смысл не выяснен.
-- Читатель NPC 17 (номер заведения) не найден; номер, по которому платят и меняют владельца (+0x2134), приходит из NPCRequester 0.
+- Пакет NPC. Не найдена роль 10–12, 51 и режима 54. Сообщение 32 в данных есть, в четырёх известных читателях отдельного случая нет.
+- Не проверены в игре выходы 27 и 28, точное поведение при битах 0x4, 0x20, 0x400 и переходы поиска 56–58.
 
 ## Атрибуты
 
@@ -38,7 +38,7 @@ updated: 2026-12-29
 | № | Вид | Роль | Имя | Смысл | Уверенность | Значений |
 |---:|---|---|---|---|---|---:|
 | 0 | guid | ссылка на объект (GUID) | — | [`Ref<NPCCombatInitializer>`](NPCCombatInitializer.md) | роль: data, смысл: data | 54 |
-| 1 | guid | ссылка на объект (GUID) | — | [`Ref<Gun>`](Gun.md) | роль: data, смысл: data | 29 |
+| 1 | guid | ссылка на объект (GUID) | `gun_item` | [`Ref<Gun>`](Gun.md) | роль: data, имя: data, смысл: data | 29 |
 | 2 | guid | ссылка на объект (GUID) | — | [`Ref<InterestingObject>`](InterestingObject.md) | роль: data, смысл: data | 53 |
 
 ## Подробнее

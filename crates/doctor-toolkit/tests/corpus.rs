@@ -8366,6 +8366,14 @@ fn score_documents_parse() {
         if document.len() != 594 || document.variables().any(|v| v.name.is_none()) {
             return Err(format!("{} variables", document.len()));
         }
+        // NPCReviveSM reads this before applying NPCCrewComponent.1 (crew.md §5.1).
+        let heal = document
+            .variables()
+            .find(|v| v.hash == 0x335c_5c56)
+            .expect("base heal duration");
+        assert_eq!(heal.name.as_deref(), Some("MEDIC_BASE_HEAL_DURATION"));
+        assert_eq!(heal.value, 1.0);
+        assert!(heal.constant);
         assert_eq!(document.cash_rewards().len(), 10);
         assert!(
             document

@@ -107,7 +107,7 @@ impl Placement {
             }
         }
 
-        // A swap list has the GUID of the SimGroup object it applies to.
+        // In stock data the object using list zero shares the resource GUID.
         let swap_lists: HashMap<[u8; 16], Key> = holders
             .keys()
             .filter(|(type_id, _)| *type_id == TYPE_MATERIAL_SWAP_LIST)

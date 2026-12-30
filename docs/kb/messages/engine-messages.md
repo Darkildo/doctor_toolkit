@@ -6,7 +6,7 @@ editions: ["1.0.789.0"]
 stages: [72, 73, 78]
 sources: ["data/gf2/engine_messages.txt", "data/gf2/bus_sites.tsv", "research/bus_sites.py", "data/gf2/messages.toml", "data/gf2/game_messages.tsv", "research/ghidra/README.md", "research/message_catalog.py"]
 tags: [messages, engine]
-updated: 2026-12-29
+updated: 2026-12-30
 ---
 # Сообщения движка: полный список
 
@@ -16,7 +16,7 @@ updated: 2026-12-29
 
 «Слушают» и «шлют» — атрибуты классов SimGroup по всем файлам игры (`data/gf2/game_messages.tsv`: `Класс.атрибут ×число объектов`); объекты SimGroup используют 198 из этих имён.
 
-«Шлёт код» — места `godfather2.exe`, которые кладут сообщение на шину (`data/gf2/bus_sites.tsv`, его строит `research/bus_sites.py`): адрес вызова; «→1» — доставка одному слушателю (`0x00408BF0`), «⏱» — очередь задержки (`0x00440590`); в скобках — сколько мест кода подписывают слушателя. Отправитель в коде найден у 321 имён, слушатель — у 262. «Данные» — что эти места кладут в слово данных: ключи [видов данных](game-messages.md) (`data/gf2/messages.toml`), «нет» — слово равно 0, «не прочитано» — проход по коду значение не проследил. См. [шину сообщений](../engine/message-bus.md) и [разбор шины](../../analysis/message-bus.md).
+«Шлёт код» — места `godfather2.exe`, которые кладут сообщение на шину (`data/gf2/bus_sites.tsv`, его строит `research/bus_sites.py`): адрес вызова; «→1» — доставка одному слушателю (`0x00408BF0`), «⏱» — очередь задержки (`0x00440590`); в скобках — сколько мест кода подписывают слушателя. Отправитель в коде найден у 410 имён, слушатель — у 268. «Данные» — что эти места кладут в слово данных: ключи [видов данных](game-messages.md) (`data/gf2/messages.toml`), «нет» — слово равно 0, «не прочитано» — проход по коду значение не проследил. См. [шину сообщений](../engine/message-bus.md) и [разбор шины](../../analysis/message-bus.md).
 
 | Сообщение | Хэш | Шлёт код | Данные | Слушают в SimGroup | Шлют в SimGroup | Ещё называют |
 |---|---|---|---|---|---|---|
@@ -74,19 +74,19 @@ updated: 2026-12-29
 | `iMsgAptScreenShown` | `0x23455a98` | `0x005C1971` | неизвестно | — | — | — |
 | `iMsgArmoredVehicleTut` | `0x3d94d8ad` | — | неизвестно | `VariableSwitch.0` ×1 | — | — |
 | `iMsgAttemptToStartF2F` | `0x40443fe8` | (слушают: 1) | неизвестно | — | — | — |
-| `iMsgAudEnteredCreditsMenu` | `0x1eed6c7a` | — | неизвестно | `MessageRelay.0` ×1 | — | — |
-| `iMsgAudEnteredSubMenu` | `0xf04cf2c0` | — | неизвестно | `PlayAudioStream.0` ×1 | — | — |
-| `iMsgAudioF2FFailure` | `0x8487536e` | — | неизвестно | — | — | — |
+| `iMsgAudEnteredCreditsMenu` | `0x1eed6c7a` | `0x00936119` | нет | `MessageRelay.0` ×1 | — | — |
+| `iMsgAudEnteredSubMenu` | `0xf04cf2c0` | `0x00936071` | нет | `PlayAudioStream.0` ×1 | — | — |
+| `iMsgAudioF2FFailure` | `0x8487536e` | `0x006F8AC6`, `0x006F8B11` | нет | — | — | — |
 | `iMsgAudioF2FInitiated` | `0xfa8e782f` | `0x007CC273` | нет | — | — | — |
-| `iMsgAudioF2FInitiatedBribeLite` | `0xe28c26db` | — | неизвестно | — | — | — |
-| `iMsgAudioF2FInitiatedInterrogation` | `0x90bd10b8` | — | неизвестно | — | — | — |
-| `iMsgAudioF2FInitiatedMerchant` | `0x59f3f5d7` | — | неизвестно | `AndEventGate.0` ×1 | — | — |
-| `iMsgAudioF2FInitiatedPoliceOfficer` | `0x5a6604c9` | — | неизвестно | — | — | — |
-| `iMsgAudioF2FInitiatedRacket` | `0x86c7dd35` | — | неизвестно | `AndEventGate.1` ×1 | — | — |
+| `iMsgAudioF2FInitiatedBribeLite` | `0xe28c26db` | `0x007CC301` | нет | — | — | — |
+| `iMsgAudioF2FInitiatedInterrogation` | `0x90bd10b8` | `0x007CC301` | нет | — | — | — |
+| `iMsgAudioF2FInitiatedMerchant` | `0x59f3f5d7` | `0x007CC301` | нет | `AndEventGate.0` ×1 | — | — |
+| `iMsgAudioF2FInitiatedPoliceOfficer` | `0x5a6604c9` | `0x007CC301` | нет | — | — | — |
+| `iMsgAudioF2FInitiatedRacket` | `0x86c7dd35` | `0x007CC301` | нет | `AndEventGate.1` ×1 | — | — |
 | `iMsgAudioF2FInitiatedSpeciaCase` | `0x9edf8a52` | `0x007CE554` | нет | — | — | — |
 | `iMsgAudioF2FSuccess` | `0xde058067` | `0x006F7FAB`, `0x006F82BC`, `0x006F8E24` | нет | `AndEventGate.1` ×1 | — | — |
 | `iMsgAudPauseAtmosScript` | `0xa7aa636b` | `0x0085071E` | нет | — | — | — |
-| `iMsgAudUnPauseAtmosScript` | `0x073690a4` | — | неизвестно | — | — | — |
+| `iMsgAudUnPauseAtmosScript` | `0x073690a4` | `0x00850B0E` | нет | — | — | — |
 | `iMsgBankUpdateMoney` | `0x024ca023` | — | неизвестно | — | — | — |
 | `iMsgBeforeRender` | `0xdfc458ad` | `0x0040E230`, (слушают: 1) | нет | — | — | — |
 | `iMsgBlockedPunchCombo` | `0x970fb0b4` | — | неизвестно | — | — | — |
@@ -95,7 +95,7 @@ updated: 2026-12-29
 | `iMsgBombVenue` | `0xfbad5ab5` | — | неизвестно | — | — | — |
 | `iMsgBreakingPointReached` | `0x4979047d` | `0x0093AEBA` | нет | `PlaySound.1` ×1 | — | — |
 | `iMsgBribeCops` | `0xacefd3b3` | (слушают: 1) | нет | — | — | — |
-| `iMsgBroadcastDestructibleDanger` | `0x10d13bb4` | `0x008BAFFA` ⏱, (слушают: 1) | нет | — | — | — |
+| `iMsgBroadcastDestructibleDanger` | `0x10d13bb4` | `0x008BAA20`, `0x008BAFFA` ⏱, (слушают: 1) | нет | — | — | — |
 | `iMsgBroadcastTemporaryLookatPoint` | `0x94f61ad6` | `0x0087C033`, (слушают: 1) | неизвестно | — | — | — |
 | `iMsgBuddySpawn` | `0x7a6829ed` | (слушают: 1) | неизвестно | — | — | — |
 | `iMsgBuildingChangedOwner` | `0x7204172b` | `0x006B499F`, (слушают: 3) | `building_owner` | — | — | — |
@@ -116,31 +116,31 @@ updated: 2026-12-29
 | `iMsgBuildingWindowIsNearby` | `0x85803065` | `0x006AE24A`, (слушают: 1) | `building_near` | — | — | — |
 | `iMsgCarBomb` | `0x86aafd7e` | `0x0076ACF0` ⏱, `0x007DD947` ⏱, (слушают: 1) | нет | — | — | — |
 | `iMsgChaseConfigApplied` | `0xca573c85` | `0x008FA43F`, (слушают: 1) | нет | — | — | — |
-| `iMsgChaseConfigTriggered` | `0x026a901f` | `0x008F79E9`, (слушают: 1) | неизвестно | — | — | — |
+| `iMsgChaseConfigTriggered` | `0x026a901f` | `0x008F789B`, `0x008F79E9`, (слушают: 1) | неизвестно | — | — | — |
 | `iMsgChaseEnded` | `0x48b4e804` | `0x008FAC51`, (слушают: 1) | нет | — | — | — |
 | `iMsgChaseStarted` | `0x4376068b` | `0x008FB5E7`, (слушают: 4) | нет | — | — | — |
-| `iMsgChaseTimerExpiredWhilePlayerOnFoot` | `0x410122e9` | — | неизвестно | — | — | — |
+| `iMsgChaseTimerExpiredWhilePlayerOnFoot` | `0x410122e9` | `0x008FB9AB` | нет | — | — | — |
 | `iMsgCheckpointDebugRestarting` | `0xc73477c6` | `0x008FC726` | нет | — | — | — |
 | `iMsgCheckpointFailed` | `0xc07d447d` | `0x008FCF46` | нет | `AndEventGate.0` ×1 | — | скрипты Lua (1) |
 | `iMsgCityChanged` | `0xf0a2da91` | `0x00849D88`, (слушают: 1) | нет | — | — | — |
 | `iMsgClosedBusiness` | `0xbf34bb44` | — | неизвестно | `VariableSwitch.0` ×1 | — | — |
 | `iMsgClosedCompound` | `0xea13ef0f` | — | неизвестно | — | — | — |
-| `iMsgControllerConnect` | `0x11ba7456` | — | неизвестно | — | — | — |
-| `iMsgControllerDisconnect` | `0xafbd6750` | — | неизвестно | — | — | — |
-| `iMsgControllerMapModeChange` | `0xfb48bb3b` | — | неизвестно | — | — | — |
+| `iMsgControllerConnect` | `0x11ba7456` | `0x0040F5B5`, `0x0040FEC7`, `0x00410810`, (слушают: 2) | `word` | — | — | — |
+| `iMsgControllerDisconnect` | `0xafbd6750` | `0x00410905`, (слушают: 2) | `word` | — | — | — |
+| `iMsgControllerMapModeChange` | `0xfb48bb3b` | `0x00923313` | нет | — | — | — |
 | `iMsgCornerShot` | `0x11646687` | — | неизвестно | — | — | — |
-| `iMsgCreditsHaveFinished` | `0x0cef0bbc` | — | неизвестно | `MultiManager.0` ×1 | — | — |
+| `iMsgCreditsHaveFinished` | `0x0cef0bbc` | `0x00926055` | нет | `MultiManager.0` ×1 | — | — |
 | `iMsgCrewCsaCommand` | `0x71eef193` | — | неизвестно | `MultiManager.0` ×1 | — | — |
 | `iMsgCrewDeath` | `0x0b423c3b` | — | неизвестно | `VariableSwitch.0` ×1 | — | — |
 | `iMsgCrewDismissed` | `0xfa973990` | `0x009AC4C5` | нет | — | — | — |
-| `iMsgCrewDownButNotDead` | `0xb430bc71` | — | неизвестно | `VariableSwitch.0` ×1 | — | — |
+| `iMsgCrewDownButNotDead` | `0xb430bc71` | `0x0076DDEC` | `object` | `VariableSwitch.0` ×1 | — | — |
 | `iMsgCrewHired` | `0xdd5eff17` | `0x009AC37B` | нет | — | — | — |
 | `iMsgCrewInfoEnterScreen` | `0xd3ecfd7d` | `0x0092646B`, (слушают: 1) | нет | — | — | — |
 | `iMsgCrewInfoExitScreen` | `0x9de07471` | `0x009264E9`, (слушают: 1) | нет | `PlaySound.1` ×1 | — | скрипты Lua (1) |
 | `iMsgCrewRegroup` | `0x27aefc13` | `0x009ACFAF` | `object` | `TestLastDamage.0` ×1 | — | — |
 | `iMsgCrewRegroupHard` | `0x88b8d2fe` | `0x009ACFAF` | `object` | `PlaySound.1` ×1 | — | — |
-| `iMsgCrewWaypointHard` | `0x279df5a5` | — | неизвестно | `PlaySound.1` ×1 | — | — |
-| `iMsgCrewWaypointSoft` | `0x2e41c404` | — | неизвестно | `PlaySound.1` ×1 | — | — |
+| `iMsgCrewWaypointHard` | `0x279df5a5` | `0x009AC99A` | нет | `PlaySound.1` ×1 | — | — |
+| `iMsgCrewWaypointSoft` | `0x2e41c404` | `0x009AC9BF` | нет | `PlaySound.1` ×1 | — | — |
 | `iMsgCrewWaypointSpecialty` | `0x5cc3c644` | `0x009ACCC3` | нет | `PlaySound.1` ×1 | — | — |
 | `iMsgCrouched` | `0xf1ad0c91` | — | неизвестно | — | — | — |
 | `iMsgCSACrewComponentSuccess` | `0xcd1ae300` | `0x007897B2` →1, (слушают: 1) | `object` | — | — | — |
@@ -160,14 +160,14 @@ updated: 2026-12-29
 | `iMsgDisableCrew` | `0xd2510511` | (слушают: 1) | `forward` | — | `MultiManager.17` ×1 | — |
 | `iMsgDisableCrimeManager` | `0xeced072b` | (слушают: 1) | неизвестно | — | `EnterExitTrigger.0` ×4 | — |
 | `iMsgDisableDynamicJobGenerator` | `0xfd0b4be5` | (слушают: 1) | `forward` | — | `MultiManager.3` ×2 | — |
-| `iMsgDisablePlayer` | `0x087a3811` | `0x008A403A`, `0x008AC36F`, `0x008AE194`, (слушают: 1) | нет | — | — | — |
+| `iMsgDisablePlayer` | `0x087a3811` | `0x007E7C0E` →1, `0x008A403A`, `0x008AC36F`, … ещё 1, (слушают: 1) | нет | — | — | — |
 | `iMsgDisableSafehouseTeleport` | `0x78afb0ee` | (слушают: 1) | неизвестно | — | — | — |
 | `iMsgDiscoveryAccomplishment` | `0x8e5a6c39` | (слушают: 1) | нет | — | — | — |
 | `iMsgDismissCrew` | `0xa475ba53` | (слушают: 1) | неизвестно | — | — | — |
 | `iMsgDonControlIsLocked` | `0xff4e0bc6` | (слушают: 1) | неизвестно | — | — | — |
 | `iMsgDonControlIsUnlocked` | `0x67f7a57f` | (слушают: 1) | неизвестно | — | — | — |
 | `iMsgDoRender` | `0x13cfe0b9` | `0x0040E45C`, (слушают: 11) | нет | — | — | — |
-| `iMsgDoRenderFullScreen` | `0x03f7d1b4` | `0x0040E4EF`, (слушают: 7) | неизвестно | — | — | — |
+| `iMsgDoRenderFullScreen` | `0x03f7d1b4` | `0x0040E4EF`, (слушают: 7) | нет | — | — | — |
 | `iMsgDoRenderFullScreenDebug` | `0x779e539f` | — | неизвестно | — | — | — |
 | `iMsgDynamicJobCompleted` | `0x86ed7675` | `0x008E396A` | нет | `MultiManager.0` ×3, `VariableSwitch.0` ×1 | — | — |
 | `iMsgEnableAudioOcclusion` | `0xc1dfd252` | `0x007A3AC4`, (слушают: 1) | нет | — | — | — |
@@ -192,11 +192,11 @@ updated: 2026-12-29
 | `iMsgEnterWallWalk` | `0xb84ccb93` | — | неизвестно | — | — | — |
 | `iMsgEntityDensityPostSpawned` | `0x623ccced` | `0x0083F0C5` →1 | нет | — | — | — |
 | `iMsgEntityDensitySpawned` | `0x7c1b792d` | `0x0083E65F` →1, `0x0083F714` →1 | неизвестно | — | — | — |
-| `iMsgExecutionEnd` | `0x63cf127b` | `0x007B0096` | нет | — | — | — |
-| `iMsgExecutionStart` | `0x53058982` | — | неизвестно | `ExecuteVFX.0` ×1 | — | — |
+| `iMsgExecutionEnd` | `0x63cf127b` | `0x007B0096`, `0x007B3B61` | нет | — | — | — |
+| `iMsgExecutionStart` | `0x53058982` | `0x007B3B20` | нет | `ExecuteVFX.0` ×1 | — | — |
 | `iMsgExitedControllerMap` | `0xf4f98f0b` | `0x0092309B` | нет | — | — | — |
 | `iMsgExitedFrontend` | `0x6e5fef87` | `0x0090F1E7`, `0x00931AE3`, `0x00982514`, … ещё 1, (слушают: 1) | нет | — | — | — |
-| `iMsgExitedMainMenu` | `0xe047f88d` | `0x00931F67` | нет, не прочитано | `PlayAudioStream.1` ×1 | `MessageRelay.1` ×1 | — |
+| `iMsgExitedMainMenu` | `0xe047f88d` | `0x00931F67`, `0x0093607D`, `0x009361A1`, … ещё 1 | нет, не прочитано | `PlayAudioStream.1` ×1 | `MessageRelay.1` ×1 | — |
 | `iMsgExitedPauseMap` | `0xb6dc6a9b` | `0x0097AED9`, (слушают: 4) | нет | `PlaySound.1` ×2 | — | скрипты Lua (2) |
 | `iMsgExitedSelectMenu` | `0x4e80d190` | `0x009741D3`, `0x00985393`, (слушают: 2) | нет | `PlaySound.1` ×1 | — | скрипты Lua (1) |
 | `iMsgExitedYourFamilyMenu` | `0xfbc28a4b` | `0x00980498` | неизвестно | `PlaySound.1` ×2 | — | — |
@@ -206,8 +206,8 @@ updated: 2026-12-29
 | `iMsgF2FCameraActive` | `0x03396e2d` | `0x006CD469` | неизвестно | `AndEventGate.1` ×1, `BoomOperator.3` ×1, `SetAudioMix.0` ×1 | — | скрипты Lua (2) |
 | `iMsgF2FCameraInactive` | `0xec7c3d72` | `0x006CC37A`, `0x006CD4E8` | нет | `MessageRelay.0` ×1, `SetAudioMix.1` ×1 | — | скрипты Lua (2) |
 | `iMsgF2FShotEnd` | `0x0614633f` | `0x006CC3D8`, `0x006CC4F3` | нет | `ExecuteVFX.1` ×18 | — | — |
-| `iMsgF2FSuccessCompletion` | `0x2b5ce93d` | (слушают: 1) | неизвестно | — | — | — |
-| `iMsgFadeComplete` | `0xc78e046d` | `0x0040BADB`, (слушают: 5) | нет | — | — | — |
+| `iMsgF2FSuccessCompletion` | `0x2b5ce93d` | `0x006F8A61` →1, (слушают: 1) | нет | — | — | — |
+| `iMsgFadeComplete` | `0xc78e046d` | `0x0040BADB`, `0x0088EC14`, (слушают: 5) | нет | — | — | — |
 | `iMsgFadeOutDestructible` | `0xe760d702` | `0x008BAA43` ⏱, (слушают: 1) | неизвестно | — | — | — |
 | `iMsgFamilyEliminated` | `0x02460e9e` | `0x008C40DE` | `object` | `AndEventGate.1` ×1, `VariableSwitch.0` ×1 | — | — |
 | `iMsgFamilyMemberPromoted` | `0xad43b83a` | `0x0097F63B` | нет | `PlaySound.1` ×2 | — | — |
@@ -254,7 +254,7 @@ updated: 2026-12-29
 | `iMsgGuardsEnterScreen` | `0x059274fe` | `0x00937E4F` | нет | `PlaySound.1` ×2 | — | — |
 | `iMsgGuardsIncrement` | `0x92e39e69` | `0x00937F9C` | неизвестно | `PlaySound.1` ×2 | — | — |
 | `iMsgGuardsInvalid` | `0x843d2051` | `0x00937FD8` | неизвестно | `AndEventGate.3` ×1, `PlaySound.1` ×1 | — | — |
-| `iMsgHandleStimulus` | `0x47614dda` | `0x006AE0E7`, `0x006AE599`, `0x006BEE03` →1, … ещё 65, (слушают: 2) | нет, `stimulus`, не прочитано | — | — | — |
+| `iMsgHandleStimulus` | `0x47614dda` | `0x006AE0E7`, `0x006AE599`, `0x006BEE03` →1, … ещё 67, (слушают: 2) | нет, `stimulus`, не прочитано | — | — | — |
 | `iMsgHavokManagerTick` | `0xfbd9c4c9` | (слушают: 1) | неизвестно | — | — | — |
 | `iMsgHearCar` | `0x6df92aee` | `0x007D5418`, `0x0085E30E`, `0x0087E461`, (слушают: 1) | неизвестно | — | — | — |
 | `iMsgHearDamage` | `0x1a11aeb5` | `0x006AEC95`, `0x0087B763`, (слушают: 1) | `hear_damage` | — | — | — |
@@ -269,7 +269,7 @@ updated: 2026-12-29
 | `iMsgHostMigrationStart` | `0x58dba2d4` | `0x004BF12E`, (слушают: 2) | нет | — | — | — |
 | `iMsgHudCrewRevivalTimerEnd` | `0xe90798b1` | `0x0093B51C` | неизвестно | `AndEventGate.1` ×1 | — | скрипты Lua (1) |
 | `iMsgHudCrewRevivalTimerFail` | `0x19b49c68` | `0x0093B4FD` | нет | `AndEventGate.2` ×1 | — | скрипты Lua (1) |
-| `iMsgHudCrewRevivalTimerPulse` | `0x3b1fb32f` | — | неизвестно | — | — | — |
+| `iMsgHudCrewRevivalTimerPulse` | `0x3b1fb32f` | `0x0093A2C9` | нет | — | — | — |
 | `iMsgHudCrewRevivalTimerStart` | `0xd2f254b8` | `0x0093CD7D` | нет | `AndEventGate.6` ×1, `PlaySound.1` ×1 | — | — |
 | `iMsgHudDisableCrewUI` | `0x52e4eede` | (слушают: 1) | `forward` | — | `MultiManager.3` ×1 | — |
 | `iMsgHudEnableCrewUI` | `0x844e8777` | (слушают: 1) | `forward` | — | `MultiManager.3` ×1 | — |
@@ -293,7 +293,7 @@ updated: 2026-12-29
 | `iMsgHudVenueAttackHidden` | `0xd7f22862` | `0x0093CAE5` | нет | — | — | — |
 | `iMsgHudVenueAttackShown` | `0x555f8e99` | `0x0093C9DE` | нет | `PlaySound.1` ×1 | — | — |
 | `iMsgIconWheelAppear` | `0x9e49e99f` | `0x00928D31` | нет | — | — | — |
-| `iMsgIconWheelHighlight` | `0x88f6a9ea` | `0x009288D2` | нет | — | — | — |
+| `iMsgIconWheelHighlight` | `0x88f6a9ea` | `0x009288D2`, `0x00928C69` | нет | — | — | — |
 | `iMsgIconWheelSelect` | `0x88276886` | `0x00928993` | нет | — | — | — |
 | `iMsgIGCDisableActor` | `0x2408b3ba` | `0x008439F1` | нет | — | — | — |
 | `iMsgIGCEnableActor` | `0x22e7bd45` | `0x00843A91` | нет | — | — | — |
@@ -307,22 +307,22 @@ updated: 2026-12-29
 | `iMsgLanguageChanged` | `0x3fc74d44` | `0x0060451A`, (слушают: 1) | нет | — | — | — |
 | `iMsgLeanOverEdge` | `0x18b5d8cf` | — | неизвестно | — | — | — |
 | `iMsgLeanOverLedge` | `0xf6149717` | — | неизвестно | — | — | — |
-| `iMsgLoadingScreenStart` | `0xaf398a52` | (слушают: 3) | неизвестно | — | — | — |
+| `iMsgLoadingScreenStart` | `0xaf398a52` | `0x0040B983`, (слушают: 3) | нет | — | — | — |
 | `iMsgLoadingScreenStop` | `0x4b7e2212` | `0x0040B9C8`, `0x0067C1A2`, `0x0067D058`, … ещё 3, (слушают: 3) | нет, не прочитано | — | — | — |
 | `iMsgLocalizedTextDataLoaded` | `0xb7a3af5f` | `0x006031F7`, (слушают: 1) | нет | — | — | — |
 | `iMsgLocalizedTextDataUnloaded` | `0x7c525a18` | `0x006032EF`, (слушают: 1) | неизвестно | — | — | — |
 | `iMsgLocalizedTextLoadCompleted` | `0x5d7894f5` | `0x00605B70`, (слушают: 1) | нет | — | — | — |
 | `iMsgLocalizedTextLoadRequested` | `0xd4bc3738` | `0x00605A55`, (слушают: 1) | нет | — | — | — |
 | `iMsgLockOn` | `0x0c3ce982` | — | неизвестно | `MultiManager.0` ×2, `AndEventGate.0` ×1 | — | — |
-| `iMsgLockPoliceVehicle` | `0x46bea2ab` | — | неизвестно | — | — | — |
+| `iMsgLockPoliceVehicle` | `0x46bea2ab` | `0x00909B56` →1 | нет | — | — | — |
 | `iMsgLongChaseStarted` | `0x634d7f87` | `0x008FAE6D` | нет | `MultiManager.0` ×1 | — | — |
 | `iMsgLuaGetPlayerVenue` | `0x53fcaaf8` | (слушают: 1) | `EARS::Framework::Lua::MsgData* (vtable 0x00E365DC): eight {value, type} pairs from +4, count at +0x44; the answer is one string ("4" at the airfield gate of Havana, empty on the terrace)` | — | — | — |
 | `iMsgLuaGetVenueStats` | `0x974ba9c6` | (слушают: 1) | `EARS::Framework::Lua::MsgData* (vtable 0x00E365DC); the listener appends five values (aud_dons_view_sfx.lua reads sVenueID, sVenueType, sVenueStatus, sCurrentMonopoly, sVenueUnderAttack)` | — | — | — |
 | `iMsgMakePayoutAgain` | `0x16bd0a14` | `0x008DF446` ⏱, (слушают: 1) | нет | — | — | — |
-| `iMsgManagedEntityCancelled` | `0xda3547a7` | `0x008D0136` →1, `0x008ECF9B` →1 | нет | — | — | — |
-| `iMsgManagedEntityCreated` | `0x71dc45de` | `0x008D00AA` →1, `0x008EBF4D` →1, `0x008EEA3A` →1, … ещё 2, (слушают: 1) | нет, не прочитано | — | — | — |
+| `iMsgManagedEntityCancelled` | `0xda3547a7` | `0x00790697` →1, `0x008110FF` →1, `0x008D0136` →1, … ещё 4 | нет, не прочитано | — | — | — |
+| `iMsgManagedEntityCreated` | `0x71dc45de` | `0x00790ED9` →1, `0x0081109B` →1, `0x008110B1` →1, … ещё 5, (слушают: 1) | нет, не прочитано | — | — | — |
 | `iMsgManagedEntityIsStillNeeded` | `0xc6566f09` | `0x008F0C9C` →1 | неизвестно | — | — | — |
-| `iMsgManagedEntityPostSpawn` | `0x90f492d1` | `0x008D00DE` →1, `0x008EBFA8` →1, `0x008F0245` →1, … ещё 1 | нет, не прочитано | — | — | — |
+| `iMsgManagedEntityPostSpawn` | `0x90f492d1` | `0x00790F8F` →1, `0x0081101F` →1, `0x008D00DE` →1, … ещё 8 | нет, не прочитано | — | — | — |
 | `iMsgManualSaveDisable` | `0x53c20f0d` | (слушают: 1) | `forward`, `object` | — | `MultiManager.5` ×83, `MultiManager.7` ×19, `MultiManager.9` ×3, и ещё 4 | — |
 | `iMsgManualSaveEnable` | `0xfa5f681e` | (слушают: 1) | `forward`, `object` | — | `AndEventGate.4` ×2, `MultiManager.11` ×1, `MultiManager.13` ×1, и ещё 1 | — |
 | `iMsgMapWaypointAdd` | `0x1297053c` | `0x00979FA4` | неизвестно | `PlaySound.1` ×1 | — | — |
@@ -330,13 +330,13 @@ updated: 2026-12-29
 | `iMsgMeleeAttackAny` | `0x505af068` | — | неизвестно | — | — | — |
 | `iMsgMenuFoldAway` | `0x89a50e66` | `0x00956FDC` | нет | `PlaySound.1` ×2 | — | — |
 | `iMsgMenuFoldOut` | `0xe9fa7f76` | `0x00956EDD` | нет | `PlaySound.1` ×2 | — | — |
-| `iMsgMenuInvalid` | `0x706ffc00` | `0x00973E39`, `0x009747F9`, `0x00974BF9`, … ещё 3 | нет | `AndEventGate.1` ×1, `PlaySound.1` ×1 | — | — |
-| `iMsgMenuMoveLeftRight` | `0xd526760d` | `0x00924414`, `0x00957864`, `0x00987E35` | нет | `PlaySound.1` ×2 | — | — |
-| `iMsgMenuMoveUpDown` | `0x93935fe5` | `0x0090EE80`, `0x00910B8B`, `0x00923676`, … ещё 42 | нет, не прочитано | `PlaySound.1` ×2 | — | — |
-| `iMsgMenuSelect` | `0x8ae2e733` | `0x00913124`, `0x0093119C`, `0x00937445`, … ещё 8 | нет | `PlaySound.1` ×2 | — | — |
-| `iMsgMerchantNPCH2HDamagedByPlayer` | `0x51f58690` | — | неизвестно | — | — | — |
+| `iMsgMenuInvalid` | `0x706ffc00` | `0x00957C04`, `0x00973E39`, `0x009747F9`, … ещё 4 | нет | `AndEventGate.1` ×1, `PlaySound.1` ×1 | — | — |
+| `iMsgMenuMoveLeftRight` | `0xd526760d` | `0x00924414`, `0x00957864`, `0x009579ED`, … ещё 1 | нет | `PlaySound.1` ×2 | — | — |
+| `iMsgMenuMoveUpDown` | `0x93935fe5` | `0x0090EE80`, `0x00910B8B`, `0x00923676`, … ещё 44 | нет, не прочитано | `PlaySound.1` ×2 | — | — |
+| `iMsgMenuSelect` | `0x8ae2e733` | `0x0090FF79`, `0x00913124`, `0x009170EF`, … ещё 50 | нет | `PlaySound.1` ×2 | — | — |
+| `iMsgMerchantNPCH2HDamagedByPlayer` | `0x51f58690` | `0x007369A2`, `0x007B368F` | нет | — | — | — |
 | `iMsgMinorAccomplishment` | `0xc5d426be` | (слушают: 1) | нет | — | — | — |
-| `iMsgMobDefenderFromPlayerArrival` | `0xcb56dd23` | `0x0088109C` | нет | `VariableSwitch.0` ×1 | — | — |
+| `iMsgMobDefenderFromPlayerArrival` | `0xcb56dd23` | `0x006BF193`, `0x0088109C` | нет | `VariableSwitch.0` ×1 | — | — |
 | `iMsgMobFaceSaveRestored` | `0x80c150b8` | `0x009BED68` | нет | — | — | — |
 | `iMsgMovieEnded` | `0xfe92f422` | `0x004B3E6B`, (слушают: 2) | неизвестно | — | — | — |
 | `iMsgMoviePlayerEnded` | `0x5c512bc1` | `0x004B445B`, (слушают: 1) | нет | — | — | — |
@@ -349,7 +349,7 @@ updated: 2026-12-29
 | `iMsgMultiplayerGameEnd` | `0x553b2327` | `0x004BF65F` | нет | — | — | — |
 | `iMsgMultiplayerGameStart` | `0x841c042e` | `0x004BF595` | нет | — | — | — |
 | `iMsgMultiplayerHeadshot` | `0x52e734fc` | — | неизвестно | `EventAdaptor.0` ×23 | — | — |
-| `iMsgMultiplayerHeal` | `0x4bc2490a` | — | неизвестно | `EventAdaptor.0` ×31 | — | — |
+| `iMsgMultiplayerHeal` | `0x4bc2490a` | `0x008A6A2B` | `object` | `EventAdaptor.0` ×31 | — | — |
 | `iMsgMultiplayerKill` | `0xd959fc00` | — | неизвестно | `EventAdaptor.0` ×16 | — | — |
 | `iMsgMultiplayerPostSpawnDelayExpired` | `0x2f85003b` | `0x007A6911` ⏱, (слушают: 1) | нет | — | — | — |
 | `iMsgMultiplayerRoundCompleted` | `0x22a2793f` | `0x008AC3F8`, (слушают: 2) | нет | — | — | — |
@@ -366,21 +366,21 @@ updated: 2026-12-29
 | `iMsgNewCheckpointRestarted` | `0x7fdfca9e` | `0x008FC777` | нет | — | — | — |
 | `iMsgNewCheckpointStarted` | `0x68a9a5d1` | `0x008FC793` | неизвестно | — | — | — |
 | `iMsgNoIntelToReveal` | `0xf8643e25` | `0x008FF1F0` | нет | `JobReward.13` ×1, `UIFanfare.0` ×1 | — | — |
-| `iMsgNotifyCopPatrolCarOfPlayerCrime` | `0x46c1d295` | `0x007A4B02`, `0x00876A83`, (слушают: 1) | нет | — | — | — |
+| `iMsgNotifyCopPatrolCarOfPlayerCrime` | `0x46c1d295` | `0x00737221`, `0x007372C8`, `0x007A4B02`, … ещё 1, (слушают: 1) | нет | — | — | — |
 | `iMsgNotifyDeleteEntity` | `0x64dd372f` | — | неизвестно | — | — | — |
-| `iMsgNpcCower` | `0xac1b474f` | — | неизвестно | — | — | — |
-| `iMsgNpcFlee` | `0xc4dc712f` | — | неизвестно | — | — | — |
+| `iMsgNpcCower` | `0xac1b474f` | `0x0078172D` | нет | — | — | — |
+| `iMsgNpcFlee` | `0xc4dc712f` | `0x0078174D` | нет | — | — | — |
 | `iMsgNpcRequesterLoaded` | `0x1de423d8` | `0x006BD48A`, (слушают: 1) | `object` | — | — | — |
-| `iMsgNpcUsePhone` | `0xa96a88f0` | (слушают: 1) | неизвестно | — | — | — |
-| `iMsgOccupantsDeSpawned` | `0x1a1b095b` | — | неизвестно | — | — | — |
-| `iMsgOccupantsSpawned` | `0xaf7d319c` | — | неизвестно | — | — | — |
-| `iMsgOccupantsToldToExit` | `0x377be44a` | — | неизвестно | — | — | — |
-| `iMsgOnDeleteEntity` | `0x81176265` | `0x004083F5`, (слушают: 2) | неизвестно | — | — | — |
+| `iMsgNpcUsePhone` | `0xa96a88f0` | `0x0072D935`, (слушают: 1) | `object` | — | — | — |
+| `iMsgOccupantsDeSpawned` | `0x1a1b095b` | `0x0087DC55` →1 | нет | — | — | — |
+| `iMsgOccupantsSpawned` | `0xaf7d319c` | `0x0087DC55` →1 | нет | — | — | — |
+| `iMsgOccupantsToldToExit` | `0x377be44a` | `0x0087B8D6` →1 | нет | — | — | — |
+| `iMsgOnDeleteEntity` | `0x81176265` | `0x004083F5`, (слушают: 2) | `listener` | — | — | — |
 | `iMsgOpenDoor` | `0x62fc5ed0` | — | неизвестно | — | — | — |
 | `iMsgPauseAllTrafficManagers` | `0x03970ce0` | `0x009792B2`, (слушают: 1) | нет | — | — | — |
-| `iMsgPausedPostTick` | `0xfeb20be3` | (слушают: 4) | неизвестно | — | — | — |
-| `iMsgPausedPreTick` | `0xcce2dc3a` | — | неизвестно | — | — | — |
-| `iMsgPausedTick` | `0x177b48a3` | — | неизвестно | — | — | — |
+| `iMsgPausedPostTick` | `0xfeb20be3` | `0x0040EC18`, (слушают: 4) | нет | — | — | — |
+| `iMsgPausedPreTick` | `0xcce2dc3a` | `0x0040EBD5` | нет | — | — | — |
+| `iMsgPausedTick` | `0x177b48a3` | `0x0040EC07`, (слушают: 12) | `word` | — | — | — |
 | `iMsgPauseInGameVideo` | `0x8dbc8606` | `0x008F11CB`, (слушают: 1) | неизвестно | — | — | — |
 | `iMsgPauseMapBuildingDeSelected` | `0xbf4894ce` | `0x0097A363` | неизвестно | — | — | — |
 | `iMsgPauseMapBuildingSelected` | `0xc0d466cd` | `0x0097A3DD` | неизвестно | — | — | — |
@@ -396,13 +396,13 @@ updated: 2026-12-29
 | `iMsgPlayerControlDisable` | `0x496dbce4` | `0x0097412E`, (слушают: 1) | `forward`, нет | — | `MultiManager.3` ×1, `MultiManager.5` ×1 | — |
 | `iMsgPlayerControlEnable` | `0xa737d487` | `0x00974208`, (слушают: 1) | `forward`, нет | — | `MultiManager.3` ×1, `MultiManager.7` ×1 | — |
 | `iMsgPlayerDeath` | `0x3fb48d3b` | — | неизвестно | `AndEventGate.1` ×7, `MultiManager.0` ×2, `ExecuteVFX.0` ×1, и ещё 1 | — | — |
-| `iMsgPlayerDeathBloodSplatter` | `0x44874f9e` | — | неизвестно | `AndEventGate.1` ×1 | — | скрипты Lua (1) |
-| `iMsgPlayerDeathExplosion` | `0x126c8d5a` | — | неизвестно | `AndEventGate.2` ×1 | — | скрипты Lua (1) |
+| `iMsgPlayerDeathBloodSplatter` | `0x44874f9e` | `0x007A3CEB` | `object` | `AndEventGate.1` ×1 | — | скрипты Lua (1) |
+| `iMsgPlayerDeathExplosion` | `0x126c8d5a` | `0x007A3CEB` | `object` | `AndEventGate.2` ×1 | — | скрипты Lua (1) |
 | `iMsgPlayerEarnedMoneyFromBank` | `0x1d2ed0b6` | — | неизвестно | `VariableSwitch.0` ×1 | — | — |
-| `iMsgPlayerEnteredBuilding` | `0xab3ec8f2` | `0x00839A24`, (слушают: 3) | нет | `SetAudioMix.0` ×1 | — | скрипты Lua (2) |
+| `iMsgPlayerEnteredBuilding` | `0xab3ec8f2` | `0x007A65E0`, `0x00839A24`, (слушают: 3) | нет | `SetAudioMix.0` ×1 | — | скрипты Lua (2) |
 | `iMsgPlayerEnteredCar` | `0x21e8ae16` | — | неизвестно | `VariableSwitch.0` ×2 | — | — |
 | `iMsgPlayerEnteringBank` | `0xd3f5ea3f` | — | неизвестно | `VariableSwitch.0` ×1 | — | — |
-| `iMsgPlayerExitedBuilding` | `0x97e54eca` | `0x00839A24`, (слушают: 3) | нет | `SetAudioMix.1` ×1 | — | скрипты Lua (2) |
+| `iMsgPlayerExitedBuilding` | `0x97e54eca` | `0x007A65AF`, `0x00839A24`, (слушают: 3) | нет | `SetAudioMix.1` ×1 | — | скрипты Lua (2) |
 | `iMsgPlayerExitVehicle` | `0xf026e675` | `0x0087CE81` | нет | `MessageRelay.0` ×1, `MultiManager.0` ×1, `SetAudioMix.1` ×1 | — | скрипты Lua (4) |
 | `iMsgPlayerFatherModelAttach` | `0x6565b2d9` | (слушают: 1) | неизвестно | — | — | — |
 | `iMsgPlayerFatherModelRemove` | `0xa4c6bf78` | (слушают: 1) | неизвестно | — | — | — |
@@ -413,44 +413,44 @@ updated: 2026-12-29
 | `iMsgPlayerMovedOutsideToInside` | `0x7c291142` | `0x007A9EC3` | нет | `EnableDisableStreams.0` ×2 | — | — |
 | `iMsgPlayerPhoneEnd` | `0x2e254e06` | `0x008D9A2C` | нет | `SetAudioMix.1` ×1 | — | — |
 | `iMsgPlayerPhoneStart` | `0xa460af8d` | `0x008D9931` | нет | `SetAudioMix.0` ×1 | — | — |
-| `iMsgPlayerReset` | `0xff6fd2b6` | (слушают: 11) | неизвестно | `MultiManager.0` ×1 | — | — |
+| `iMsgPlayerReset` | `0xff6fd2b6` | `0x007DC6F9`, (слушают: 11) | нет | `MultiManager.0` ×1 | — | — |
 | `iMsgPlayerTargetingComputed` | `0x5ccdd8a5` | `0x008D35C7`, (слушают: 2) | нет | — | — | — |
 | `iMsgPlayerTaxiCallComplete` | `0xe0f3002e` | — | неизвестно | — | — | — |
-| `iMsgPlayerTeleportControlEnabled` | `0xbc534388` | — | неизвестно | `AndEventGate.1` ×132, `AndEventGate.0` ×21, `MultiManager.0` ×2, и ещё 2 | — | — |
-| `iMsgPlayerTeleportDoneExceptFade` | `0xc653551b` | (слушают: 1) | неизвестно | `AndEventGate.1` ×2, `SetAudioMix.1` ×1 | — | — |
+| `iMsgPlayerTeleportControlEnabled` | `0xbc534388` | `0x007DC9E8` | нет | `AndEventGate.1` ×132, `AndEventGate.0` ×21, `MultiManager.0` ×2, и ещё 2 | — | — |
+| `iMsgPlayerTeleportDoneExceptFade` | `0xc653551b` | `0x007DC921`, (слушают: 1) | нет | `AndEventGate.1` ×2, `SetAudioMix.1` ×1 | — | — |
 | `iMsgPlayerUsedItem` | `0xcdd3ad29` | `0x007A4B1E` | нет | — | — | — |
 | `iMsgPlayerVehicleExplode` | `0x1eb3bf8e` | `0x0087C569` | нет | — | — | — |
 | `iMsgPlayerVenueBombed` | `0x731c5997` | `0x008C60FB` | нет | — | — | — |
-| `iMsgPlayerVenueUnderAttackEnded` | `0xf876cc70` | — | неизвестно | `AndEventGate.0` ×1, `MultiManager.0` ×1, `PhoneMessage.1` ×1, и ещё 1 | — | — |
+| `iMsgPlayerVenueUnderAttackEnded` | `0xf876cc70` | `0x006B439D` | нет | `AndEventGate.0` ×1, `MultiManager.0` ×1, `PhoneMessage.1` ×1, и ещё 1 | — | — |
 | `iMsgPlayerVenueUnderAttackStarted` | `0x9db474f7` | `0x006B4067` | нет | `MultiRemoveTarget.0` ×2, `MultiManager.0` ×1, `PhoneMessage.0` ×1, и ещё 1 | — | — |
 | `iMsgPoliceBribed` | `0x673fa1be` | `0x0072F336`, (слушают: 1) | нет | — | — | — |
 | `iMsgPoliceResponse` | `0x19487fd7` | — | неизвестно | `VariableSwitch.0` ×1 | — | — |
-| `iMsgPopupAccept` | `0x41d435fc` | `0x00982F80` | нет | `PlaySound.1` ×2 | — | — |
+| `iMsgPopupAccept` | `0x41d435fc` | `0x00982F80`, `0x009830BC` | нет | `PlaySound.1` ×2 | — | — |
 | `iMsgPopupBack` | `0x854a47bb` | — | неизвестно | `PlaySound.1` ×2 | — | — |
 | `iMsgPopupEnterScreen` | `0x8d8d5730` | `0x009820C8` | нет | `PlaySound.1` ×2 | — | — |
 | `iMsgPopupHideMessageBox` | `0xffd0823a` | `0x00982D7D` | нет | `PlaySound.1` ×2 | — | — |
-| `iMsgPopupInvalid` | `0x5ce17483` | `0x00982184`, `0x00982FAF` | нет | `AndEventGate.2` ×1, `PlaySound.1` ×1 | — | — |
+| `iMsgPopupInvalid` | `0x5ce17483` | `0x00982184`, `0x00982FAF`, `0x009830F4` | нет | `AndEventGate.2` ×1, `PlaySound.1` ×1 | — | — |
 | `iMsgPopupMoveUpDown` | `0xccb8b9a2` | `0x00982158`, `0x009826DD`, `0x0098278B` | нет, не прочитано | `PlaySound.1` ×2 | — | — |
 | `iMsgPopupShowMessageBox` | `0xe5b7aa35` | `0x00982209` | нет | `PlaySound.1` ×2 | — | — |
 | `iMsgPostNetworkUpdate` | `0xf3cf385f` | `0x00453F61`, (слушают: 2) | нет | — | — | — |
 | `iMsgPostPresentationThreadCommandDispatch` | `0x9dc10c89` | `0x0068BBB8`, (слушают: 1) | нет | — | — | — |
 | `iMsgPostScoreboardUpdate` | `0x0ef23135` | `0x004BB172`, (слушают: 2) | неизвестно | — | — | — |
 | `iMsgPostSimulation` | `0xc2db6e5f` | `0x0068BD0B`, (слушают: 1) | нет | — | — | — |
-| `iMsgPostSpawnInitialize` | `0x97616e13` | `0x004464A5` →1, `0x00855DD1` →1, `0x00855DED` →1, … ещё 1, (слушают: 64) | нет | — | — | — |
+| `iMsgPostSpawnInitialize` | `0x97616e13` | `0x004464A5` →1, `0x00482B7F` →1, `0x00855DD1` →1, … ещё 3, (слушают: 64) | нет | — | — | — |
 | `iMsgPreNetworkUpdate` | `0x0ac55a6c` | `0x00453F24`, (слушают: 1) | нет | — | — | — |
 | `iMsgPrePresentationThreadCommandDispatch` | `0xa5d34d96` | `0x0068BB78` | нет | — | — | — |
 | `iMsgPreRender` | `0x3cc7dca1` | `0x0040E335`, (слушают: 8) | нет | — | — | — |
 | `iMsgPreScoreboardUpdate` | `0x550e28e8` | `0x004BB144`, (слушают: 2) | неизвестно | — | — | — |
-| `iMsgPreShowRaster` | `0x5f9b83e5` | `0x0040E532`, (слушают: 4) | неизвестно | — | — | — |
-| `iMsgPressureAboveSubmissionZone` | `0x67912b98` | — | неизвестно | `MultiManager.0` ×2, `MultiRemoveTarget.0` ×1 | — | — |
-| `iMsgPressureAdded` | `0x33420c63` | — | неизвестно | `PlaySound.1` ×1 | — | — |
-| `iMsgPressureInSubmissionZone` | `0xc06f483a` | `0x007CC254` | нет | `AndEventGate.0` ×4, `MultiManager.0` ×2 | — | — |
-| `iMsgPressureMoneyAdded` | `0xf454719d` | — | неизвестно | `PlaySound.1` ×1 | — | — |
-| `iMsgPressureNearSubmissionZone` | `0x249e2d3d` | — | неизвестно | — | — | — |
-| `iMsgPressurePlayerBreakingDestructibles` | `0xe5b74f4a` | — | неизвестно | `MultiManager.0` ×6, `InterestingObject.2` ×2, `TestBuildingOwnership.2` ×1 | — | — |
+| `iMsgPreShowRaster` | `0x5f9b83e5` | `0x0040E532`, (слушают: 4) | нет | — | — | — |
+| `iMsgPressureAboveSubmissionZone` | `0x67912b98` | `0x0078B770` | `object` | `MultiManager.0` ×2, `MultiRemoveTarget.0` ×1 | — | — |
+| `iMsgPressureAdded` | `0x33420c63` | `0x0093B9F8` | нет | `PlaySound.1` ×1 | — | — |
+| `iMsgPressureInSubmissionZone` | `0xc06f483a` | `0x0078B741`, `0x007CC254` | нет, `object` | `AndEventGate.0` ×4, `MultiManager.0` ×2 | — | — |
+| `iMsgPressureMoneyAdded` | `0xf454719d` | `0x0093BAA6` | нет | `PlaySound.1` ×1 | — | — |
+| `iMsgPressureNearSubmissionZone` | `0x249e2d3d` | `0x0078B6B2` | `object` | — | — | — |
+| `iMsgPressurePlayerBreakingDestructibles` | `0xe5b74f4a` | `0x006AEAE5` | нет | `MultiManager.0` ×6, `InterestingObject.2` ×2, `TestBuildingOwnership.2` ×1 | — | — |
 | `iMsgPullOutGun` | `0x5e365c6f` | — | неизвестно | `MultiManager.0` ×1, `UIHudTutorial.1` ×1 | — | — |
-| `iMsgPummelEnd` | `0x0befefd7` | `0x007B0068` | нет | — | — | — |
-| `iMsgPummelStart` | `0xebd578de` | — | неизвестно | — | — | — |
+| `iMsgPummelEnd` | `0x0befefd7` | `0x007B0068`, `0x007B3ADF` | нет | — | — | — |
+| `iMsgPummelStart` | `0xebd578de` | `0x007B3A9E` | нет | — | — | — |
 | `iMsgQuickAttackCombo` | `0x77138d71` | — | неизвестно | — | — | — |
 | `iMsgRadioDecrementController` | `0xea00ee2c` | `0x0085E39B` | нет | `MultiManager.0` ×1 | — | — |
 | `iMsgRadioIncrementController` | `0xbc834de8` | `0x0085E3D8` | нет | `MultiManager.0` ×1 | — | — |
@@ -463,34 +463,34 @@ updated: 2026-12-29
 | `iMsgRetryEntityProxy` | `0x91113e9b` | — | неизвестно | — | — | — |
 | `iMsgRevealRandomIntel` | `0x1d28c86e` | (слушают: 1) | нет | — | — | — |
 | `iMsgReverseTrigger` | `0xb469f22e` | `0x004C1FB8` ⏱, `0x004C1FF8` →1 | нет, `object` | — | — | — |
-| `iMsgReviveAndTeleportPlayer` | `0xaac009d6` | `0x008AE2F3`, (слушают: 1) | нет | — | — | — |
-| `iMsgRunningPostTick` | `0xc6d366a4` | (слушают: 26) | неизвестно | — | — | — |
-| `iMsgRunningPreTick` | `0x8f79c139` | (слушают: 8) | неизвестно | — | — | — |
-| `iMsgRunningTick` | `0x89040464` | (слушают: 96) | неизвестно | — | — | — |
+| `iMsgReviveAndTeleportPlayer` | `0xaac009d6` | `0x0079DE59` →1, `0x008AE2F3`, (слушают: 1) | нет | — | — | — |
+| `iMsgRunningPostTick` | `0xc6d366a4` | `0x0040EC18`, (слушают: 26) | нет | — | — | — |
+| `iMsgRunningPreTick` | `0x8f79c139` | `0x0040EBD5`, (слушают: 8) | нет | — | — | — |
+| `iMsgRunningTick` | `0x89040464` | `0x0040EC07`, (слушают: 96) | `word` | — | — | — |
 | `iMsgSafehouseSetPlayerOwned` | `0x1a03e73d` | `0x008DD36F` | неизвестно | — | — | — |
 | `iMsgSavePointPersistableRestore` | `0x8963b69b` | — | неизвестно | — | — | — |
 | `iMsgScoreBoardEventUpdate` | `0xbf8c7837` | `0x00895CBA`, `0x008A6924`, `0x008A6CEF`, … ещё 4, (слушают: 2) | `score_event`, `score_event_base`, не прочитано | — | — | — |
 | `iMsgScoreDocumentLoaded` | `0xc8ed8c5a` | `0x008947CF` | неизвестно | — | — | — |
 | `iMsgSeeCarBombPlanted` | `0x495334ef` | `0x007DDA22` | нет | — | — | — |
 | `iMsgSeeDeath` | `0x3bd62919` | `0x00733189`, (слушают: 1) | `see_death` | — | — | — |
-| `iMsgSelectslotBottom` | `0xd840643d` | (слушают: 1) | неизвестно | — | — | — |
-| `iMsgSelectslotBottomLeft` | `0xefb14f44` | (слушают: 1) | неизвестно | — | — | — |
-| `iMsgSelectslotBottomRight` | `0x9dfe0bbf` | (слушают: 1) | неизвестно | — | — | — |
-| `iMsgSelectslotLeft` | `0xdcc4e0f9` | (слушают: 1) | неизвестно | — | — | — |
-| `iMsgSelectslotNone` | `0x3ec71f6a` | (слушают: 1) | неизвестно | — | — | — |
-| `iMsgSelectslotPadDown` | `0xf4d86b83` | (слушают: 1) | неизвестно | — | — | — |
-| `iMsgSelectslotPadRight` | `0x44a2c9bb` | (слушают: 1) | неизвестно | — | — | — |
-| `iMsgSelectslotPadUp` | `0x8a0777fc` | (слушают: 1) | неизвестно | — | — | — |
-| `iMsgSelectslotRight` | `0x8783e74a` | (слушают: 1) | неизвестно | — | — | — |
-| `iMsgSelectslotTop` | `0x4ddc2cc3` | (слушают: 1) | неизвестно | — | — | — |
-| `iMsgSelectslotTopLeft` | `0x223ed1ca` | (слушают: 1) | неизвестно | — | — | — |
-| `iMsgSelectslotTopRight` | `0x91572ab9` | (слушают: 1) | неизвестно | — | — | — |
+| `iMsgSelectslotBottom` | `0xd840643d` | `0x0092859D`, (слушают: 1) | нет | — | — | — |
+| `iMsgSelectslotBottomLeft` | `0xefb14f44` | `0x0092854D`, (слушают: 1) | нет | — | — | — |
+| `iMsgSelectslotBottomRight` | `0x9dfe0bbf` | `0x0092858D`, (слушают: 1) | нет | — | — | — |
+| `iMsgSelectslotLeft` | `0xdcc4e0f9` | `0x009284FD`, (слушают: 1) | нет | — | — | — |
+| `iMsgSelectslotNone` | `0x3ec71f6a` | `0x009284ED`, (слушают: 1) | нет | — | — | — |
+| `iMsgSelectslotPadDown` | `0xf4d86b83` | `0x0092856D`, (слушают: 1) | нет | — | — | — |
+| `iMsgSelectslotPadRight` | `0x44a2c9bb` | `0x0092857D`, (слушают: 1) | нет | — | — | — |
+| `iMsgSelectslotPadUp` | `0x8a0777fc` | `0x0092855D`, (слушают: 1) | нет | — | — | — |
+| `iMsgSelectslotRight` | `0x8783e74a` | `0x0092853D`, (слушают: 1) | нет | — | — | — |
+| `iMsgSelectslotTop` | `0x4ddc2cc3` | `0x0092852D`, (слушают: 1) | нет | — | — | — |
+| `iMsgSelectslotTopLeft` | `0x223ed1ca` | `0x0092850D`, (слушают: 1) | нет | — | — | — |
+| `iMsgSelectslotTopRight` | `0x91572ab9` | `0x0092851D`, (слушают: 1) | нет | — | — | — |
 | `iMsgSentientEnterVehicle` | `0x3de860a6` | `0x00877E06`, (слушают: 2) | не прочитано, `vehicle_event` | — | — | — |
 | `iMsgSentientExitedVehicle` | `0xb10a9add` | `0x00877FA6`, (слушают: 1) | не прочитано, `vehicle_event` | — | — | — |
 | `iMsgSentientExitVehicle` | `0x4fa22ddc` | `0x00877ED6`, (слушают: 2) | не прочитано, `vehicle_event` | — | — | — |
 | `iMsgSentientScoreboardRegistrationNotice` | `0x390e0517` | `0x008AF96B`, (слушают: 1) | нет | — | — | — |
 | `iMsgSequenceInstanceCreate` | `0x38ffa08a` | `0x00848661` | нет | — | — | — |
-| `iMsgSequenceInstanceReady` | `0xa0e8c0b5` | — | неизвестно | — | — | — |
+| `iMsgSequenceInstanceReady` | `0xa0e8c0b5` | `0x008475D3` | нет | — | — | — |
 | `iMsgSetChaseComplete` | `0x9a44d13d` | `0x008FACFE`, (слушают: 1) | нет | — | — | — |
 | `iMsgSetChaseDisable` | `0xd92085a4` | (слушают: 1) | неизвестно | — | — | — |
 | `iMsgSetChaseEnable` | `0xf286dbc7` | (слушают: 1) | неизвестно | — | — | — |
@@ -508,7 +508,7 @@ updated: 2026-12-29
 | `iMsgSetPlayerUseSixthBribeProp` | `0xa7e3a3e5` | (слушают: 1) | неизвестно | — | — | — |
 | `iMsgSetPlayerUseThirdBribeProp` | `0xf6b16cf4` | (слушают: 1) | неизвестно | — | — | — |
 | `iMsgSetPoliceLightOff` | `0xa07389c1` | (слушают: 1) | неизвестно | — | — | — |
-| `iMsgSetPoliceLightOn` | `0x82cd6fed` | (слушают: 1) | `object` | — | `TriggerAuto.0` ×1 | — |
+| `iMsgSetPoliceLightOn` | `0x82cd6fed` | `0x00909B49` →1, (слушают: 1) | нет, `object` | — | `TriggerAuto.0` ×1 | — |
 | `iMsgSetRunningMode` | `0xf94e0d98` | `0x0040E9C0`, (слушают: 4) | нет | `SetAudioMix.1` ×1 | — | — |
 | `iMsgSetVehicleSirenOff` | `0x1737ffcc` | (слушают: 1) | неизвестно | — | — | — |
 | `iMsgSetVehicleSirenOn` | `0xe4d3c722` | (слушают: 1) | неизвестно | — | — | — |
@@ -519,7 +519,7 @@ updated: 2026-12-29
 | `iMsgSingleJabAttack` | `0xcd9c5e13` | — | неизвестно | — | — | — |
 | `iMsgSinglePowerAttack` | `0xd5b3a4ed` | — | неизвестно | — | — | — |
 | `iMsgSingleQuickAttack` | `0xb79cb2d5` | — | неизвестно | — | — | — |
-| `iMsgStartCredits` | `0x8f3740f0` | — | `forward` | — | `MultiManager.3` ×1 | — |
+| `iMsgStartCredits` | `0x8f3740f0` | (слушают: 1) | `forward` | — | `MultiManager.3` ×1 | — |
 | `iMsgStartInitialMobfaceScreen` | `0x19711e0f` | (слушают: 1) | `object` | `PlayAudioStream.0` ×1, `SetAudioMix.0` ×1 | `Checkpoint.8` ×1 | — |
 | `iMsgStartRainFadeIn` | `0x511f1adf` | `0x008366E3`, `0x00837810`, `0x008378B5`, … ещё 1 | неизвестно | — | — | — |
 | `iMsgStartRainFadeInTOD` | `0x28525e8a` | `0x008377BD`, `0x00837836`, `0x008378DF`, … ещё 1 | неизвестно | — | — | — |
@@ -531,36 +531,36 @@ updated: 2026-12-29
 | `iMsgStopSystem` | `0x2134aa49` | — | неизвестно | — | — | — |
 | `iMsgStopWaitingForControllerAttach` | `0xba4b8c57` | `0x0068C5CF`, `0x0068CE32`, (слушают: 3) | нет | — | — | — |
 | `iMsgStoreEntity` | `0x58f30cac` | `0x0043D2AB`, (слушают: 5) | нет | — | — | — |
-| `iMsgStreamAllDispatched` | `0x3eb73b82` | (слушают: 4) | неизвестно | — | — | — |
-| `iMsgStreamBeginLoad` | `0xc2010fb7` | (слушают: 2) | неизвестно | — | — | — |
-| `iMsgStreamBeginUnload` | `0x17c06b70` | (слушают: 6) | неизвестно | — | — | — |
-| `iMsgStreamCancel` | `0x52fe38f2` | (слушают: 4) | неизвестно | — | — | — |
-| `iMsgStreamExplicitDecRef` | `0xf5209cdd` | — | неизвестно | — | — | — |
+| `iMsgStreamAllDispatched` | `0x3eb73b82` | `0x00402E70`, `0x00405C0A`, `0x00405C64`, (слушают: 4) | `stream_event` | — | — | — |
+| `iMsgStreamBeginLoad` | `0xc2010fb7` | `0x004052DB`, (слушают: 2) | `stream_event` | — | — | — |
+| `iMsgStreamBeginUnload` | `0x17c06b70` | `0x00405495`, (слушают: 6) | `stream_event` | — | — | — |
+| `iMsgStreamCancel` | `0x52fe38f2` | `0x004049B5`, (слушают: 4) | `stream_event` | — | — | — |
+| `iMsgStreamExplicitDecRef` | `0xf5209cdd` | `0x00404908` | `stream_event` | — | — | — |
 | `iMsgStreamHidden` | `0x1078ff42` | `0x00449B0E`, `0x00449B5B`, (слушают: 3) | неизвестно | — | — | — |
 | `iMsgStreamIdle` | `0x3f4017ac` | `0x00403583`, `0x0040562D`, (слушают: 1) | нет | — | — | — |
-| `iMsgStreamLoadComplete` | `0xea81a037` | (слушают: 3) | неизвестно | — | — | — |
+| `iMsgStreamLoadComplete` | `0xea81a037` | `0x00405B42`, (слушают: 3) | `stream_event` | — | — | — |
 | `iMsgStreamManagerBeginUnload` | `0xc4229253` | `0x00405465`, (слушают: 2) | нет | — | — | — |
 | `iMsgStreamManagerUnloadComplete` | `0x371329cd` | `0x0040555C`, (слушают: 2) | неизвестно | — | — | — |
-| `iMsgStreamSetCommandComplete` | `0xbc997dfa` | — | неизвестно | — | — | — |
+| `iMsgStreamSetCommandComplete` | `0xbc997dfa` | `0x0047FDC4` | нет | — | — | — |
 | `iMsgStreamSetLoadCancel` | `0x947fe70a` | `0x0045170A`, (слушают: 1) | неизвестно | — | — | — |
 | `iMsgStreamSetLoadComplete` | `0x5fc7e489` | `0x00451D93`, `0x00452285`, `0x008FC083` ⏱, (слушают: 2) | нет, не прочитано | — | — | — |
-| `iMsgStreamSetLoadStarted` | `0xc8bf4a91` | — | неизвестно | — | — | — |
-| `iMsgStreamUnloadComplete` | `0xb56db670` | (слушают: 2) | неизвестно | — | — | — |
-| `iMsgStreamUnloading` | `0xf24ba6ab` | (слушают: 4) | неизвестно | — | — | — |
+| `iMsgStreamSetLoadStarted` | `0xc8bf4a91` | `0x0047F7F2` | `word` | — | — | — |
+| `iMsgStreamUnloadComplete` | `0xb56db670` | `0x004054C1`, (слушают: 2) | `stream_event` | — | — | — |
+| `iMsgStreamUnloading` | `0xf24ba6ab` | `0x004054AF`, (слушают: 4) | `stream_event` | — | — | — |
 | `iMsgStreamVisible` | `0xa561527a` | `0x00449A3E`, `0x00449A8B`, (слушают: 3) | неизвестно | — | — | — |
-| `iMsgSubMenuBack` | `0x7c2c86ae` | `0x0091315E`, `0x00922B9C`, `0x009232CF`, … ещё 14 | нет, не прочитано | `PlaySound.1` ×2 | — | — |
-| `iMsgSubMenuConfirm` | `0xd8fe9579` | `0x00989133`, `0x009895EE`, `0x00989B3B`, … ещё 1 | нет | `PlaySound.1` ×2 | — | — |
-| `iMsgSubMenuInvalid` | `0x0005dbd0` | `0x00921E90`, `0x00922B53`, `0x00922BC8`, … ещё 14 | нет, не прочитано | `AndEventGate.0` ×1, `PlaySound.1` ×1 | — | — |
-| `iMsgSubMenuMoveLeftRight` | `0x1ddf9ddd` | `0x00960C32`, `0x009615B2`, `0x009615F4`, … ещё 8 | нет, не прочитано | `PlaySound.1` ×2 | — | — |
-| `iMsgSubMenuMoveUpDown` | `0x011e5c15` | `0x00910826`, `0x00912625`, `0x00912719`, … ещё 21 | нет, не прочитано | `PlaySound.1` ×2 | — | — |
-| `iMsgSubMenuSelect` | `0xa0c81363` | `0x009224E1`, `0x00924F28`, `0x00950064`, … ещё 4 | нет, не прочитано | `PlaySound.1` ×2 | — | — |
-| `iMsgSubMenuTabLeftRight` | `0x65b373e7` | `0x0092CCA4` | нет | `PlaySound.1` ×2 | — | — |
+| `iMsgSubMenuBack` | `0x7c2c86ae` | `0x0090FF99`, `0x0091315E`, `0x00917113`, … ещё 40 | нет, не прочитано | `PlaySound.1` ×2 | — | — |
+| `iMsgSubMenuConfirm` | `0xd8fe9579` | `0x0090FF89`, `0x00917101`, `0x00924A0B`, … ещё 11 | нет | `PlaySound.1` ×2 | — | — |
+| `iMsgSubMenuInvalid` | `0x0005dbd0` | `0x0090FFB9`, `0x00917137`, `0x00921E90`, … ещё 44 | нет, не прочитано | `AndEventGate.0` ×1, `PlaySound.1` ×1 | — | — |
+| `iMsgSubMenuMoveLeftRight` | `0x1ddf9ddd` | `0x0090FF69`, `0x0091521D`, `0x00915318`, … ещё 46 | нет, не прочитано | `PlaySound.1` ×2 | — | — |
+| `iMsgSubMenuMoveUpDown` | `0x011e5c15` | `0x0090FF59`, `0x00910826`, `0x00912625`, … ещё 59 | нет, не прочитано | `PlaySound.1` ×2 | — | — |
+| `iMsgSubMenuSelect` | `0xa0c81363` | `0x00911798`, `0x009224E1`, `0x00924F28`, … ещё 11 | нет, не прочитано | `PlaySound.1` ×2 | — | — |
+| `iMsgSubMenuTabLeftRight` | `0x65b373e7` | `0x0090FFA9`, `0x00917125`, `0x0091D365`, … ещё 35 | нет | `PlaySound.1` ×2 | — | — |
 | `iMsgSuicideOption` | `0x154a90eb` | — | неизвестно | `VariableSwitch.0` ×1 | — | — |
 | `iMsgSwingNPC` | `0xae38933b` | — | неизвестно | — | — | — |
 | `iMsgSystemRequestVideoPlayerShutdown` | `0x7cf83caa` | `0x008D1123`, `0x00925D56`, `0x00925EB7`, … ещё 1, (слушают: 1) | нет | — | — | — |
 | `iMsgSystemTick` | `0xe9404184` | `0x0040CFDB`, `0x0067C53C`, (слушают: 23) | нет, не прочитано | — | — | — |
 | `iMsgSystemVideoPlayerShutdownComplete` | `0xe26b2ac4` | `0x0085029F`, `0x008504A3`, (слушают: 1) | нет | — | — | — |
-| `iMsgSystemVideoPlayerShutdownPending` | `0xf46507ac` | (слушают: 1) | неизвестно | — | — | — |
+| `iMsgSystemVideoPlayerShutdownPending` | `0xf46507ac` | `0x00850B80`, (слушают: 1) | нет | — | — | — |
 | `iMsgTableSlam` | `0x9a0582bb` | — | неизвестно | — | — | — |
 | `iMsgTargetFlicked` | `0xc3470f01` | — | неизвестно | — | — | — |
 | `iMsgTargetFlickedLeft` | `0x0cc6b608` | — | неизвестно | — | — | — |
@@ -569,7 +569,7 @@ updated: 2026-12-29
 | `iMsgTargetUnLocked` | `0x583567ec` | — | неизвестно | — | — | — |
 | `iMsgThrowableItemCSAShouldDestroy` | `0xf5ab2611` | `0x0070CC2F` ⏱, (слушают: 1) | нет | — | — | — |
 | `iMsgThrowableItemLifeOver` | `0x22d45eab` | `0x0070CA11` ⏱, `0x0070CB78` ⏱, (слушают: 1) | нет | — | — | — |
-| `iMsgThrowableSettled` | `0x03e7c371` | (слушают: 1) | неизвестно | — | — | — |
+| `iMsgThrowableSettled` | `0x03e7c371` | `0x0070AD72`, (слушают: 1) | нет | — | — | — |
 | `iMsgThrowIntoStumbleEvent` | `0xce2356c6` | — | неизвестно | — | — | — |
 | `iMsgThrowLeftRightEvent` | `0x4b7407f3` | — | неизвестно | — | — | — |
 | `iMsgThrowNPCAny` | `0x43157819` | — | неизвестно | — | — | — |
@@ -586,15 +586,15 @@ updated: 2026-12-29
 | `iMsgTrafficGroup2_Yellow` | `0xb1f7705b` | — | неизвестно | `IntersectionNodeController.1` ×78, `TrafficLight.1` ×75 | — | — |
 | `iMsgTrafficMgrDespawnEntities` | `0x6c2a5ac8` | `0x0083B35B`, (слушают: 1) | нет | — | — | — |
 | `iMsgTrafficReBroadcastState` | `0x92674788` | (слушают: 1) | `object` | — | `TriggerAuto.0` ×52 | — |
-| `iMsgTransferStolenMoney` | `0xe5763af6` | (слушают: 1) | `forward` | `MultiManager.0` ×1 | `TriggerBase.4` ×4 | — |
-| `iMsgTreeType1C3S` | `0xcf745522` | (слушают: 1) | нет | — | `MultiManager.3` ×1 | — |
-| `iMsgTreeType1C4S` | `0xcf755561` | (слушают: 1) | нет | — | `MultiManager.3` ×1 | — |
-| `iMsgTreeType1Con1C4S` | `0x53eee392` | (слушают: 1) | нет | — | `MultiManager.3` ×1 | — |
-| `iMsgTreeType1Con1U2C4S` | `0xae765c55` | (слушают: 1) | нет | — | `MultiManager.3` ×1 | — |
-| `iMsgTreeType1Con2C4S` | `0x8275b451` | (слушают: 1) | нет | — | `MultiManager.11` ×1, `MultiManager.3` ×1 | — |
-| `iMsgTreeType1S` | `0x1ccfb932` | (слушают: 1) | нет | — | `MultiManager.3` ×1 | — |
-| `iMsgTreeType2S` | `0x1cd0b971` | (слушают: 1) | нет | — | `MultiManager.3` ×1 | — |
-| `iMsgTreeType3S` | `0x1cd1b9b0` | (слушают: 1) | нет | `PlayerReputationDesignerEvent.1` ×1 | `MultiManager.3` ×2 | — |
+| `iMsgTransferStolenMoney` | `0xe5763af6` | (слушают: 2) | `forward` | `MultiManager.0` ×1 | `TriggerBase.4` ×4 | — |
+| `iMsgTreeType1C3S` | `0xcf745522` | `0x006EC61A`, (слушают: 1) | `forward`, `object` | — | `MultiManager.3` ×1 | — |
+| `iMsgTreeType1C4S` | `0xcf755561` | `0x006EC61A`, (слушают: 1) | `forward`, `object` | — | `MultiManager.3` ×1 | — |
+| `iMsgTreeType1Con1C4S` | `0x53eee392` | `0x006EC61A`, (слушают: 1) | `forward`, `object` | — | `MultiManager.3` ×1 | — |
+| `iMsgTreeType1Con1U2C4S` | `0xae765c55` | `0x006EC61A`, (слушают: 1) | `forward`, `object` | — | `MultiManager.3` ×1 | — |
+| `iMsgTreeType1Con2C4S` | `0x8275b451` | `0x006EC61A`, (слушают: 1) | `forward`, `object` | — | `MultiManager.11` ×1, `MultiManager.3` ×1 | — |
+| `iMsgTreeType1S` | `0x1ccfb932` | `0x006EC61A`, (слушают: 1) | `forward`, `object` | — | `MultiManager.3` ×1 | — |
+| `iMsgTreeType2S` | `0x1cd0b971` | `0x006EC61A`, (слушают: 1) | `forward`, `object` | — | `MultiManager.3` ×1 | — |
+| `iMsgTreeType3S` | `0x1cd1b9b0` | `0x006EC61A`, (слушают: 1) | `forward`, `object` | `PlayerReputationDesignerEvent.1` ×1 | `MultiManager.3` ×2 | — |
 | `iMsgTrigger` | `0xb9d18800` | `0x004C1FF8` →1, `0x004C2048` ⏱ | нет, `object` | — | — | — |
 | `iMsgTutorialMovieDone` | `0x775de2bc` | (слушают: 1) | неизвестно | — | `InGameVideoPlayer.3` ×15 | — |
 | `iMsgUIPauseMapCityChanged` | `0x9026b197` | `0x00976AA3`, `0x00977639` | нет | — | — | — |
@@ -603,7 +603,7 @@ updated: 2026-12-29
 | `iMsgUnPauseAllTrafficManagers` | `0x4e41a367` | `0x0097AAC7` ⏱, (слушают: 1) | нет | — | — | — |
 | `iMsgUnpauseInGameVideo` | `0x823d433f` | `0x008F10E1`, (слушают: 1) | нет | — | — | — |
 | `iMsgUnPauseStrategyGame` | `0xcaf7bf6a` | (слушают: 1) | `forward` | — | `MultiManager.9` ×4, `MultiManager.3` ×3, `MultiManager.11` ×1, и ещё 1 | — |
-| `iMsgUpdateAudioPathNode` | `0x48f2735c` | (слушают: 1) | неизвестно | — | — | — |
+| `iMsgUpdateAudioPathNode` | `0x48f2735c` | `0x006A87D8` →1, (слушают: 1) | нет | — | — | — |
 | `iMsgVehicleIsReversing` | `0x88f90601` | (слушают: 1) | неизвестно | — | — | — |
 | `iMsgVibrationSettingChanged` | `0x623cdfbe` | (слушают: 1) | неизвестно | — | — | — |
 | `iMsgViolenceComputed` | `0x1dae0240` | `0x008D78C7`, (слушают: 3) | нет | — | — | — |
@@ -614,12 +614,12 @@ updated: 2026-12-29
 | `iMsgWeaponReloaded` | `0xc7f25d2c` | — | неизвестно | — | — | — |
 | `iMsgWeaponUpgraded` | `0x41e6e8bc` | — | неизвестно | `VariableSwitch.0` ×1 | — | — |
 | `iMsgWeaponWheelAppear` | `0xf4149a9c` | `0x0093D5C1` | нет | `PlaySound.1` ×1 | — | — |
-| `iMsgWeaponWheelHighlight` | `0x556c46ad` | `0x0093C343` | нет | `PlaySound.1` ×1 | — | — |
+| `iMsgWeaponWheelHighlight` | `0x556c46ad` | `0x0093C343`, `0x0093CEBD`, `0x0093D12C` | нет | `PlaySound.1` ×1 | — | — |
 | `iMsgWeaponWheelSelect` | `0xddf21983` | `0x0093C509` | нет | `PlaySound.1` ×1 | — | — |
-| `iMsgWindowHasGainedInputFocus` | `0x9ca3863e` | — | неизвестно | — | — | — |
-| `iMsgWindowHasLostInputFocus` | `0x687445c4` | — | неизвестно | — | — | — |
+| `iMsgWindowHasGainedInputFocus` | `0x9ca3863e` | `0x0040F984` | нет | — | — | — |
+| `iMsgWindowHasLostInputFocus` | `0x687445c4` | `0x0040F9AB`, (слушают: 2) | нет | — | — | — |
 | `iMsgWitnessedPlayerCrime` | `0x34ef7d71` | `0x00783E9C` | `object` | — | — | — |
-| `iMsgZoneRenderCollisionActivated` | `0x828c5a19` | — | неизвестно | — | — | — |
+| `iMsgZoneRenderCollisionActivated` | `0x828c5a19` | `0x004BA77B` | нет | — | — | — |
 | `iNeoMsgBuildingChangedOwner` | `0x7ac59105` | `0x006B49BC` | нет | `AndEventGate.0` ×4, `AndEventGate.1` ×3, `MultiManager.0` ×3, и ещё 1 | — | — |
 | `item attach` | `0x603437d2` | — | неизвестно | — | — | — |
 | `item detach` | `0xa7dfca80` | — | неизвестно | — | — | — |
@@ -633,20 +633,20 @@ updated: 2026-12-29
 | `motion_blur_off` | `0xc229d780` | — | неизвестно | — | — | — |
 | `motion_blur_on` | `0xdb6cc26e` | — | неизвестно | — | — | — |
 | `Multiplayer Has gone into Overtime` | `0x2c809d8c` | `0x008AAB1F`, `0x008ABA5F` | нет | — | — | — |
-| `mus_safehouse_award_msg` | `0xe5de14df` | — | неизвестно | — | — | — |
+| `mus_safehouse_award_msg` | `0xe5de14df` | (слушают: 1) | неизвестно | — | — | — |
 | `paired player detach` | `0x05fc15cb` | — | неизвестно | — | — | — |
 | `paired player unlock` | `0x74ec351c` | — | неизвестно | — | — | — |
 | `paired_sentient_detach` | `0x28a2b972` | — | неизвестно | — | — | — |
 | `paired_sentient_resume` | `0x3a6c72ac` | — | неизвестно | — | — | — |
-| `play_credits_movie` | `0x576912e0` | — | неизвестно | `InGameVideoPlayer.0` ×1 | — | — |
+| `play_credits_movie` | `0x576912e0` | `0x00925F8D` | нет | `InGameVideoPlayer.0` ×1 | — | — |
 | `prop attach` | `0xf3ead322` | — | неизвестно | — | — | — |
 | `prop detach` | `0x3b9665d0` | — | неизвестно | — | — | — |
 | `ragdoll window start` | `0x6edc3bcf` | — | неизвестно | — | — | — |
 | `rws: send message` | `0xdcd05f43` | — | неизвестно | — | — | — |
 | `Sent to a sentient to stop them from burning` | `0x54c318be` | `0x00806A42` ⏱, `0x00806A95` ⏱ | нет | — | — | — |
 | `Sent to an entity to clear falling flag` | `0x9e499196` | `0x007FFABC` ⏱ | нет | — | — | — |
-| `Sent to an entity to commence falling` | `0x8ae6d57c` | — | неизвестно | — | — | — |
-| `Sent to an entity when paired animation change required` | `0xb99cab2b` | — | неизвестно | — | — | — |
+| `Sent to an entity to commence falling` | `0x8ae6d57c` | `0x007F7A23` →1 | нет | — | — | — |
+| `Sent to an entity when paired animation change required` | `0xb99cab2b` | `0x007F79E3` →1, `0x00805559` →1 | нет | — | — | — |
 | `set expression` | `0xe4676a76` | — | неизвестно | — | — | — |
 | `set_metamodel_var` | `0xa5ecde4f` | — | неизвестно | — | — | — |
 | `spawn_captureables_oil` | `0xc5bd7d2a` | `0x009050A3` | `object`, не прочитано | `MultiManager.0` ×3 | `TriggerAuto.0` ×9 | — |

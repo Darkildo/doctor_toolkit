@@ -28,7 +28,10 @@
 //!
 //! `0x005DDC30` copies levels 5, 0, 1, 3, 2, 6, 7 in that order. Level 3
 //! is the volume unless level 5 overrides it (always -1 in stock mixes).
-//! Level 2 controls pitch, confirmed via SetMixValues on a looping tone.
+//! Level 1 scales auxiliary sends. Level 2 controls pitch. Zero in a
+//! newly initialized main slot leaves the target at 1. In a combined
+//! slot it sets the flag checked at 0x005DD819 (game-bench §128).
+//! Level 4 is skipped by this loader. Keep it intact on round trips.
 //! Levels 6 and 7 control the transitions into and out of a combined mix.
 //! See `docs/formats/audio.md` §14 for both mix modes.
 //!

@@ -4,9 +4,9 @@ status: known
 confidence: exe
 editions: ["1.0.789.0"]
 stages: [72, 47, 34]
-sources: ["docs/analysis/live-link.md §15.1", "docs/analysis/live-link.md §15.2", "docs/analysis/live-link.md §3", "crates/doctor-toolkit-live/src/addr.rs", "crates/doctor-toolkit-live/src/edition.rs", "godfather2.exe 0x006101B0"]
+sources: ["docs/analysis/asi-platform.md §2.1", "research/entity_lifetime.py", "docs/analysis/live-link.md §15.1", "docs/analysis/live-link.md §15.2", "docs/analysis/live-link.md §3", "crates/doctor-toolkit-live/src/addr.rs", "crates/doctor-toolkit-live/src/edition.rs", "godfather2.exe 0x006101B0"]
 tags: [exe, entity, world, matrix]
-updated: 2026-11-16
+updated: 2026-12-30
 ---
 # Entity: матрица, видимость, экземпляр модели
 
@@ -34,8 +34,14 @@ updated: 2026-11-16
 | `0x004A4960` | экземпляр модели: включение (`+0x24`) | live-link.md §15.1 |
 | `0x004A4B10` | экземпляр модели: выключение (`+0x28`); части `+0x68` по 0x10 байт, число `+0x6C` | live-link.md §15.1; crates/doctor-toolkit-live/src/addr.rs |
 | `0x004A4B2B` | место цикла выключения частей экземпляра (сверяется при проверке издания) | live-link.md §15.1; crates/doctor-toolkit-live/src/edition.rs |
-| `0x0046EDB0` | `CMD_SetModel` (→ `0x00460C20`): ставит экземпляр metamodel в `+0x130` | live-link.md §15.1 |
-| `0x00460C20` | создание экземпляра модели из `CMD_SetModel` | live-link.md §15.1 |
+| `0x0046EE30` | `Entity.CMD_SetModel`, слот `+0xF0` у `Entity`. Для metamodel создаёт экземпляр через `0x004A3DA0` и пишет указатель в `+0x130` | asi-platform.md §2.1 |
+| `0x008B83E0` | слот `+0xF0` у `Destructible`. Вызывает `0x0046EE30` и снимает подписки на `iMsgPreRender` и `iMsgDoRender` | asi-platform.md §2.1 |
+| `0x0046EDB0` | другой способ установки модели, слот `+0xEC` у `Entity`. Создаёт экземпляр через `0x004A4070` | asi-platform.md §2.1 |
+| `0x00460C20` | вызывает `0x0046EDB0` по адресу `0x00460C41` | asi-platform.md §2.1 |
+| `0x0046E890` | удаляющий деструктор `Entity`, общий для шести входов | asi-platform.md §2.1 |
+| `0x0046EA20` | деструктор `Entity`. Восстанавливает все шесть таблиц и в конце переходит к удалению `Base` | asi-platform.md §2.1 |
+| `0x0046EBB0` | слот `+0x128` у `Entity`. Удаляет экземпляр модели и снимает подписки на сообщения отрисовки | asi-platform.md §2.1 |
+| `0x004A4220` | деструктор экземпляра metamodel удаляет части из массива `+0x68` | asi-platform.md §2.1 |
 | `0x00471DB0` | `Entity::SetVisible(this, bool)`, `thiscall`, `RET 4`: команда рендеру `0x0110BA94` | live-link.md §15.2; crates/doctor-toolkit-live/src/addr.rs |
 | `0x008B9020`, `0x008B8FE0` | скрытие и показ разрушаемых объектов (зовут `SetVisible`, когда объект остаётся активным) | live-link.md §15.2 |
 | `0x00470460` | счётчик выключений `+0x161`: +1, с нуля — виртуальный `+0x130` | live-link.md §15.2 |

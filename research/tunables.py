@@ -714,12 +714,12 @@ def combat(g, add):
          "enemies, police, his own men (1.0). Checked in the game: with 2 a hit took 448 instead of 220-224."),
         ("offscreen_bullets", 42, "damage from shooters out of sight", "Multiplier of the damage to the player from a shooter who is not on "
          "the screen (0.7): 1 makes them as dangerous as the ones he sees. Checked in the game: with 0.1 a hit took 25-29 instead of 220."),
-        ("in_car_bullets", 112, "bullet damage in a car", "Multiplier of the damage of bullets to the player and his men in a car (0.8). Read from the code of the game (0x008001E0), not tried in the game."),
+        ("in_car_bullets", 112, "bullet damage in a car", "Bullet damage multiplier for the player and crew in a car (0.8). With regeneration disabled and the offscreen multiplier set to 1, a 325-damage hit took 260 health at 0.8 and 32.5 at 0.1. Tested on the driver and a crew member riding with the player."),
     ]:
         add("world.combat.%s" % slug, "world", "Combat: %s" % lab, desc, "Player", attr, "float", player, 0.0, 100.0)
     hearing = [g.one("NPCCombatConstants")]
     for slug, attr, lab, desc in [
-        ("gunshot_heard", 0, "how far a gunshot is heard", "How far people hear a shot of full loudness, metres (75). Read from the code of the game (0x00713200), not tried in the game."),
+        ("gunshot_heard", 0, "how far a gunshot is heard", "Hearing range for a full-volume gunshot in metres (75). In game, a guard 30.6 m away heard the shot at the default setting. Reducing the range to 0.001 m removed the gunshot stimulus."),
         ("steps_heard", 10, "how far footsteps are heard", "How far people hear the loudest footsteps, metres (12). Read from the code of the game (0x00713200), not tried in the game."),
         ("reaction", 39, "reaction time", "A calm person takes notice of an enemy he sees after a random time of up to half of this "
          "number, seconds (1). Read from the code of the game (0x00713C10), not tried in the game."),

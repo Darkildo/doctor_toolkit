@@ -6,7 +6,7 @@ editions: ["1.0.789.0"]
 stages: [72, 73, 79]
 sources: ["data/gf2/sim_classes.txt", "data/gf2/simgroup_schema.txt", "data/gf2/logic_schema.toml", "data/gf2/attr_types.toml", "data/gf2/class_behavior.toml"]
 tags: [simgroup, class, job]
-updated: 2026-12-29
+updated: 2026-12-30
 ---
 # Класс `DynamicJob`
 
@@ -19,7 +19,7 @@ updated: 2026-12-29
 
 ## Поведение
 
-Услуга с тремя ролями и до трёх этапов. При успешной подготовке (0x008E4D10, 0x008E4BE0) выставляется признак активности +0x1A5 и уходит сигнал первого этапа. Принятое игроком задание отмечено отдельно (+0x1A4).
+Услуга с тремя ролями и до трёх этапов. При успешной подготовке (0x008E4D10, 0x008E4BE0) выставляется признак активности +0x1A5 и уходит сигнал первого этапа. Принятое игроком задание отмечено отдельно (+0x1A4). Только оно попадает в блок jobs (0x008E65A0, 0x008E3980). При загрузке номер этапа начинается с нуля (0x008E3CF0, 0x008E4DA0).
 
 - Код класса прочитан частично: что осталось — в списке ниже (`data/gf2/class_behavior.toml`; адреса — издание 1.0.789.0).
 - Код: конструктор `0x008E2F90`, читатель атрибутов `0x008E1FF0`, обработчик сообщений `0x008E5140`.
@@ -41,7 +41,7 @@ updated: 2026-12-29
 
 Что не выяснено:
 
-- Подбор участников, флаги 9, поля 25, 30, 35 и все источники смены награды не разобраны. Не проверено прохождение своего задания в игре.
+- Остались правила подбора участников, флаги 9 и источники смены награды. Не проверено прохождение своего задания в игре.
 
 ## Атрибуты
 
@@ -62,24 +62,26 @@ updated: 2026-12-29
 | 10 | guid | ссылка на объект (GUID) | `giver_actor` | [`Ref<Entity>`](Entity.md) | роль: data, имя: exe, смысл: data | 57 |
 | 11 | guid | ссылка на объект (GUID) | `giver_filter` | [`Ref<GenomeFilter>`](GenomeFilter.md) | роль: data, имя: exe, смысл: data | 55 |
 | 13 | guid | ссылка на объект (GUID) | `target_actor` | [`Ref<Entity>`](Entity.md) | роль: data, имя: exe, смысл: data | 57 |
-| 14 | guid | ссылка на объект (GUID) | — | — | роль: data | 54 |
+| 14 | guid | ссылка на объект (GUID) | `target_filter` | — | роль: data, имя: exe | 54 |
 | 15 | guid | ссылка на объект (GUID) | `target_building_filter` | [`Ref<BuildingFilter>`](BuildingFilter.md) | роль: data, имя: guess, смысл: data | 21 |
 | 16 | string | выход (сообщение, которое объект шлёт) | `on_target_spawned` | `MsgOut` | роль: exe, имя: guess | 57 |
 | 17 | guid | ссылка на объект (GUID) | `third_actor` | [`Ref<VenueScriptActor>`](VenueScriptActor.md) | роль: data, имя: exe, смысл: guess | 1 |
-| 18 | guid | ссылка на объект (GUID) | — | [`Ref<BuildingFilter>`](BuildingFilter.md) | роль: data, смысл: guess | 1 |
+| 18 | guid | ссылка на объект (GUID) | `third_filter` | [`Ref<BuildingFilter>`](BuildingFilter.md) | роль: data, имя: exe, смысл: guess | 1 |
 | 21 | string | выход (сообщение, которое объект шлёт) | `on_stage_1_started` | `MsgOut` | роль: exe, имя: exe | 57 |
 | 22 | string | вход (сообщение, которое объект слушает) | `finish_stage_1` | `MsgIn` | роль: exe, имя: exe | 57 |
 | 23 | string | выход (сообщение, которое объект шлёт) | `on_stage_1_finished` | `MsgOut` | роль: exe, имя: exe | 57 |
 | 24 | int | параметр | `stage_1_actor` | — | имя: exe | 57 |
+| 25 | — | параметр | `stage_1_objective` | — | имя: exe | — |
 | 26 | string | выход (сообщение, которое объект шлёт) | `on_stage_2_started` | `MsgOut` | роль: exe, имя: exe | 1 |
 | 27 | string | вход (сообщение, которое объект слушает) | `finish_stage_2` | `MsgIn` | роль: exe, имя: exe | 1 |
 | 28 | string | выход (сообщение, которое объект шлёт) | `on_stage_2_finished` | `MsgOut` | роль: exe, имя: exe | 1 |
 | 29 | int | параметр | `stage_2_actor` | — | имя: exe | 57 |
-| 30 | float | — | — | — | — | 1 |
+| 30 | hash | параметр | `stage_2_objective` | — | имя: exe | 1 |
 | 31 | — | выход (сообщение, которое объект шлёт) | `on_stage_3_started` | `MsgOut` | роль: exe, имя: exe | — |
 | 32 | — | вход (сообщение, которое объект слушает) | `finish_stage_3` | `MsgIn` | роль: exe, имя: exe | — |
 | 33 | — | выход (сообщение, которое объект шлёт) | `on_stage_3_finished` | `MsgOut` | роль: exe, имя: exe | — |
 | 34 | int | параметр | `stage_3_actor` | — | имя: exe | 57 |
+| 35 | — | параметр | `stage_3_objective` | — | имя: exe | — |
 
 ## Атрибуты по коду
 
@@ -99,21 +101,26 @@ updated: 2026-12-29
 | 10 | `giver_actor` | guid | `+0x88` | Актёр роли 0. | `0x008E1FF0` | exe |
 | 11 | `giver_filter` | guid | `+0x98` | Фильтр кандидатов для роли 0 (0x008E4330). | `0x008E1FF0` | exe |
 | 13 | `target_actor` | guid | `+0xE4` | Актёр роли 1. | `0x008E1FF0` | exe |
+| 14 | `target_filter` | guid | `+0xF4` | Фильтр цели в роли 1. В 30 заданиях ссылается на BuildingFilterEntity, в 24 на GenomeFilterEntity. Выбор зависит от роли и актёра (0x008E4330). | `0x008E1FF0` | exe |
 | 15 | `target_building_filter` | guid | `+0x104` | Фильтр здания для роли 1. В данных ссылка на BuildingFilter. | `0x008E1FF0` | guess |
 | 16 | `on_target_spawned` | msg_out | `+0x114` | Сообщение роли 1, по именам в данных цель появилась. | `0x008E1FF0` | guess |
 | 17 | `third_actor` | guid | `+0x140` | Актёр роли 2, ссылка необязательна (0x008E4330). | `0x008E1FF0` | exe |
+| 18 | `third_filter` | guid | `+0x150` | Фильтр роли 2 (0x008E4330). В steal_proto ссылка на BuildingFilterEntity для второго этапа. | `0x008E1FF0` | exe |
 | 21 | `on_stage_1_started` | msg_out | `+0x1E0` | Старт этапа. Ненулевая ручка означает, что такой следующий этап есть (0x008E2CA0). | `0x008E1FF0` | exe |
 | 22 | `finish_stage_1` | msg_in | `+0x1E8` | Вход завершения этого этапа. | `0x008E1FF0` | exe |
 | 23 | `on_stage_1_finished` | msg_out | `+0x1F0` | Выход перед переходом к следующему этапу или завершением задания. | `0x008E1FF0` | exe |
 | 24 | `stage_1_actor` | int | `+0x1F8` | Индекс роли для интерфейса задания, используется 0x008E4020 со смещением 0x88 и шагом 0x5C. | `0x008E1FF0` | exe |
+| 25 | `stage_1_objective` | hash | `+0x1FC` | Хэш текста цели этапа 1. При обновлении интерфейса 0x008E4020 передаёт поле текущего этапа в UIJobInfo +0x208 через 0x009504D0. В файлах игры не задан. | `0x008E1FF0` | exe |
 | 26 | `on_stage_2_started` | msg_out | `+0x200` | Старт этапа. Ненулевая ручка означает, что такой следующий этап есть (0x008E2CA0). | `0x008E1FF0` | exe |
 | 27 | `finish_stage_2` | msg_in | `+0x208` | Вход завершения этого этапа. | `0x008E1FF0` | exe |
 | 28 | `on_stage_2_finished` | msg_out | `+0x210` | Выход перед переходом к следующему этапу или завершением задания. | `0x008E1FF0` | exe |
 | 29 | `stage_2_actor` | int | `+0x218` | Индекс роли для интерфейса задания, используется 0x008E4020 со смещением 0x88 и шагом 0x5C. | `0x008E1FF0` | exe |
+| 30 | `stage_2_objective` | hash | `+0x21C` | Хэш текста цели этапа 2. При обновлении интерфейса 0x008E4020 передаёт поле текущего этапа в UIJobInfo +0x208 через 0x009504D0. В steal_proto это job_objective_steal_return. | `0x008E1FF0` | exe |
 | 31 | `on_stage_3_started` | msg_out | `+0x220` | Старт этапа. Ненулевая ручка означает, что такой следующий этап есть (0x008E2CA0). | `0x008E1FF0` | exe |
 | 32 | `finish_stage_3` | msg_in | `+0x228` | Вход завершения этого этапа. | `0x008E1FF0` | exe |
 | 33 | `on_stage_3_finished` | msg_out | `+0x230` | Выход перед переходом к следующему этапу или завершением задания. | `0x008E1FF0` | exe |
 | 34 | `stage_3_actor` | int | `+0x238` | Индекс роли для интерфейса задания, используется 0x008E4020 со смещением 0x88 и шагом 0x5C. | `0x008E1FF0` | exe |
+| 35 | `stage_3_objective` | hash | `+0x23C` | Хэш текста цели этапа 3. При обновлении интерфейса 0x008E4020 передаёт поле текущего этапа в UIJobInfo +0x208 через 0x009504D0. В файлах игры не задан. | `0x008E1FF0` | exe |
 
 ## Подробнее
 

@@ -6,7 +6,7 @@ editions: ["1.0.789.0"]
 stages: [72, 73]
 sources: ["data/gf2/sim_classes.txt", "data/gf2/simgroup_schema.txt", "data/gf2/logic_schema.toml", "data/gf2/attr_types.toml"]
 tags: [simgroup, class]
-updated: 2026-11-16
+updated: 2026-12-30
 ---
 # Класс `CSACrewComponent`
 
@@ -32,7 +32,7 @@ updated: 2026-11-16
 | 6 | float | — | — | — | — | 6 |
 | 7 | float | — | — | — | — | 321 |
 | 8 | float | — | — | — | — | 321 |
-| 9 | guid | ссылка на ресурс | — | [`Res<vfx>`](../resources/vfx.md) | роль: data, смысл: data | 271 |
+| 9 | guid | ссылка на ресурс | `crew_object_effect` | [`Res<vfx>`](../resources/vfx.md) | роль: data, имя: data, смысл: data | 271 |
 | 10 | string | выход (сообщение, которое объект шлёт) | — | `MsgOut` | роль: exe | 264 |
 | 11 | int | — | — | — | — | 321 |
 | 12 | float | — | — | — | — | 321 |
@@ -48,7 +48,7 @@ updated: 2026-11-16
 | 23 | vec3 | — | — | — | — | 71 |
 | 24 | hash | — | — | — | — | 321 |
 | 25 | string | выход (сообщение, которое объект шлёт) | — | `MsgOut` | роль: exe | 5 |
-| 26 | guid | ссылка на ресурс | — | [`Res<vfx>`](../resources/vfx.md) | роль: data, смысл: data | 15 |
+| 26 | guid | ссылка на ресурс | `damage50_effect` | [`Res<vfx>`](../resources/vfx.md) | роль: data, имя: data, смысл: data | 15 |
 
 ## Подробнее
 

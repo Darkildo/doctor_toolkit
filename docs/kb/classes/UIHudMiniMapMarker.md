@@ -6,7 +6,7 @@ editions: ["1.0.789.0"]
 stages: [72, 73, 79]
 sources: ["data/gf2/sim_classes.txt", "data/gf2/simgroup_schema.txt", "data/gf2/logic_schema.toml", "data/gf2/attr_types.toml", "data/gf2/class_behavior.toml"]
 tags: [simgroup, class, ui]
-updated: 2026-11-16
+updated: 2026-12-29
 ---
 # Класс `UIHudMiniMapMarker`
 
@@ -58,7 +58,7 @@ updated: 2026-11-16
 | 5 | int | параметр | `color_mode` | — | имя: exe | 172 |
 | 6 | hash | параметр | `color` | — | имя: exe | 128 |
 | 7 | int | параметр | `show_on_spawn` | `Bool` | имя: exe, смысл: exe | 32 |
-| 8 | int | параметр | `flag_0` | `Bool` | имя: guess, смысл: exe | 338 |
+| 8 | int | параметр | `flag_0` | `Bool` | имя: guess, смысл: guess | 338 |
 | 9 | string | вход (сообщение, которое объект слушает) | `show` | `MsgIn` | роль: exe, имя: exe | 286 |
 | 10 | string | вход (сообщение, которое объект слушает) | `show_if_target` | `MsgIn` | роль: exe, имя: exe | 32 |
 | 11 | string | вход (сообщение, которое объект слушает) | `hide` | `MsgIn` | роль: exe, имя: exe | 265 |

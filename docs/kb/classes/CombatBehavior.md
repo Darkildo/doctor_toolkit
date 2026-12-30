@@ -6,7 +6,7 @@ editions: ["1.0.789.0"]
 stages: [72, 73, 79]
 sources: ["data/gf2/sim_classes.txt", "data/gf2/simgroup_schema.txt", "data/gf2/logic_schema.toml", "data/gf2/attr_types.toml", "data/gf2/class_behavior.toml", "data/gf2/tunables.toml"]
 tags: [simgroup, class, action]
-updated: 2026-12-29
+updated: 2026-12-30
 ---
 # Класс `CombatBehavior`
 
@@ -50,27 +50,27 @@ updated: 2026-12-29
 | 11 | — | параметр | `combo_a` | — | имя: exe | — |
 | 12 | — | параметр | `combo_b_weight` | — | имя: exe | — |
 | 13 | — | параметр | `combo_b` | — | имя: exe | — |
-| 14 | float | параметр | `attack_pause_min` | — | имя: exe | 5 |
-| 15 | float | параметр | `attack_pause_max` | — | имя: exe | 5 |
+| 14 | float | параметр | `attack_pause_min` | `Seconds` | имя: exe, смысл: exe | 5 |
+| 15 | float | параметр | `attack_pause_max` | `Seconds` | имя: exe, смысл: exe | 5 |
 | 16 | float | параметр | `grab_hurt_health` | — | имя: exe | 7 |
-| 17 | float | параметр | `grab_time_min` | — | имя: exe | 6 |
-| 18 | float | параметр | `grab_time_max` | — | имя: exe | 6 |
+| 17 | float | параметр | `grab_time_min` | `Seconds` | имя: exe, смысл: exe | 6 |
+| 18 | float | параметр | `grab_time_max` | `Seconds` | имя: exe, смысл: exe | 6 |
 | 19 | float | параметр | `grab_weak_health` | — | имя: exe | 7 |
-| 20 | float | параметр | `grab_time_hurt_min` | — | имя: exe | 6 |
-| 21 | float | параметр | `grab_time_hurt_max` | — | имя: exe | 6 |
-| 22 | float | параметр | `grab_time_weak_min` | — | имя: exe | 6 |
-| 23 | float | параметр | `grab_time_weak_max` | — | имя: exe | 6 |
+| 20 | float | параметр | `grab_time_hurt_min` | `Seconds` | имя: exe, смысл: exe | 6 |
+| 21 | float | параметр | `grab_time_hurt_max` | `Seconds` | имя: exe, смысл: exe | 6 |
+| 22 | float | параметр | `grab_time_weak_min` | `Seconds` | имя: exe, смысл: exe | 6 |
+| 23 | float | параметр | `grab_time_weak_max` | `Seconds` | имя: exe, смысл: exe | 6 |
 | 24 | float | — | — | — | — | 7 |
-| 25 | float | параметр | `choke_time_min` | — | имя: exe | 7 |
-| 26 | float | параметр | `choke_time_max` | — | имя: exe | 7 |
-| 27 | float | параметр | `recover_a_min` | — | имя: guess | 7 |
-| 28 | float | параметр | `recover_a_max` | — | имя: guess | 7 |
-| 29 | float | параметр | `recover_b_min` | — | имя: guess | 7 |
-| 30 | float | параметр | `recover_b_max` | — | имя: guess | 7 |
-| 31 | float | параметр | `recover_c_min` | — | имя: guess | 7 |
-| 32 | float | параметр | `recover_c_max` | — | имя: guess | 7 |
-| 33 | float | параметр | `recover_c_extra_min` | — | имя: guess | 4 |
-| 34 | float | параметр | `recover_c_extra_max` | — | имя: guess | 4 |
+| 25 | float | параметр | `choke_time_min` | `Seconds` | имя: exe, смысл: exe | 7 |
+| 26 | float | параметр | `choke_time_max` | `Seconds` | имя: exe, смысл: exe | 7 |
+| 27 | float | параметр | `recover_a_min` | `Seconds` | имя: guess, смысл: guess | 7 |
+| 28 | float | параметр | `recover_a_max` | `Seconds` | имя: guess, смысл: guess | 7 |
+| 29 | float | параметр | `recover_b_min` | `Seconds` | имя: guess, смысл: guess | 7 |
+| 30 | float | параметр | `recover_b_max` | `Seconds` | имя: guess, смысл: guess | 7 |
+| 31 | float | параметр | `recover_c_min` | `Seconds` | имя: guess, смысл: guess | 7 |
+| 32 | float | параметр | `recover_c_max` | `Seconds` | имя: guess, смысл: guess | 7 |
+| 33 | float | параметр | `recover_c_extra_min` | `Seconds` | имя: guess, смысл: guess | 4 |
+| 34 | float | параметр | `recover_c_extra_max` | `Seconds` | имя: guess, смысл: guess | 4 |
 | 35 | — | параметр | `after_damage_min` | — | имя: guess | — |
 | 36 | — | параметр | `after_damage_max` | — | имя: guess | — |
 | 37 | float | — | — | — | — | 7 |
@@ -141,12 +141,12 @@ updated: 2026-12-29
 | 34 | `recover_c_extra_max` | float, секунды | `+0xDC` | То же, наибольшая. | `0x007340C0` | guess |
 | 35 | `after_damage_min` | float, секунды | `+0xB4` | После урона ставит срок человек+0x2060: наименьший. В файлах не задан. | `0x007338C0` | guess |
 | 36 | `after_damage_max` | float, секунды | `+0xE0` | То же, наибольший. | `0x007338C0` | guess |
-| 39 | `block_chance_flagged` | float | `+0x10C` | Вероятность закрыться от удара (WANTS_TO_BLOCK), первый случай. Единица: доля. | `0x007228C0` | exe |
-| 40 | `block_chance` | float | `+0x110` | Вероятность закрыться от удара. От 0.05 у прохожих до 0.3; ступени умений могут менять её на ходу (0x007228E0). Единица: доля. | `0x007228C0` | exe |
+| 39 | `block_chance_flagged` | float | `+0x10C` | Порог выбора блока (WANTS_TO_BLOCK) при ненулевом младшем байте аргумента 0x007228C0. В 0x00719550 блок выбирается при случайной доле не выше порога, если сработала ветка сравнения. Множитель ступени навыка — UpgradeData 26. | `0x007228C0` | exe |
+| 40 | `block_chance` | float | `+0x110` | Порог выбора блока при нулевом младшем байте аргумента 0x007228C0 (в том числе вызов 0x0077CBB0). От 0,05 у прохожих до 0,3. При сравнении в 0x00719550 блок выбирается при случайной доле не выше порога. Множитель ступени навыка — UpgradeData 26. | `0x007228C0` | exe |
 | 41 | `hits_before_block` | int | `+0x114` | После стольких пропущенных ударов подряд закрывается всегда. | `0x00719550` | exe |
 | 43 | `counter_combo` | guid | `+0x184` | MeleePattern ответа (выбор 0x00719260), похоже, после блока. | `0x00719260` | guess |
-| 44 | `grab_hits_min` | float | — | После скольких ударов за захват человек вырывается: наименьшее. | `0x007B3F30` | exe |
-| 45 | `grab_hits_max` | float | — | То же, наибольшее. | `0x007B3F30` | exe |
+| 44 | `grab_hits_min` | int | `+0x11C` | Для состояний 0–6 по +0x2130 персонажа проверяется, что счётчик +0x212C строго больше порога без знака. Читатель 0x0072321E записывает значение минус один, затем 0x00723244 вычитает ещё один при обработке 45. Старое имя сохранено для совместимости. Пороги 44 и 45 выбираются по состоянию, их порядок произвольный. | `0x00733040` | exe |
+| 45 | `grab_hits_max` | int | `+0x120` | Порог для состояний 7–9 по +0x2130 персонажа. Читатель 0x00723238 сохраняет значение без изменения и уменьшает первый порог. Сравнение со счётчиком +0x212C строгое, без знака. Старое имя сохранено для совместимости. | `0x00733040` | exe |
 | 49 | `death_drop_chance` | float | `+0x124` | Вероятность, что оружие выпадет при смерти. Единица: доля. | `0x007227F0` | guess |
 | 50 | `death_drop_ammo_min` | float | `+0x128` | Доля патронов в выпавшем оружии: наименьшая. Единица: доля. | `0x00722870` | exe |
 | 51 | `death_drop_ammo_max` | float | `+0x12C` | То же, наибольшая. Единица: доля. | `0x00722870` | exe |

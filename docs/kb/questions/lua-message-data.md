@@ -4,26 +4,26 @@ status: partial
 confidence: bench
 editions: ["1.0.789.0"]
 stages: [72, 73, 74, 78]
-sources: ["docs/scripts.md §9", "docs/logic-graph.md §1", "data/gf2/messages.toml", "docs/analysis/lua-api.md §2", "docs/analysis/game-bench.md §35", "docs/analysis/message-bus.md §4", "data/gf2/bus_sites.tsv", "docs/analysis/game-bench.md §36", "godfather2.exe 0x0045CA00, 0x004C8510", "docs/analysis/message-bus.md §4.1"]
+sources: ["docs/analysis/game-bench.md §116.3", "docs/analysis/message-bus.md §4.1", "docs/scripts.md §9", "docs/logic-graph.md §1", "data/gf2/messages.toml", "docs/analysis/lua-api.md §2", "docs/analysis/game-bench.md §35", "docs/analysis/message-bus.md §4", "data/gf2/bus_sites.tsv", "docs/analysis/game-bench.md §36", "godfather2.exe 0x0045CA00, 0x004C8510"]
 tags: [question, lua, messages]
-updated: 2026-12-29
+updated: 2026-12-30
 ---
 # Что лежит в данных сообщения (`data`) и как читать их из Lua
 
 Этап 74 выяснил сторону Lua. Обработчик получает `(self, имя, имяТипа, данные)`: `имяТипа` — то, что сам скрипт передал вторым аргументом `AddMessage` (движок его не сверяет), `данные` — light userdata, сырой указатель из сообщения, или `nil`. `SendMessage(имя, тип, данные)` шлёт указатель на число (`float`), на копию текста, на память userdata или сам light userdata; без строки `тип` данные не уходят. `SendMessageEx` кладёт до восьми значений в структуру `EARS::Framework::Lua::MsgData` (vtable `0xE365DC`) и возвращает то, что дописал слушатель. Читать память по указателю из Lua можно только `GetPositionValues` (три `float`), `GetImpactData` и передачей обратно в `SendMessageEx`. Всё проверено на стенде.
 
-Ответ этапа 78 на первую половину: слово данных — 0 или указатель на объект данных, который отправитель собрал на стеке; см. [данные сообщений](../engine/message-data.md).
+В слове может быть число, адрес поля или указатель на объект данных. У `iMsgOnDeleteEntity` это адрес слушателя. У `iMsgControllerConnect` это номер слота 0…15. Интерпретировать его как указатель нельзя, см. [данные сообщений](../engine/message-data.md).
 
 - Объекты SimGroup кладут указатель на объект (таблица `0x00E31E2C`: на себя или на вошедшего в триггер) либо пересылают полученное слово; у сообщений движка — 18 своих структур.
 - Имя типа в подписке (`"BasePtrMsgData*"`, `0x00473EC0`) кодом не читается.
-- В типах поле `data` заполнено у 311 из 645 имён движка (у 280 — для всех найденных отправителей) и у 33 061 из 42 120 сообщений файлов игры (у 32 928 — для всех отправителей); источник — места кода (`data/gf2/bus_sites.tsv`) и таблица `class_data` в `data/gf2/messages.toml`, уверенность `exe`.
+- В типах поле `data` заполнено у 392 из 645 имён движка (у 360 — для всех найденных отправителей) и у 33 082 из 42 120 сообщений файлов игры (у 32 949 — для всех отправителей); источники — места кода (`data/gf2/bus_sites.tsv`) и таблицы `class_data` и `message` в `data/gf2/messages.toml`.
 - Lua `SendMessage(имя, второй, данные)` берёт данные из третьего аргумента: число → указатель на `f32`, строка → указатель на копию строки (`exe`, проверено на стенде).
 
-В `Checkpoint` (`0x008FC090`) и `TeamCapturableCSA` (`0x008DFDF0`, `0x008E0460`) передаётся сам объект. `GenericCSA` (`0x008DB4C0`) использует объект из ссылки в `+0x190`, без него сообщение не шлёт. Два выхода `StandardDamageComponent` (`+0x54`, `+0x64`) передают объект из `+0x28` или пустую ссылку. Выход `+0x5C` отправляется без данных через секунду (`0x009AF9CC`).
+В `Checkpoint` (`0x008FC090`) и `TeamCapturableCSA` (`0x008DFDF0`, `0x008E0460`) передаётся сам объект. `GenericCSA` (`0x008DB4C0`) использует исполнителя действия из `+0x190` (`0x008DB55A`, `0x008DB057`), без него сообщение не шлёт. Два выхода `StandardDamageComponent` (`+0x54`, `+0x64`) передают владельца компонента из `+0x28` или пустую ссылку. Конструктор `0x009AF100` копирует указатель из `+0xC`, у игрока оба совпали с адресом игрока. Выход `+0x5C` отправляется без данных через секунду (`0x009AF9CC`).
 
 ## Следующий шаг
 
-Проследить запись ссылок в `+0x190` и `+0x28`, сверить GUID в `live log --messages`. Остались поля структуры урона `0x00D6A7A8` и данные классов без записи в `class_data`.
+Сверить GUID исполнителя `GenericCSA` и владельца `StandardDamageComponent` в `live log --messages` непосредственно при отправке. Остались поля структуры урона `0x00D6A7A8` и данные классов без записи в `class_data`.
 
 ## Связанное
 

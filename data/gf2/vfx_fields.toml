@@ -220,6 +220,8 @@ fields = [
 
 [[block]]
 tag = "elu"
+# Lua block. 004 is the time limit. Legacy sound_1..4 hold one script GUID.
+# 018/028/038 are 16-byte function names for start, update and stop.
 version = 2
 size = 72
 fields = [
@@ -644,6 +646,7 @@ fields = [
 [[block]]
 tag = "snd"
 # sound_1..4 are the words of one EMX GUID. 004 is the time limit.
+# Mask 2 at 000 requests stopping the active voice on block stop/destruction.
 version = 2
 size = 28
 fields = [

@@ -3,10 +3,10 @@ type: class
 status: partial
 confidence: data
 editions: ["1.0.789.0"]
-stages: [72]
-sources: ["data/gf2/sim_classes.txt", "data/gf2/simgroup_schema.txt", "data/gf2/logic_schema.toml"]
+stages: [72, 73]
+sources: ["data/gf2/sim_classes.txt", "data/gf2/simgroup_schema.txt", "data/gf2/logic_schema.toml", "data/gf2/attr_types.toml"]
 tags: [simgroup, class, ui]
-updated: 2026-11-16
+updated: 2026-12-30
 ---
 # Класс `UITrickleText`
 
@@ -23,7 +23,7 @@ updated: 2026-11-16
 
 | № | Вид | Роль | Имя | Смысл | Уверенность | Значений |
 |---:|---|---|---|---|---|---:|
-| 0 | int | — | — | — | — | 1 |
+| 0 | int | — | — | `Bool` | смысл: exe | 1 |
 | 3 | string | — | — | — | — | 1 |
 | 4 | int | — | — | — | — | 1 |
 | 5 | int | — | — | — | — | 1 |

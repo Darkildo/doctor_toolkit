@@ -4,9 +4,9 @@ status: known
 confidence: bench
 editions: ["1.0.789.0"]
 stages: [76, 79, 80]
-sources: ["docs/analysis/game-bench.md §101", "docs/formats/save.md §11, §15, §17"]
+sources: ["docs/analysis/game-bench.md §101, §117.3", "docs/formats/save.md §11, §15, §17"]
 tags: [bench, saves, state, spawn, autosave, mods]
-updated: 2026-12-29
+updated: 2026-12-30
 ---
 # Сохранения: состояние объектов, точка появления и автосохранение
 
@@ -25,9 +25,11 @@ updated: 2026-12-29
 - **Пустота портит файл.** Автосохранение, сделанное на чёрном экране, пишет пустые GUID и открывается так же.
 - Порядок в парах прогонов чередовался.
 
-Не проверено: запись состояния из DLL; загрузка с состоянием в Гаване и Майами; остальные поводы автосохранения.
+В Гаване [счётчик объекта из DLL](../questions/native-class-saved-state.md) записал 19 в файл. В копии подставили 731, затем загрузили и снова сохранили без тестовой DLL. После возврата мода объект прочитал 731 и прибавил единицу. В файле стало 732.
+
+Открыты загрузка с состоянием в Майами и остальные поводы автосохранения.
 
 ## Подробнее
 
-- [Стенд](../../analysis/game-bench.md) §101, [формат](../../formats/save.md) §11, §15, §17
+- [Стенд](../../analysis/game-bench.md) §101, §117.3, [формат](../../formats/save.md) §11, §15, §17
 - [Состояние объекта мода](../questions/native-class-saved-state.md), [точка возврата](../questions/save-player-position.md), [автосохранение](../questions/autosave-trigger.md)

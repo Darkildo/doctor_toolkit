@@ -4,9 +4,9 @@ status: partial
 confidence: bench
 editions: ["1.0.789.0"]
 stages: [72, 5, 58, 59]
-sources: ["docs/analysis/performance.md §5", "docs/analysis/performance.md §10.5", "docs/formats/stream.md §6.4", "data/gf2/mem_policies.txt", "docs/analysis/new-resources.md §1.2", "docs/analysis/gf2-pc-verification.md §3", "docs/analysis/renderer.md §6", "crates/doctor-toolkit-live/src/profile.rs", "crates/doctor-toolkit-live-asi/src/profile.rs", "crates/doctor-toolkit-render-asi/src/memory.rs"]
+sources: ["docs/analysis/game-bench.md §130", "docs/analysis/performance.md §5", "docs/analysis/performance.md §10.5", "docs/formats/stream.md §6.4", "data/gf2/mem_policies.txt", "docs/analysis/new-resources.md §1.2", "docs/analysis/gf2-pc-verification.md §3", "docs/analysis/renderer.md §6", "crates/doctor-toolkit-live/src/profile.rs", "crates/doctor-toolkit-live-asi/src/profile.rs", "crates/doctor-toolkit-render-asi/src/memory.rs"]
 tags: [memory, laa, mem-policy, address-space]
-updated: 2026-12-29
+updated: 2026-12-30
 ---
 # Память
 
@@ -27,10 +27,12 @@ updated: 2026-12-29
 
 При обходе карты памяти оба модуля считают байты по обе стороны от `0x80000000` отдельно, даже если они принадлежат одному региону `VirtualQuery`. Для размера самого большого свободного участка профиль сохраняет длину непрерывного региона целиком. Старые измерения выше приведены по журналам без пересчёта.
 
+На [стенде с обновлённым расчётом](../../analysis/game-bench.md) §130 у игры с LAA и резервом нижних адресов данные метамоделей двух зон и скрипта обнаружились в отображении `[0xDC4F0000, 0xF44F0000)`. Размер этого участка Linux и показания обоих модулей выше 2 ГиБ совпали, 384 МиБ. Размер свободного региона в профиле Wine не гарантирует, что блок такой длины удастся выделить.
+
 ## Что неизвестно
 
 - Имена трёх политик памяти; где регистрируются `volatile` и `0x58B1F4D8` (в списке `0x0067E140` их нет).
-- Устройство куч игры в документах не разобрано: известны только суммарные числа профиля.
+- Как устроены кучи игры и где проходят их границы внутри отображений процесса.
 - С LAA не проверены долгая игра, миссии, сохранения; риск — сравнения указателей со знаком.
 - Таблица текстур больше 4096 — не делалась.
 

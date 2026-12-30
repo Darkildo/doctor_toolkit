@@ -7,7 +7,7 @@ The Godfather 1/2, Dead Space 1/2/3, Dante's Inferno, The Simpsons Game.
 |---|---|
 | `stream.md` | Stream (.str): заголовок, секции, чанки, RwStream/UStream, PlatformID |
 | `toc.md` | StreamTOC: magic, Version8/10, allocation-таблицы |
-| `geometry.md` | EARSGeom V33/V42/V50 + вершинные дескрипторы; запись мешей (§7) |
+| `geometry.md` | Меши MGAE V42 и вершинные дескрипторы; запись мешей (§7) |
 | `simgroup.md` | SimGroup (magic `SimG`): объекты уровня, пакеты атрибутов, трансформы |
 | `metamodel.md` | MetaModel (magic `MMdl`): части, состояния, свойства |
 | `logic-types.md` | variabledictionary, partsdb, `covernodetable` (`0xDF14DA75`) |
@@ -94,19 +94,19 @@ The Godfather 1/2, Dead Space 1/2/3, Dante's Inferno, The Simpsons Game.
 2. Каждая секция: id/флаг сжатия/размеры; при RefPack-флаге — распаковать.
 3. Распакованная секция — последовательность RenderWare-чанков (type/size/version),
    диспетчеризуемых по `ChunkType` в `RwChunkHandler`.
-4. Ресурсы: TG4 (текстуры), TXD (словарь текстур), DFF (модель), EARSGeom
-   (геометрия), SimGroup (объекты), LH2 (локализация), APX (SWF), Material,
+4. Ресурсы: TG4 (текстуры), TXD (словарь текстур), DFF (модель), mesh и meshvolatile
+   (геометрия GF2 PC), SimGroup (объекты), LH2 (локализация), APX (SWF), Material,
    Entity (MetaModel).
 
 ## Статус полноты
 
 Подтверждённые поля/алгоритмы описаны таблицами смещений и псевдокодом. Закрыты
 ранее неизвестные участки: UStream-layout, полный граф SimGroup, layout
-EARSMesh (V33/V42/V50), обёртка APX/SWF, потребитель LZX, формат Entity/MetaModel.
+геометрии GF2 PC (MGAE V42), обёртка APX/SWF, потребитель LZX, формат Entity/MetaModel.
 
 Осталось невыводимым без образцов данных:
-- точная семантика безымянных полей заголовков (счётчики/размеры) в SimGroup и
-  EARSGeom — читаются побайтно, имена полей не сохраняются;
+- геометрия версий 33 и 50. Для версии 42 см. [поля экземпляра](geometry.md) §4.3 и оставшиеся вопросы в §8.
+- точная семантика безымянных полей заголовков в SimGroup.
 - внутренности SWF — публичный формат Adobe (в APX хранится как сырой блок `apti`);
 - байтовый порядок `guid128`/`matrix` в бинарных атрибутах SimGroup — определяется
   классами `MetaTypeDetail_*`, требует образца.

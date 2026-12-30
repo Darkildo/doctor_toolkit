@@ -3,10 +3,10 @@ type: class
 status: partial
 confidence: exe
 editions: ["1.0.789.0"]
-stages: [72]
-sources: ["data/gf2/sim_classes.txt", "data/gf2/simgroup_schema.txt", "data/gf2/logic_schema.toml"]
+stages: [72, 73]
+sources: ["data/gf2/sim_classes.txt", "data/gf2/simgroup_schema.txt", "data/gf2/logic_schema.toml", "data/gf2/attr_types.toml"]
 tags: [simgroup, class, ui]
-updated: 2026-11-16
+updated: 2026-12-30
 ---
 # Класс `PhoneMessage`
 
@@ -26,7 +26,7 @@ updated: 2026-11-16
 | 0 | string | вход (сообщение, которое объект слушает) | `call` | `MsgIn` | роль: exe, имя: data | 17 |
 | 1 | string | вход (сообщение, которое объект слушает) | `cancel` | `MsgIn` | роль: exe, имя: guess | 17 |
 | 2 | string | параметр | `conversation` | — | роль: exe, имя: data | 17 |
-| 3 | int | — | — | — | — | 10 |
+| 3 | int | — | — | `Bool` | смысл: exe | 10 |
 | 5 | int | — | — | — | — | 10 |
 | 7 | int | — | — | — | — | 17 |
 | 8 | int | — | — | — | — | 17 |

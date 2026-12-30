@@ -845,12 +845,16 @@ mod bus_tests {
         assert_eq!(engine.len(), 645);
         assert_eq!(
             (with_sender, with_listener, with_data, with_whole_data),
-            (321, 262, 311, 280)
+            (410, 268, 394, 362)
         );
-        assert_eq!((game_data, game_whole, other), (33_061, 32_928, 127));
+        assert_eq!((game_data, game_whole, other), (33_082, 32_949, 127));
         for name in ["high_stop_msg", "reward_start_msg"] {
             assert_eq!(MessageId::from_name(name).info().data, "none");
         }
+        let deleting = MessageId::from_name("iMsgOnDeleteEntity").info();
+        assert_eq!(deleting.data, "listener");
+        assert_eq!(deleting.data_conf, Some("bench"));
+        assert!(data_type(&deleting.data).is_some());
         // A relay passes the data on, a gate sends itself.
         assert_eq!(
             data_of_class("MultiManager").map(|c| c.data),
@@ -858,6 +862,45 @@ mod bus_tests {
         );
         assert_eq!(data_of_class("TriggerAuto").map(|c| c.data), Some("object"));
         assert_eq!(data_type("object").map(|t| t.table), Some(0x00E3_1E2C));
+        for (name, site, data) in [
+            ("iMsgRunningPreTick", 0x0040_EBD5, "none"),
+            ("iMsgPausedPreTick", 0x0040_EBD5, "none"),
+            ("iMsgRunningTick", 0x0040_EC07, "word"),
+            ("iMsgPausedTick", 0x0040_EC07, "word"),
+            ("iMsgRunningPostTick", 0x0040_EC18, "none"),
+            ("iMsgPausedPostTick", 0x0040_EC18, "none"),
+            ("play_credits_movie", 0x0092_5F8D, "none"),
+            ("iMsgCreditsHaveFinished", 0x0092_6055, "none"),
+            ("iMsgControllerConnect", 0x0041_0810, "word"),
+            ("iMsgControllerDisconnect", 0x0041_0905, "word"),
+            ("iMsgWindowHasGainedInputFocus", 0x0040_F984, "none"),
+            ("iMsgWindowHasLostInputFocus", 0x0040_F9AB, "none"),
+            ("iMsgStreamSetLoadStarted", 0x0047_F7F2, "word"),
+            ("iMsgStreamSetCommandComplete", 0x0047_FDC4, "none"),
+            ("iMsgMultiplayerHeal", 0x008A_6A2B, "object"),
+            // Story MultiManagers forward the input. The dialogue switch
+            // also has an engine path with a BasePtrMsgData.
+            ("iMsgTreeType1S", 0x006E_C61A, "forward | object"),
+            ("iMsgTreeType1Con1U2C4S", 0x006E_C61A, "forward | object"),
+        ] {
+            let info = MessageId::from_name(name).info();
+            assert!(info.engine_sites.contains(&(site, 0)), "{name}");
+            assert_eq!(info.data, data, "{name}");
+        }
+        let stream = MessageId::from_name("iMsgStreamAllDispatched").info();
+        assert_eq!(stream.data, "stream_event");
+        assert!(stream.engine_sites.contains(&(0x0040_2E70, 0)));
+        let pressure = MessageId::from_name("iMsgPressureInSubmissionZone").info();
+        assert_eq!(pressure.data, "none | object");
+        assert!(pressure.engine_sites.contains(&(0x0078_B741, 0)));
+        assert!(pressure.engine_sites.contains(&(0x007C_C254, 0)));
+        let failure = MessageId::from_name("iMsgAudioF2FFailure").info();
+        assert_eq!(failure.data, "none");
+        assert!(failure.engine_sites.contains(&(0x006F_8AC6, 0)));
+        assert!(failure.engine_sites.contains(&(0x006F_8B11, 0)));
+        let success = MessageId::from_name("iMsgF2FSuccessCompletion").info();
+        assert_eq!(success.data, "none");
+        assert!(success.engine_sites.contains(&(0x006F_8A61, 1)));
         // The frame message is sent by the render loop without data.
         let before = MessageId::from_name("iMsgBeforeRender").info();
         assert_eq!(before.data, "none");

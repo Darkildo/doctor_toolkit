@@ -28,7 +28,8 @@ decides the pin it becomes in the logic graph:
 
 Attributes read in the code of the classes (data/gf2/class_behavior.toml,
 stage 79) are put over the result by research/class_behavior.py: their names,
-and the direction of those that name a message.
+and the direction of those that name a message. research/field_labels.py
+adds names derived from the exact targets of selected links and assets.
 
 Names and the direction of a few attributes come from reading the decompiled
 readers by hand (MANUAL below); their confidence is given there. The last
@@ -45,6 +46,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import class_behavior  # noqa: E402
+import field_labels  # noqa: E402
 from simgroup_survey import packets, rel  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -80,7 +82,7 @@ def load_names():
 
 def load_corpus(root, kinds):
     """Yields (object class, object guid, [(packet class, {index: value})])."""
-    for dp, _, fns in os.walk(root):
+    for dp, _, fns in sorted(os.walk(root)):
         for fn in sorted(fns):
             d = open(os.path.join(dp, fn), 'rb').read()
             n, auxsz, strsz, tbl = (struct.unpack_from('<I', d, o)[0] for o in (0x18, 0x20, 0x24, 0x28))
@@ -188,8 +190,14 @@ MANUAL = {
     'TestFamilySettings': {1: ('test', 'in', E, D), 2: ('on_true', 'out', E, G), 3: ('on_false', 'out', E, G)},
     'TestUpgrade': {2: ('test', 'in', E, D), 3: ('on_true', 'out', E, G), 4: ('on_false', 'out', E, G)},
     'TestBuildingState': {2: ('test', 'in', E, D), 3: ('on_true', 'out', E, G)},
-    # 2 and 6: the timer on the screen and its caption (handler 0x0090EA70, docs/analysis/story.md §3.6)
-    'MissionTimer': {0: ('start', 'in', E, D), 1: ('stop', 'in', E, D), 2: ('caption', 'param', E, E),
+    # Four capsule sizes (0x007FDE40, docs/kb/questions/player-capsule.md).
+    'Sentient': {6: ('stand_height', None, None, E), 7: ('stand_radius', None, None, E),
+                 8: ('lying_height', None, None, E), 9: ('lying_radius', None, None, E),
+                 10: ('posture_1_height', None, None, E), 11: ('posture_1_radius', None, None, E),
+                 12: ('low_height', None, None, E), 13: ('low_radius', None, None, E)},
+    # 6: show the timer (handler 0x0090EA70, docs/analysis/story.md §3.6).
+    # Its label, field 2, is supplied by class_behavior.toml.
+    'MissionTimer': {0: ('start', 'in', E, D), 1: ('stop', 'in', E, D),
                      3: ('seconds', 'param', E, D), 6: ('show', 'param', E, E),
                      7: ('on_expired', 'out', E, D)},
     'UIHudObjective': {0: ('show', 'in', E, D), 1: ('hide', 'in', E, D), 2: ('style', 'param', E, G),
@@ -314,6 +322,8 @@ CATEGORY_RULES = [
     ('spawn', lambda n: 'Spawn' in n or 'Requester' in n),
     ('job', lambda n: n in ('HitMission', 'DynamicJob', 'DynamicJobInvoker', 'JobReward')),
     ('cinematic', lambda n: n in ('TrinityGameSequence', 'ScriptedSequence', 'InGameVideoPlayer', 'FadeScreenFx')),
+    # Keep the category of the placed objects after recovering their names.
+    ('object', lambda n: n in ('SetSkyMessage', 'SetSkyLayerMessage')),
     ('relay', lambda n: n.endswith('Relay') or n.startswith('Change') or n.startswith('Set')
      or n.startswith('Execute')),
 ]
@@ -447,7 +457,7 @@ def main(root, readers_path):
         out.write(']\n\n')
     # Names and message pins read in the code of the classes
     # (data/gf2/class_behavior.toml) go over what is derived here.
-    sys.stdout.write(class_behavior.apply_schema(out.getvalue()))
+    sys.stdout.write(field_labels.apply_schema(class_behavior.apply_schema(out.getvalue())))
     for k, v in sorted(stats.items(), key=str):
         print(k, v, file=sys.stderr)
 

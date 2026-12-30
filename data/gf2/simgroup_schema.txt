@@ -2849,7 +2849,7 @@ c48a0e3e 26 string 1
 c48a0e3e 27 string 1
 c48a0e3e 28 string 1
 c48a0e3e 29 int 57
-c48a0e3e 30 float 1
+c48a0e3e 30 hash 1
 c48a0e3e 34 int 57
 c5bdda89 0 hash 3
 c5bdda89 1 int 3
@@ -3394,7 +3394,7 @@ f550a64f 4 hash 22
 f550a64f 5 hash 114
 f550a64f 6 hash 14
 f550a64f 7 hash 5
-f550a64f 8 float 5
+f550a64f 8 hash 5
 f550a64f 9 int 20
 f550a64f 10 int 41
 f550a64f 11 int 15

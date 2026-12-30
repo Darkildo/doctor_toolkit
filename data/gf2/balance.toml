@@ -1159,8 +1159,8 @@ group = "skill"
 where = ["UpgradeData.0=Vice Grip"]
 variables = { price = "SCORE_UPGRADE_COST_VICE_GRIP" }
 attributes = { effect = 28 }
-confidence = "guess"
-about = { en = "0.5 in this skill and 1 in the rest; what it multiplies is not known.", ru = "0,5 у этого навыка и 1 у остальных; что умножает, не установлено." }
+confidence = "code"
+about = { en = "The value 0.5 adds half a second to grab and choke times and shifts the health thresholds used to choose grab duration.", ru = "Значение 0,5 добавляет полсекунды ко времени захвата и удушения и сдвигает пороги здоровья при выборе длительности захвата." }
 
 [[table.row]]
 id = "neck_snap"
@@ -1176,8 +1176,8 @@ group = "skill"
 where = ["UpgradeData.0=Combat Reflexes Level 1"]
 variables = { price = "SCORE_UPGRADE_COST_COMBAT_REFLEXES_LEVEL_1" }
 attributes = { effect = 33, effect_2 = 26 }
-confidence = "guess"
-about = { en = "1.25 in both; the menu says \"Decrease damage by n percent\", which of the two it means is not known.", ru = "1,25 в обоих; меню говорит «Decrease damage by n percent», какое из двух это число, не установлено." }
+confidence = "code"
+about = { en = "Fraction of damage prevented by a block \u00d71.25. NPC block selection thresholds \u00d71.25.", ru = "Доля урона, которую снимает блок, ×1,25. Пороги выбора блока у NPC ×1,25." }
 
 [[table.row]]
 id = "combat_reflexes_2"
@@ -1186,8 +1186,8 @@ group = "skill"
 where = ["UpgradeData.0=Combat Reflexes Level 2"]
 variables = { price = "SCORE_UPGRADE_COST_COMBAT_REFLEXES_LEVEL_2" }
 attributes = { effect = 33, effect_2 = 26 }
-confidence = "guess"
-about = { en = "1.5 in both; the menu says \"Decrease damage by n percent\", which of the two it means is not known.", ru = "1,5 в обоих; меню говорит «Decrease damage by n percent», какое из двух это число, не установлено." }
+confidence = "code"
+about = { en = "Fraction of damage prevented by a block \u00d71.5. NPC block selection thresholds \u00d71.5.", ru = "Доля урона, которую снимает блок, ×1,5. Пороги выбора блока у NPC ×1,5." }
 
 [[table.row]]
 id = "jail_break"
@@ -1206,8 +1206,8 @@ group = "skill"
 where = ["UpgradeData.0=Handgun Specialization Level 1"]
 variables = { price = "SCORE_UPGRADE_COST_HANDGUN_SPEC_LEVEL_1" }
 attributes = { effect = 44, effect_2 = 47 }
-confidence = "guess"
-about = { en = "2 and 0.9; the menu says \"Increase accuracy by n percent\".", ru = "2 и 0,9; меню говорит «Increase accuracy by n percent»." }
+confidence = "code"
+about = { en = "Weapon type 1 spread recovery speed \u00d72, spread added per shot \u00d70.9.", ru = "У оружия вида 1 скорость сведения ×2, прибавка к разбросу за выстрел ×0,9." }
 
 [[table.row]]
 id = "handgun_2"
@@ -1216,8 +1216,8 @@ group = "skill"
 where = ["UpgradeData.0=Handgun Specialization Level 2"]
 variables = { price = "SCORE_UPGRADE_COST_HANDGUN_SPEC_LEVEL_2" }
 attributes = { effect = 44, effect_2 = 47 }
-confidence = "guess"
-about = { en = "3 and 0.8; the menu says \"Increase accuracy by n percent\".", ru = "3 и 0,8; меню говорит «Increase accuracy by n percent»." }
+confidence = "code"
+about = { en = "Weapon type 1 spread recovery speed \u00d73, spread added per shot \u00d70.8.", ru = "У оружия вида 1 скорость сведения ×3, прибавка к разбросу за выстрел ×0,8." }
 
 [[table.row]]
 id = "handgun_3"
@@ -1226,8 +1226,8 @@ group = "skill"
 where = ["UpgradeData.0=Handgun Specialization Level 3"]
 variables = { price = "SCORE_UPGRADE_COST_HANDGUN_SPEC_LEVEL_3" }
 attributes = { effect = 44, effect_2 = 47 }
-confidence = "guess"
-about = { en = "5 and 0.7; the menu says \"Increase accuracy by n percent\".", ru = "5 и 0,7; меню говорит «Increase accuracy by n percent»." }
+confidence = "code"
+about = { en = "Weapon type 1 spread recovery speed \u00d75, spread added per shot \u00d70.7.", ru = "У оружия вида 1 скорость сведения ×5, прибавка к разбросу за выстрел ×0,7." }
 
 [[table.row]]
 id = "heavy_1"
@@ -1236,8 +1236,8 @@ group = "skill"
 where = ["UpgradeData.0=Heavy Weapons Specialization Level 1"]
 variables = { price = "SCORE_UPGRADE_COST_HEAVY_SPEC_LEVEL_1" }
 attributes = { effect = 51, effect_2 = 54 }
-confidence = "guess"
-about = { en = "2 and 0.925; the menu says \"Increase accuracy by n percent\".", ru = "2 и 0,925; меню говорит «Increase accuracy by n percent»." }
+confidence = "code"
+about = { en = "Weapon types 2 and 3 spread recovery speed \u00d72, spread added per shot \u00d70.925.", ru = "У оружия видов 2 и 3 скорость сведения ×2, прибавка к разбросу за выстрел ×0,925." }
 
 [[table.row]]
 id = "heavy_2"
@@ -1246,8 +1246,8 @@ group = "skill"
 where = ["UpgradeData.0=Heavy Weapons Specialization Level 2"]
 variables = { price = "SCORE_UPGRADE_COST_HEAVY_SPEC_LEVEL_2" }
 attributes = { effect = 51, effect_2 = 54 }
-confidence = "guess"
-about = { en = "3 and 0.85; the menu says \"Increase accuracy by n percent\".", ru = "3 и 0,85; меню говорит «Increase accuracy by n percent»." }
+confidence = "code"
+about = { en = "Weapon types 2 and 3 spread recovery speed \u00d73, spread added per shot \u00d70.85.", ru = "У оружия видов 2 и 3 скорость сведения ×3, прибавка к разбросу за выстрел ×0,85." }
 
 [[table.row]]
 id = "heavy_3"
@@ -1256,8 +1256,8 @@ group = "skill"
 where = ["UpgradeData.0=Heavy Weapons Specialization Level 3"]
 variables = { price = "SCORE_UPGRADE_COST_HEAVY_SPEC_LEVEL_3" }
 attributes = { effect = 51, effect_2 = 54 }
-confidence = "guess"
-about = { en = "5 and 0.75; the menu says \"Increase accuracy by n percent\".", ru = "5 и 0,75; меню говорит «Increase accuracy by n percent»." }
+confidence = "code"
+about = { en = "Weapon types 2 and 3 spread recovery speed \u00d75, spread added per shot \u00d70.75.", ru = "У оружия видов 2 и 3 скорость сведения ×5, прибавка к разбросу за выстрел ×0,75." }
 
 [[table.row]]
 id = "marksman"
@@ -1266,8 +1266,8 @@ group = "skill"
 where = ["UpgradeData.0=Marksman"]
 variables = { price = "SCORE_UPGRADE_COST_MARKSMAN_LEVEL_1" }
 attributes = { effect = 45, effect_2 = 52 }
-confidence = "guess"
-about = { en = "0.6 and 0.75; what they multiply is not known.", ru = "0,6 и 0,75; что умножают, не установлено." }
+confidence = "code"
+about = { en = "Fine aim reticle scale \u00d70.6 for weapon type 1 and \u00d70.75 for types 2 and 3.", ru = "Масштаб метки при точном прицеливании ×0,6 у оружия вида 1 и ×0,75 у видов 2 и 3." }
 
 [[table.row]]
 id = "extortion"
@@ -1276,8 +1276,8 @@ group = "skill"
 where = ["UpgradeData.0=Extortion"]
 variables = { price = "SCORE_UPGRADE_COST_EXTORTION_LEVEL_1" }
 attributes = { effect = 30 }
-confidence = "guess"
-about = { en = "30; what it means is not known.", ru = "30; что значит, не установлено." }
+confidence = "code"
+about = { en = "Adds 30 seconds to the time the breaking point marker is visible. The threshold stays the same.", ru = "Продлевает показ отметки «точки кипения» на 30 секунд. Сам порог остаётся прежним." }
 
 [[table.row]]
 id = "dangerous_appearance"
@@ -1286,8 +1286,8 @@ group = "skill"
 where = ["UpgradeData.0=Dangerous Appearance Level 1"]
 variables = { price = "SCORE_UPGRADE_COST_DANGEROUS_APPEARANCE_LEVEL_1" }
 attributes = { effect = 25 }
-confidence = "guess"
-about = { en = "0.5; what it multiplies is not known.", ru = "0,5; что умножает, не установлено." }
+confidence = "code"
+about = { en = "Each eligible family member with this skill multiplies the witness selection threshold by 0.5.", ru = "Каждый учитываемый член семьи с навыком умножает порог выбора свидетеля на 0,5." }
 
 [[table.row]]
 id = "specialty_focus_1"
@@ -1316,8 +1316,8 @@ group = "skill"
 where = ["UpgradeData.0=Ready Weapon Level 1"]
 variables = { price = "SCORE_UPGRADE_COST_READY_WEAPON_LEVEL_1" }
 attributes = { effect = 36, effect_2 = 37 }
-confidence = "guess"
-about = { en = "1.5; what it multiplies is not known.", ru = "1,5; что умножает, не установлено." }
+confidence = "code"
+about = { en = "Draw and holster animation speed \u00d71.5. The second effect multiplies reload speed by 1.5 for category 0 (Gun+0x340), excluding the Magnum. The skill has separate reload multipliers for the Magnum and categories 1 to 3.", ru = "Скорость анимаций извлечения и уборки оружия ×1,5. Второе действие ×1,5 задаёт скорость перезарядки категории 0 (Gun+0x340), кроме магнума. У навыка есть отдельные множители перезарядки для магнума и категорий 1–3." }
 
 [[table.row]]
 id = "bullet_proof_vests"

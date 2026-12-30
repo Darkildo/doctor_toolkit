@@ -6,7 +6,7 @@ editions: ["1.0.789.0"]
 stages: [91]
 sources: ["docs/analysis/interactions.md", "docs/analysis/game-bench.md §108"]
 tags: [research, grab, pressure, execution]
-updated: 2026-12-29
+updated: 2026-12-30
 ---
 # Этап 91: Взаимодействия
 
@@ -24,5 +24,5 @@ updated: 2026-12-29
 ## Вопросы этапа
 
 - [Когда приём перестаёт давить](../questions/pressure-hold-limit.md) — открыт
-- [Биты способа убийства без писателя](../questions/kill-method-bits.md) — отвечен частично
+- [Как игра отмечает способ убийства](../questions/kill-method-bits.md) — отвечен
 - [Непрочитанные атрибуты разговора и давления](../questions/interaction-attributes-unread.md) — открыт

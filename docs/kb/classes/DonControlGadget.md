@@ -6,7 +6,7 @@ editions: ["1.0.789.0"]
 stages: [72, 73, 79]
 sources: ["data/gf2/sim_classes.txt", "data/gf2/simgroup_schema.txt", "data/gf2/logic_schema.toml", "data/gf2/attr_types.toml", "data/gf2/class_behavior.toml"]
 tags: [simgroup, class, object]
-updated: 2026-12-29
+updated: 2026-12-30
 ---
 # Класс `DonControlGadget`
 
@@ -43,7 +43,7 @@ updated: 2026-12-29
 | 4 | float | — | — | — | — | 60 |
 | 5 | guid | ссылка на объект (GUID) | `upgrade` | [`Ref<UpgradeData>`](UpgradeData.md) | роль: data, имя: exe, смысл: data | 17 |
 | 6 | guid | ссылка на ресурс | — | [`Res<vfx>`](../resources/vfx.md) | роль: data, смысл: data | 47 |
-| 7 | guid | ссылка на ресурс | — | [`Res<vfx>`](../resources/vfx.md) | роль: data, смысл: data | 48 |
+| 7 | guid | ссылка на ресурс | `radial_effect` | [`Res<vfx>`](../resources/vfx.md) | роль: data, имя: data, смысл: data | 48 |
 | 8 | string | выход (сообщение, которое объект шлёт) | `on_captured` | `MsgOut` | роль: exe, имя: exe | 45 |
 | 9 | string | вход (сообщение, которое объект слушает) | — | `MsgIn` | роль: exe | 45 |
 | 10 | string | вход (сообщение, которое объект слушает) | — | `MsgIn` | роль: exe | 42 |

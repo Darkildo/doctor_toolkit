@@ -4,13 +4,16 @@ status: partial
 confidence: exe
 editions: ["1.0.789.0"]
 stages: [72, 83]
-sources: ["docs/formats/dialogues.md §3.1", "docs/formats/dialogues.md §8"]
+sources: ["docs/formats/dialogues.md §3.1", "docs/formats/dialogues.md §8", "docs/analysis/game-bench.md §123.3"]
 tags: [question, dialogues, speech]
-updated: 2026-12-29
+updated: 2026-12-30
 ---
 # Какой `chv` говорит реплику диалога
 
-Правило игры найдено на этапе 83 по коду; тулкит выводит по нему голос говорящего, на стенде оно не сверено.
+Тулкит выводит голос по начальным наборам персонажа. На [стенде](../../analysis/game-bench.md)
+§123.3 через `SimpleChatterBox` у созданного `CommonNPC` слот 2 имел
+приоритет над 1. При явном наборе речи в атрибуте 7 прозвучал этот набор.
+Проверка конкретных замен у собеседников `dlg` остаётся открытой.
 
 ## Что известно
 

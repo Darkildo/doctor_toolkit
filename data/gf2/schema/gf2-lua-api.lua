@@ -476,7 +476,7 @@ function GroupManager:RegisterGroup(name) end
 -- returns: group: Group | nil
 function GroupManager:FindGroup(name) end
 
--- register 0x00E32158, impl 0x00469F00; conf exe
+-- register 0x00E32158, impl 0x00469F00; conf bench
 -- args: self, object: Base
 -- returns: (последний аргумент)
 function GroupManager:RemoveFromAllGroups(object) end
@@ -494,12 +494,12 @@ function Group:__index(key) end
 -- returns: (последний аргумент)
 function Group:AddMember(object) end
 
--- register 0x00E32190, impl 0x00469FF0; conf exe
+-- register 0x00E32190, impl 0x00469FF0; conf bench
 -- args: self: Group, object: Base
 -- returns: (последний аргумент)
 function Group:RemoveMember(object) end
 
--- register 0x00E32198, impl 0x0046A080; conf exe
+-- register 0x00E32198, impl 0x0046A080; conf bench
 -- args: self: Group, object: Base
 -- returns: (последний аргумент)
 function Group:IsMember(object) end

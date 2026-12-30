@@ -266,6 +266,9 @@ fn classes(inputs: &Inputs, logic: &LogicSchema) -> Result<BTreeMap<u32, ClassIn
     }
     let mut stems = HashSet::new();
     for (&class, info) in &out {
+        if component_list(class).is_some() && info.name.is_some() {
+            return Err(bad(format!("component list {class:08x} has a class name")));
+        }
         let stem = class_stem(class, info).to_lowercase();
         if !stems.insert(stem.clone()) {
             return Err(bad(format!("two classes would share the note `{stem}.md`")));
@@ -391,6 +394,57 @@ fn behavior_section(b: &mut String, c: &ClassBehavior, behaviors: &Behaviors) {
     }
 }
 
+// The seven ordered component lists in the PC files. Their keys are
+// SDBM over packed little-endian IDs (research/sim_class_audit.py).
+fn component_list(hash: u32) -> Option<&'static [u32]> {
+    Some(match hash {
+        0x1c1d1453 => &[0x4c8a721a, 0x61f7de62, 0xdc51ebb1, 0xea432ab4, 0xf740cc12],
+        0x2ad16782 => &[
+            0x0cc8c337, 0x3302871b, 0x4c8a721a, 0x5e2170fa, 0x6ec5b058, 0x6f3a6886, 0x894a37e4,
+            0x8ce7f650, 0x93f126eb, 0x970ed1b9, 0xdc51ebb1, 0xe851e4f3, 0xea432ab4, 0xeed6412e,
+        ],
+        0x467f8cc8 => &[0x2a484ceb, 0xdc51ebb1],
+        0x6bf45bbb => &[0xa0017e22],
+        0x9f3fa445 => &[0xdc51ebb1],
+        0xaa00104b => &[0x49dd9b82, 0x7ea0ff17],
+        0xdb764b83 => &[0x2a484ceb],
+        _ => return None,
+    })
+}
+
+fn component_list_note(hash: u32, items: &[u32], all: &BTreeMap<u32, ClassInfo>) -> Draft {
+    let mut draft = Draft::new(
+        format!("classes/class-{hash:08x}.md"),
+        NoteType::Class,
+        format!("Список компонентов `0x{hash:08x}`"),
+    );
+    draft.meta.status = Status::Partial;
+    draft.meta.sources = vec![
+        "docs/analysis/class-behavior.md §9".to_owned(),
+        "research/sim_class_audit.py".to_owned(),
+        "data/gf2/simgroup_schema.txt".to_owned(),
+    ];
+    draft.meta.tags = vec!["simgroup".to_owned(), "component-list".to_owned()];
+    let mut b = format!(
+        "Ключ пакета `0x{hash:08x}` равен SDBM последовательности идентификаторов компонентов. \
+         Каждый занимает четыре байта, младший байт идёт первым. Порядок взят из файла.\n\n\
+         | № | Компонент | Идентификатор |\n|---:|---|---|\n"
+    );
+    for (i, &id) in items.iter().enumerate() {
+        let name = all.get(&id).map_or_else(
+            || "—".to_owned(),
+            |info| format!("[{}]({}.md)", class_label(id, info), class_stem(id, info)),
+        );
+        let _ = writeln!(b, "| {i} | {name} | `0x{id:08x}` |");
+    }
+    b.push_str(
+        "\n[Проверка всех списков](../../analysis/class-behavior.md) §9 · \
+         [Классы и списки компонентов](index.md)\n",
+    );
+    draft.body = b;
+    draft
+}
+
 fn class_note(
     hash: u32,
     info: &ClassInfo,
@@ -398,6 +452,9 @@ fn class_note(
     tunables: &[Tunable],
     behaviors: &Behaviors,
 ) -> Draft {
+    if let Some(items) = component_list(hash) {
+        return component_list_note(hash, items, all);
+    }
     let link = |class: u32| {
         let other = &all[&class];
         format!(
@@ -676,18 +733,20 @@ fn class_index(all: &BTreeMap<u32, ClassInfo>) -> Draft {
         NoteType::Index,
         "Классы SimGroup".to_owned(),
     );
+    let lists = all.keys().filter(|&&h| component_list(h).is_some()).count();
     let named = all.values().filter(|i| i.name.is_some()).count();
     let objects = all.values().filter(|i| i.category.is_some()).count();
     let mut b = format!(
-        "Заметка на каждый класс SimGroup, известный схемам `data/gf2/`: всего {}, с именем {}, \
-         без имени {}; классов объектов (со своей категорией в графе логики) — {}. Объектная \
-         модель — в заметке [SimGroup, классы, GUID](../engine/simgroup-objects.md).\n\n",
+        "В схемах `data/gf2/` всего {} ключей. Из них классов с именем {named}, \
+         классов без имени {}, списков компонентов {lists}. Свою категорию в графе логики \
+         имеют {objects} классов объектов. Объектная модель описана в заметке \
+         [SimGroup, классы, GUID](../engine/simgroup-objects.md).\n\n",
         all.len(),
-        named,
-        all.len() - named,
-        objects,
+        all.len() - named - lists,
     );
-    b.push_str("| Класс | Хэш | Категория | Атрибутов в схемах |\n|---|---|---|---:|\n");
+    b.push_str(
+        "| Класс или список | Ключ | Категория | Атрибутов в схемах |\n|---|---|---|---:|\n",
+    );
     let mut rows: Vec<(bool, String, u32)> = all
         .iter()
         .map(|(&h, i)| (i.name.is_none(), class_label(h, i).to_lowercase(), h))
@@ -695,10 +754,14 @@ fn class_index(all: &BTreeMap<u32, ClassInfo>) -> Draft {
     rows.sort();
     for (_, _, hash) in rows {
         let info = &all[&hash];
+        let label = if component_list(hash).is_some() {
+            "Список компонентов".to_owned()
+        } else {
+            class_label(hash, info)
+        };
         let _ = writeln!(
             b,
-            "| [{}]({}.md) | `0x{hash:08x}` | {} | {} |",
-            class_label(hash, info),
+            "| [{label}]({}.md) | `0x{hash:08x}` | {} | {} |",
             class_stem(hash, info),
             info.category.map_or("—", schema::Category::name),
             info.attrs.len(),
@@ -1093,7 +1156,7 @@ fn game_messages() -> Draft {
         top(&senders),
         top(&listeners)
     );
-    b.push_str("\n## Слово данных\n\nСлово данных сообщения — 0 или указатель на объект, который отправитель собирает у себя на стеке; первое слово объекта — таблица методов. Имён этих классов в exe нет: ключи — тулкита (`data_type` в `data/gf2/messages.toml`).\n\n| Ключ | Таблица методов | Что это | Уверенность | Источник |\n|---|---|---|---|---|\n");
+    b.push_str("\n## Слово данных\n\nСмысл слова данных зависит от сообщения. В нём может быть 0, число, указатель на временный объект данных или прямой указатель на слушателя. Названия видов данных задаёт тулкит (`data_type` в `data/gf2/messages.toml`).\n\n| Ключ | Таблица методов | Что это | Уверенность | Источник |\n|---|---|---|---|---|\n");
     for t in game_types::message::data_types() {
         let table = if t.table == 0 {
             "—".to_owned()
@@ -1880,6 +1943,32 @@ conf = "exe"
             error.to_string().contains("no entry for the tag `hkx`"),
             "{error}"
         );
+    }
+
+    #[test]
+    fn component_lists_keep_their_paths_and_have_content_keys() {
+        let inputs = Inputs::gf2();
+        let logic = LogicSchema::parse(inputs.logic_schema, inputs.engine_messages).unwrap();
+        let all = classes(&inputs, &logic).unwrap();
+        let behaviors = Behaviors::parse(inputs.class_behavior).unwrap();
+        let index = class_index(&all);
+        let mut count = 0;
+        for (&hash, info) in &all {
+            let Some(items) = component_list(hash) else {
+                continue;
+            };
+            let bytes: Vec<_> = items.iter().flat_map(|id| id.to_le_bytes()).collect();
+            assert_eq!(sdbm(&bytes), hash);
+            assert_eq!(items.len(), info.attrs.len());
+            let note = class_note(hash, info, &all, &[], &behaviors);
+            assert_eq!(note.rel, format!("classes/class-{hash:08x}.md"));
+            assert!(note.title.starts_with("Список компонентов"));
+            assert!(!note.body.contains("SDBM имени"));
+            assert!(index.body.contains(&format!("(class-{hash:08x}.md)")));
+            count += 1;
+        }
+        assert_eq!(count, 7);
+        assert!(index.body.contains("списков компонентов 7"));
     }
 
     #[test]

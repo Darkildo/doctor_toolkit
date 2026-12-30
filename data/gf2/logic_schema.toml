@@ -13,15 +13,9 @@
 [class]
 # object class = "category"; categories: trigger, logic, ui, audio, spawn,
 # job, cinematic, relay, action (no position), object (placed in the world)
-06362e72 = "action"
-0d0f12e8 = "object"
-25232beb = "object"
 2f92fd66 = "action"
 563d2b8d = "object"
 7c32d73b = "action"
-82222d2e = "object"
-8431ed65 = "action"
-84f8c155 = "object"
 948cf7b5 = "action"
 AICarBehavior = "object"
 ActionableCameraInfo = "object"
@@ -87,6 +81,7 @@ DynamicDebrisPart = "object"
 DynamicJob = "job"
 DynamicJobChatterFiles = "action"
 DynamicJobInvoker = "job"
+EARSLightMessage = "object"
 EnableDisableStreams = "action"
 EnterExitTrigger = "trigger"
 Entity = "object"
@@ -103,6 +98,7 @@ FleeHintNode = "object"
 FollowCameraInfo = "object"
 ForwardSender = "logic"
 FuncSpawn = "spawn"
+GFCharLightingData = "object"
 GangsterNpcRequester = "spawn"
 GenericCSA = "object"
 GenomeFilterEntity = "action"
@@ -186,6 +182,8 @@ SetInvulnerability = "relay"
 SetMMVariableBool = "relay"
 SetMMVariableGUID = "relay"
 SetPersonalityRelay = "relay"
+SetSkyLayerMessage = "object"
+SetSkyMessage = "object"
 SetTimeOfDay = "relay"
 SheenTODMessage = "object"
 SimNpc = "action"
@@ -199,6 +197,8 @@ StealMutator = "action"
 Stim = "action"
 StimulusModifier = "action"
 StreakMutator = "action"
+StreamBudget = "action"
+StreamBudgetAssignment = "action"
 StreamSet = "action"
 TODSequencer = "action"
 TODSequencerAction = "action"
@@ -270,15 +270,9 @@ f3aab20f = "action"
 [layout]
 # object class = packets of a new object, base class first: "class hash:attribute
 # count" (the most common layout of the class in the game)
-06362e72 = ["8a157691:1", "ffd2e5b1:1", "06362e72:1"]
-0d0f12e8 = ["b390b11a:5", "20162d3e:5", "0d0f12e8:24"]
-25232beb = ["b390b11a:5", "25232beb:17"]
 2f92fd66 = ["8a157691:1", "919cc9c7:1", "2f92fd66:3"]
 563d2b8d = ["b390b11a:5", "563d2b8d:2"]
 7c32d73b = ["7c32d73b:14"]
-82222d2e = ["b390b11a:5", "20162d3e:5", "82222d2e:14"]
-8431ed65 = ["8a157691:1", "ffd2e5b1:1", "8431ed65:2"]
-84f8c155 = ["b390b11a:5", "20162d3e:5", "84f8c155:12"]
 948cf7b5 = ["8a157691:1", "919cc9c7:1", "948cf7b5:5"]
 AICarBehavior = ["8a157691:1", "ffd2e5b1:1", "b390b11a:5", "38523fc3:5", "ae986323:5", "f8b45dfb:1", "50f03f03:10", "e9613cc5:10", "e97cfb79:11", "50ab9af2:3", "34f699a5:1", "1464034a:7", "6173a1d6:5", "d891b9ac:3", "197c1972:26", "06fd313e:6", "7f1d424f:8", "55645e11:11", "dc51ebb1:8", "49dd9b82:18", "2c710094:22", "47b3f922:15", "df0a26e8:11", "beb24ad4:5", "a5975eb2:87", "7ea0ff17:2", "10e5319e:8"]
 ActionableCameraInfo = ["8a157691:1", "ffd2e5b1:1", "b390b11a:5", "66f692b3:1", "8e19a048:29"]
@@ -344,6 +338,7 @@ DynamicDebrisPart = ["8a157691:1", "ffd2e5b1:1", "b390b11a:5", "38523fc3:5", "a1
 DynamicJob = ["8a157691:1", "ffd2e5b1:1", "c48a0e3e:36"]
 DynamicJobChatterFiles = ["8a157691:1", "ffd2e5b1:1", "982310cc:26"]
 DynamicJobInvoker = ["8a157691:1", "ffd2e5b1:1", "9222fbbc:5"]
+EARSLightMessage = ["b390b11a:5", "20162d3e:5", "82222d2e:14"]
 EnableDisableStreams = ["8a157691:1", "ffd2e5b1:1", "585bca8e:19"]
 EnterExitTrigger = ["8a157691:1", "ffd2e5b1:1", "b390b11a:5", "38523fc3:5", "23039dd0:3", "c8c5d222:7"]
 Entity = ["8a157691:1", "ffd2e5b1:1", "b390b11a:5", "38523fc3:5"]
@@ -360,6 +355,7 @@ FleeHintNode = ["8a157691:1", "ffd2e5b1:1", "b390b11a:5", "5bc925cf:6"]
 FollowCameraInfo = ["8a157691:1", "ffd2e5b1:1", "b390b11a:5", "66f692b3:1", "d487bf84:50"]
 ForwardSender = ["8a157691:1", "ffd2e5b1:1", "5f43e2b5:3", "81b9523a:3"]
 FuncSpawn = ["8a157691:1", "ffd2e5b1:1", "b390b11a:5", "4b590617:6"]
+GFCharLightingData = ["b390b11a:5", "25232beb:17"]
 GangsterNpcRequester = ["8a157691:1", "ffd2e5b1:1", "0842eb5b:3", "b965931c:24"]
 GenericCSA = ["8a157691:1", "ffd2e5b1:1", "b390b11a:5", "38523fc3:5", "84ecd042:2", "1ea6b19a:14"]
 GenomeFilterEntity = ["8a157691:1", "ffd2e5b1:1", "f550a64f:20"]
@@ -443,6 +439,8 @@ SetInvulnerability = ["8a157691:1", "ffd2e5b1:1", "596c7dd5:3"]
 SetMMVariableBool = ["8a157691:1", "ffd2e5b1:1", "cc0f5b9e:3", "556abb68:1"]
 SetMMVariableGUID = ["8a157691:1", "ffd2e5b1:1", "cc0f5b9e:3", "40fb2aa7:1"]
 SetPersonalityRelay = ["8a157691:1", "ffd2e5b1:1", "5f43e2b5:3", "f80d61e5:2"]
+SetSkyLayerMessage = ["b390b11a:5", "20162d3e:5", "84f8c155:12"]
+SetSkyMessage = ["b390b11a:5", "20162d3e:5", "0d0f12e8:24"]
 SetTimeOfDay = ["8a157691:1", "ffd2e5b1:1", "61857316:8"]
 SheenTODMessage = ["b390b11a:5", "20162d3e:5", "e113a0f7:4"]
 SimNpc = ["8a157691:1", "ffd2e5b1:1", "d7e44d6a:8"]
@@ -456,6 +454,8 @@ StealMutator = ["8a157691:1", "ffd2e5b1:1", "1460edd3:3"]
 Stim = ["8a157691:1", "ffd2e5b1:1", "2017e685:16"]
 StimulusModifier = ["8a157691:1", "ffd2e5b1:1", "fd648a11:10"]
 StreakMutator = ["8a157691:1", "ffd2e5b1:1", "82610853:4", "925e3b44:3"]
+StreamBudget = ["8a157691:1", "ffd2e5b1:1", "8431ed65:2"]
+StreamBudgetAssignment = ["8a157691:1", "ffd2e5b1:1", "06362e72:1"]
 StreamSet = ["8a157691:1", "ffd2e5b1:1", "9c326942:41"]
 TODSequencer = ["8a157691:1", "ffd2e5b1:1", "83bef348:5"]
 TODSequencerAction = ["8a157691:1", "ffd2e5b1:1", "f7a92bbe:9"]
@@ -524,18 +524,6 @@ c640736f = ["8a157691:1", "c640736f:1"]
 db90da76 = ["db90da76:60"]
 f3aab20f = ["8a157691:1", "c880d37d:1", "f3aab20f:1"]
 
-[packet.06362e72]
-hash = "06362e72"
-attrs = [
-  { i = 0, pin = "link", conf = "data", kind = "guid" },
-]
-
-[packet.0d0f12e8]
-hash = "0d0f12e8"
-attrs = [
-  { i = 21, pin = "asset", conf = "data", kind = "guid" },
-]
-
 [packet.55645e11]
 hash = "55645e11"
 attrs = [
@@ -549,39 +537,6 @@ attrs = [
   { i = 8, pin = "param", name = "rear_effect_threshold", name_conf = "exe", kind = "float" },
   { i = 9, pin = "asset", conf = "data", name = "skid_effect", name_conf = "exe", kind = "guid" },
   { i = 10, pin = "asset", conf = "data", name = "rear_skid_effect", name_conf = "exe", kind = "guid" },
-]
-
-[packet.5e44b539]
-hash = "5e44b539"
-attrs = [
-  { i = 0, pin = "param", name = "relaxed_sight_radius", name_conf = "exe", kind = "float" },
-  { i = 1, pin = "param", name = "relaxed_inner_cone", name_conf = "exe", kind = "float" },
-  { i = 2, pin = "param", name = "relaxed_outer_cone", name_conf = "exe", kind = "float" },
-  { i = 3, pin = "param", name = "relaxed_outer_delay", name_conf = "exe", kind = "float" },
-  { i = 4, pin = "param", name = "relaxed_near_radius", name_conf = "exe", kind = "float" },
-  { i = 5, pin = "param", name = "relaxed_near_delay", name_conf = "exe", kind = "float" },
-  { i = 6, pin = "param", name = "relaxed_height", name_conf = "exe", kind = "float" },
-  { i = 7, pin = "param", name = "aware_sight_radius", name_conf = "exe", kind = "float" },
-  { i = 8, pin = "param", name = "aware_inner_cone", name_conf = "exe", kind = "float" },
-  { i = 9, pin = "param", name = "aware_outer_cone", name_conf = "exe", kind = "float" },
-  { i = 10, pin = "param", name = "aware_outer_delay", name_conf = "exe", kind = "float" },
-  { i = 11, pin = "param", name = "aware_near_radius", name_conf = "exe", kind = "float" },
-  { i = 12, pin = "param", name = "aware_near_delay", name_conf = "exe", kind = "float" },
-  { i = 13, pin = "param", name = "aware_height", name_conf = "exe", kind = "float" },
-  { i = 14, pin = "param", name = "prep_sight_radius", name_conf = "exe", kind = "float" },
-  { i = 15, pin = "param", name = "prep_inner_cone", name_conf = "exe", kind = "float" },
-  { i = 16, pin = "param", name = "prep_outer_cone", name_conf = "exe", kind = "float" },
-  { i = 17, pin = "param", name = "prep_outer_delay", name_conf = "exe", kind = "float" },
-  { i = 18, pin = "param", name = "prep_near_radius", name_conf = "exe", kind = "float" },
-  { i = 19, pin = "param", name = "prep_near_delay", name_conf = "exe", kind = "float" },
-  { i = 20, pin = "param", name = "prep_height", name_conf = "exe", kind = "float" },
-  { i = 21, pin = "param", name = "action_sight_radius", name_conf = "exe", kind = "float" },
-  { i = 22, pin = "param", name = "action_inner_cone", name_conf = "exe", kind = "float" },
-  { i = 23, pin = "param", name = "action_outer_cone", name_conf = "exe", kind = "float" },
-  { i = 24, pin = "param", name = "action_outer_delay", name_conf = "exe", kind = "float" },
-  { i = 25, pin = "param", name = "action_near_radius", name_conf = "exe", kind = "float" },
-  { i = 26, pin = "param", name = "action_near_delay", name_conf = "exe", kind = "float" },
-  { i = 27, pin = "param", name = "action_height", name_conf = "exe", kind = "float" },
 ]
 
 [packet.7c32d73b]
@@ -855,6 +810,9 @@ attrs = [
   { i = 1, pin = "param", name = "refill", name_conf = "exe", kind = "int" },
   { i = 2, pin = "in", conf = "exe", name = "take", name_conf = "exe", kind = "string" },
   { i = 3, pin = "param", name = "venue", name_conf = "exe", kind = "int" },
+  { i = 4, pin = "param", name = "loot_type", name_conf = "exe", kind = "int" },
+  { i = 5, pin = "param", name = "score_event", name_conf = "exe", kind = "hash" },
+  { i = 6, pin = "param", name = "score_variable", name_conf = "data", kind = "hash" },
 ]
 
 [packet.BaseVehicle]
@@ -902,18 +860,18 @@ attrs = [
 [packet.CSACrewComponent]
 hash = "2a484ceb"
 attrs = [
-  { i = 9, pin = "asset", conf = "data", kind = "guid" },
+  { i = 9, pin = "asset", conf = "data", name = "crew_object_effect", name_conf = "data", kind = "guid" },
   { i = 10, pin = "out", conf = "exe", kind = "string" },
   { i = 13, pin = "link", conf = "data", kind = "guid" },
   { i = 14, pin = "link", conf = "data", kind = "guid" },
   { i = 25, pin = "out", conf = "exe", kind = "string" },
-  { i = 26, pin = "asset", conf = "data", kind = "guid" },
+  { i = 26, pin = "asset", conf = "data", name = "damage50_effect", name_conf = "data", kind = "guid" },
 ]
 
 [packet.CSADestructible]
 hash = "36cac259"
 attrs = [
-  { i = 2, pin = "link", conf = "data", kind = "guid" },
+  { i = 2, pin = "link", conf = "data", name = "cash_item", name_conf = "data", kind = "guid" },
   { i = 6, pin = "out", conf = "exe", kind = "string" },
   { i = 7, pin = "in", conf = "exe", kind = "string" },
 ]
@@ -924,14 +882,14 @@ attrs = [
   { i = 1, pin = "in", conf = "exe", kind = "string" },
   { i = 3, pin = "link", conf = "data", kind = "guid" },
   { i = 13, pin = "link", conf = "data", kind = "guid" },
-  { i = 15, pin = "asset", conf = "data", kind = "guid" },
-  { i = 16, pin = "asset", conf = "data", kind = "guid" },
+  { i = 15, pin = "asset", conf = "data", name = "phone_light_effect", name_conf = "data", kind = "guid" },
+  { i = 16, pin = "asset", conf = "data", name = "phone_flash_effect", name_conf = "data", kind = "guid" },
 ]
 
 [packet.CarAudio]
 hash = "47b3f922"
 attrs = [
-  { i = 2, pin = "asset", conf = "data", kind = "guid" },
+  { i = 2, pin = "asset", conf = "data", name = "aud_auto_bump_curb_effect", name_conf = "data", kind = "guid" },
   { i = 3, pin = "asset", conf = "data", kind = "guid" },
   { i = 4, pin = "asset", conf = "data", kind = "guid" },
   { i = 5, pin = "asset", conf = "data", kind = "guid" },
@@ -1012,7 +970,7 @@ attrs = [
   { i = 4, pin = "out", conf = "exe", name = "on_f2f_fail_intimidate", name_conf = "exe", kind = "string" },
   { i = 5, pin = "out", conf = "exe", name = "on_f2f_fail_negotiate", name_conf = "exe", kind = "string" },
   { i = 6, pin = "out", conf = "exe", name = "on_f2f_started", name_conf = "exe", kind = "string" },
-  { i = 7, pin = "out", conf = "exe", name = "on_f2f_complete", name_conf = "guess", kind = "string" },
+  { i = 7, pin = "out", conf = "exe", name = "on_f2f_complete", name_conf = "exe", kind = "string" },
   { i = 8, pin = "out", conf = "exe", name = "on_hears_gunshot", name_conf = "exe", kind = "string" },
   { i = 9, pin = "out", conf = "exe", name = "on_hurt", name_conf = "exe", kind = "string" },
   { i = 10, pin = "out", conf = "exe", name = "on_gun_damage", name_conf = "exe", kind = "string" },
@@ -1020,11 +978,11 @@ attrs = [
   { i = 12, pin = "out", conf = "exe", name = "on_first_time_player_seen", name_conf = "exe", kind = "string" },
   { i = 13, pin = "out", conf = "exe", name = "on_sees_fight", name_conf = "exe" },
   { i = 14, pin = "out", conf = "exe", name = "on_sees_weapon", name_conf = "exe" },
-  { i = 15, pin = "out", conf = "exe", name = "on_death", name_conf = "guess", kind = "string" },
-  { i = 16, pin = "out", conf = "exe", name = "on_deleted", name_conf = "guess", kind = "string" },
-  { i = 17, pin = "out", conf = "exe", name = "on_stunned", name_conf = "guess", kind = "string" },
-  { i = 18, pin = "out", conf = "exe", name = "on_grabbed", name_conf = "guess", kind = "string" },
-  { i = 19, pin = "out", conf = "exe", name = "on_to_knees", name_conf = "guess", kind = "string" },
+  { i = 15, pin = "out", conf = "exe", name = "on_death", name_conf = "exe", kind = "string" },
+  { i = 16, pin = "out", conf = "exe", name = "on_deleted", name_conf = "exe", kind = "string" },
+  { i = 17, pin = "out", conf = "exe", name = "on_stunned", name_conf = "exe", kind = "string" },
+  { i = 18, pin = "out", conf = "exe", name = "on_grabbed", name_conf = "exe", kind = "string" },
+  { i = 19, pin = "out", conf = "exe", name = "on_to_knees", name_conf = "exe", kind = "string" },
   { i = 20, pin = "param", name = "chatter_0", name_conf = "exe" },
   { i = 21, pin = "asset", conf = "data", name = "chatter_1", name_conf = "exe", kind = "guid" },
   { i = 22, pin = "asset", conf = "data", name = "chatter_2", name_conf = "exe", kind = "guid" },
@@ -1302,6 +1260,22 @@ attrs = [
   { i = 2, pin = "out", conf = "exe", kind = "string" },
 ]
 
+[packet.CollisionTuner]
+hash = "df0a26e8"
+attrs = [
+  { i = 0, pin = "param", name = "scale_own_mass", name_conf = "exe", kind = "int" },
+  { i = 1, pin = "param", name = "mass_against_layer_8", name_conf = "exe", kind = "float" },
+  { i = 2, pin = "param", name = "mass_against_layer_5", name_conf = "exe", kind = "float" },
+  { i = 3, pin = "param", name = "use_wall_friction", name_conf = "exe", kind = "int" },
+  { i = 4, pin = "param", name = "wall_friction", name_conf = "exe", kind = "float" },
+  { i = 5, pin = "param", name = "use_ground_friction", name_conf = "exe", kind = "int" },
+  { i = 6, pin = "param", name = "ground_friction", name_conf = "exe", kind = "float" },
+  { i = 7, pin = "param", name = "limit_velocity", name_conf = "exe", kind = "int" },
+  { i = 8, pin = "param", name = "min_velocity_x", name_conf = "exe", kind = "float" },
+  { i = 9, pin = "param", name = "min_velocity_y", name_conf = "exe", kind = "float" },
+  { i = 10, pin = "param", name = "min_velocity_z", name_conf = "exe", kind = "float" },
+]
+
 [packet.CombatBehavior]
 hash = "fbed6286"
 attrs = [
@@ -1361,6 +1335,39 @@ attrs = [
   { i = 61, pin = "param", name = "weak_health_low", name_conf = "guess", kind = "float" },
 ]
 
+[packet.CombatPerception]
+hash = "5e44b539"
+attrs = [
+  { i = 0, pin = "param", name = "relaxed_sight_radius", name_conf = "exe", kind = "float" },
+  { i = 1, pin = "param", name = "relaxed_inner_cone", name_conf = "exe", kind = "float" },
+  { i = 2, pin = "param", name = "relaxed_outer_cone", name_conf = "exe", kind = "float" },
+  { i = 3, pin = "param", name = "relaxed_outer_delay", name_conf = "exe", kind = "float" },
+  { i = 4, pin = "param", name = "relaxed_near_radius", name_conf = "exe", kind = "float" },
+  { i = 5, pin = "param", name = "relaxed_near_delay", name_conf = "exe", kind = "float" },
+  { i = 6, pin = "param", name = "relaxed_height", name_conf = "exe", kind = "float" },
+  { i = 7, pin = "param", name = "aware_sight_radius", name_conf = "exe", kind = "float" },
+  { i = 8, pin = "param", name = "aware_inner_cone", name_conf = "exe", kind = "float" },
+  { i = 9, pin = "param", name = "aware_outer_cone", name_conf = "exe", kind = "float" },
+  { i = 10, pin = "param", name = "aware_outer_delay", name_conf = "exe", kind = "float" },
+  { i = 11, pin = "param", name = "aware_near_radius", name_conf = "exe", kind = "float" },
+  { i = 12, pin = "param", name = "aware_near_delay", name_conf = "exe", kind = "float" },
+  { i = 13, pin = "param", name = "aware_height", name_conf = "exe", kind = "float" },
+  { i = 14, pin = "param", name = "prep_sight_radius", name_conf = "exe", kind = "float" },
+  { i = 15, pin = "param", name = "prep_inner_cone", name_conf = "exe", kind = "float" },
+  { i = 16, pin = "param", name = "prep_outer_cone", name_conf = "exe", kind = "float" },
+  { i = 17, pin = "param", name = "prep_outer_delay", name_conf = "exe", kind = "float" },
+  { i = 18, pin = "param", name = "prep_near_radius", name_conf = "exe", kind = "float" },
+  { i = 19, pin = "param", name = "prep_near_delay", name_conf = "exe", kind = "float" },
+  { i = 20, pin = "param", name = "prep_height", name_conf = "exe", kind = "float" },
+  { i = 21, pin = "param", name = "action_sight_radius", name_conf = "exe", kind = "float" },
+  { i = 22, pin = "param", name = "action_inner_cone", name_conf = "exe", kind = "float" },
+  { i = 23, pin = "param", name = "action_outer_cone", name_conf = "exe", kind = "float" },
+  { i = 24, pin = "param", name = "action_outer_delay", name_conf = "exe", kind = "float" },
+  { i = 25, pin = "param", name = "action_near_radius", name_conf = "exe", kind = "float" },
+  { i = 26, pin = "param", name = "action_near_delay", name_conf = "exe", kind = "float" },
+  { i = 27, pin = "param", name = "action_height", name_conf = "exe", kind = "float" },
+]
+
 [packet.CombatRelay]
 hash = "e2d45fbd"
 attrs = [
@@ -1373,7 +1380,7 @@ attrs = [
 hash = "a0d329d6"
 attrs = [
   { i = 0, pin = "link", conf = "data", kind = "guid" },
-  { i = 1, pin = "link", conf = "data", kind = "guid" },
+  { i = 1, pin = "link", conf = "data", name = "gun_item", name_conf = "data", kind = "guid" },
   { i = 2, pin = "link", conf = "data", kind = "guid" },
 ]
 
@@ -1696,7 +1703,7 @@ attrs = [
 hash = "84bf4579"
 attrs = [
   { i = 0, pin = "param", name = "title", name_conf = "exe", kind = "string" },
-  { i = 1, pin = "param", name = "city", name_conf = "guess", kind = "hash" },
+  { i = 1, pin = "param", name = "city", name_conf = "data", kind = "hash" },
   { i = 2, pin = "param", name = "priority", name_conf = "exe", kind = "int" },
   { i = 3, pin = "out", conf = "exe", name = "activated", name_conf = "exe", kind = "string" },
   { i = 4, pin = "link", conf = "data", name = "day_peds_list", name_conf = "exe", kind = "guid" },
@@ -1710,8 +1717,8 @@ attrs = [
   { i = 12, pin = "param", name = "day_parked_max", name_conf = "exe", kind = "int" },
   { i = 13, pin = "param", name = "day_cars_flags", name_conf = "exe", kind = "int" },
   { i = 14, pin = "param", name = "day_cars_damage_percent", name_conf = "guess" },
-  { i = 15, pin = "param", name = "day_cars_look_min", name_conf = "guess", kind = "float" },
-  { i = 16, pin = "param", name = "day_cars_look_max", name_conf = "guess", kind = "float" },
+  { i = 15, pin = "param", name = "day_cars_look_min", name_conf = "exe", kind = "float" },
+  { i = 16, pin = "param", name = "day_cars_look_max", name_conf = "exe", kind = "float" },
   { i = 17, pin = "link", conf = "data", name = "night_peds_list", name_conf = "exe", kind = "guid" },
   { i = 18, pin = "param", name = "night_peds_min", name_conf = "exe", kind = "int" },
   { i = 19, pin = "param", name = "night_peds_max", name_conf = "exe", kind = "int" },
@@ -1723,8 +1730,8 @@ attrs = [
   { i = 25, pin = "param", name = "night_parked_max", name_conf = "exe", kind = "int" },
   { i = 26, pin = "param", name = "night_cars_flags", name_conf = "exe", kind = "int" },
   { i = 27, pin = "param", name = "night_cars_damage_percent", name_conf = "guess" },
-  { i = 28, pin = "param", name = "night_cars_look_min", name_conf = "guess", kind = "float" },
-  { i = 29, pin = "param", name = "night_cars_look_max", name_conf = "guess", kind = "float" },
+  { i = 28, pin = "param", name = "night_cars_look_min", name_conf = "exe", kind = "float" },
+  { i = 29, pin = "param", name = "night_cars_look_max", name_conf = "exe", kind = "float" },
   { i = 30, pin = "link", conf = "data", name = "weather_peds_list", name_conf = "exe", kind = "guid" },
   { i = 31, pin = "param", name = "weather_peds_min", name_conf = "exe", kind = "int" },
   { i = 32, pin = "param", name = "weather_peds_max", name_conf = "exe", kind = "int" },
@@ -1736,8 +1743,8 @@ attrs = [
   { i = 38, pin = "param", name = "weather_parked_max", name_conf = "exe", kind = "int" },
   { i = 39, pin = "param", name = "weather_cars_flags", name_conf = "exe", kind = "int" },
   { i = 40, pin = "param", name = "weather_cars_damage_percent", name_conf = "guess" },
-  { i = 41, pin = "param", name = "weather_cars_look_min", name_conf = "guess" },
-  { i = 42, pin = "param", name = "weather_cars_look_max", name_conf = "guess", kind = "float" },
+  { i = 41, pin = "param", name = "weather_cars_look_min", name_conf = "exe" },
+  { i = 42, pin = "param", name = "weather_cars_look_max", name_conf = "exe", kind = "float" },
 ]
 
 [packet.DemographicVolume]
@@ -1780,7 +1787,7 @@ attrs = [
   { i = 1, pin = "param", name = "radius", name_conf = "exe", kind = "float" },
   { i = 5, pin = "link", conf = "data", name = "upgrade", name_conf = "exe", kind = "guid" },
   { i = 6, pin = "asset", conf = "data", kind = "guid" },
-  { i = 7, pin = "asset", conf = "data", kind = "guid" },
+  { i = 7, pin = "asset", conf = "data", name = "radial_effect", name_conf = "data", kind = "guid" },
   { i = 8, pin = "out", conf = "exe", name = "on_captured", name_conf = "exe", kind = "string" },
   { i = 9, pin = "in", conf = "exe", kind = "string" },
   { i = 10, pin = "in", conf = "exe", kind = "string" },
@@ -1839,23 +1846,26 @@ attrs = [
   { i = 10, pin = "link", conf = "data", name = "giver_actor", name_conf = "exe", kind = "guid" },
   { i = 11, pin = "link", conf = "data", name = "giver_filter", name_conf = "exe", kind = "guid" },
   { i = 13, pin = "link", conf = "data", name = "target_actor", name_conf = "exe", kind = "guid" },
-  { i = 14, pin = "link", conf = "data", kind = "guid" },
+  { i = 14, pin = "link", conf = "data", name = "target_filter", name_conf = "exe", kind = "guid" },
   { i = 15, pin = "link", conf = "data", name = "target_building_filter", name_conf = "guess", kind = "guid" },
   { i = 16, pin = "out", conf = "exe", name = "on_target_spawned", name_conf = "guess", kind = "string" },
   { i = 17, pin = "link", conf = "data", name = "third_actor", name_conf = "exe", kind = "guid" },
-  { i = 18, pin = "link", conf = "data", kind = "guid" },
+  { i = 18, pin = "link", conf = "data", name = "third_filter", name_conf = "exe", kind = "guid" },
   { i = 21, pin = "out", conf = "exe", name = "on_stage_1_started", name_conf = "exe", kind = "string" },
   { i = 22, pin = "in", conf = "exe", name = "finish_stage_1", name_conf = "exe", kind = "string" },
   { i = 23, pin = "out", conf = "exe", name = "on_stage_1_finished", name_conf = "exe", kind = "string" },
   { i = 24, pin = "param", name = "stage_1_actor", name_conf = "exe", kind = "int" },
+  { i = 25, pin = "param", name = "stage_1_objective", name_conf = "exe" },
   { i = 26, pin = "out", conf = "exe", name = "on_stage_2_started", name_conf = "exe", kind = "string" },
   { i = 27, pin = "in", conf = "exe", name = "finish_stage_2", name_conf = "exe", kind = "string" },
   { i = 28, pin = "out", conf = "exe", name = "on_stage_2_finished", name_conf = "exe", kind = "string" },
   { i = 29, pin = "param", name = "stage_2_actor", name_conf = "exe", kind = "int" },
+  { i = 30, pin = "param", name = "stage_2_objective", name_conf = "exe", kind = "hash" },
   { i = 31, pin = "out", conf = "exe", name = "on_stage_3_started", name_conf = "exe" },
   { i = 32, pin = "in", conf = "exe", name = "finish_stage_3", name_conf = "exe" },
   { i = 33, pin = "out", conf = "exe", name = "on_stage_3_finished", name_conf = "exe" },
   { i = 34, pin = "param", name = "stage_3_actor", name_conf = "exe", kind = "int" },
+  { i = 35, pin = "param", name = "stage_3_objective", name_conf = "exe" },
 ]
 
 [packet.DynamicJobChatterFiles]
@@ -1977,6 +1987,71 @@ attrs = [
   { i = 13, pin = "param", name = "offset", name_conf = "exe" },
 ]
 
+[packet.F2FCameraGlobals]
+hash = "5066d6b1"
+attrs = [
+  { i = 0, pin = "param", name = "fov_0_0", name_conf = "exe", kind = "float" },
+  { i = 1, pin = "param", name = "angle_0_0", name_conf = "exe" },
+  { i = 2, pin = "param", name = "framing_0_0", name_conf = "exe" },
+  { i = 3, pin = "param", name = "vfx_0_0", name_conf = "exe" },
+  { i = 4, pin = "param", name = "fov_0_1", name_conf = "exe", kind = "float" },
+  { i = 5, pin = "param", name = "angle_0_1", name_conf = "exe" },
+  { i = 6, pin = "param", name = "framing_0_1", name_conf = "exe" },
+  { i = 7, pin = "param", name = "vfx_0_1", name_conf = "exe" },
+  { i = 8, pin = "param", name = "fov_0_2", name_conf = "exe", kind = "float" },
+  { i = 9, pin = "param", name = "angle_0_2", name_conf = "exe" },
+  { i = 10, pin = "param", name = "framing_0_2", name_conf = "exe", kind = "float" },
+  { i = 11, pin = "param", name = "vfx_0_2", name_conf = "exe" },
+  { i = 12, pin = "param", name = "fov_0_3", name_conf = "exe", kind = "float" },
+  { i = 13, pin = "param", name = "angle_0_3", name_conf = "exe" },
+  { i = 14, pin = "param", name = "framing_0_3", name_conf = "exe", kind = "float" },
+  { i = 15, pin = "param", name = "vfx_0_3", name_conf = "exe" },
+  { i = 16, pin = "param", name = "fov_0_4", name_conf = "exe", kind = "float" },
+  { i = 17, pin = "param", name = "angle_0_4", name_conf = "exe" },
+  { i = 18, pin = "param", name = "framing_0_4", name_conf = "exe", kind = "float" },
+  { i = 19, pin = "param", name = "vfx_0_4", name_conf = "exe" },
+  { i = 20, pin = "param", name = "fov_1_0", name_conf = "exe", kind = "float" },
+  { i = 21, pin = "param", name = "angle_1_0", name_conf = "exe" },
+  { i = 22, pin = "param", name = "framing_1_0", name_conf = "exe" },
+  { i = 23, pin = "param", name = "vfx_1_0", name_conf = "exe" },
+  { i = 24, pin = "param", name = "fov_1_1", name_conf = "exe", kind = "float" },
+  { i = 25, pin = "param", name = "angle_1_1", name_conf = "exe", kind = "float" },
+  { i = 26, pin = "param", name = "framing_1_1", name_conf = "exe", kind = "float" },
+  { i = 27, pin = "param", name = "vfx_1_1", name_conf = "exe", kind = "int" },
+  { i = 28, pin = "param", name = "fov_1_2", name_conf = "exe", kind = "float" },
+  { i = 29, pin = "param", name = "angle_1_2", name_conf = "exe", kind = "float" },
+  { i = 30, pin = "param", name = "framing_1_2", name_conf = "exe", kind = "float" },
+  { i = 31, pin = "param", name = "vfx_1_2", name_conf = "exe", kind = "int" },
+  { i = 32, pin = "param", name = "fov_1_3", name_conf = "exe", kind = "float" },
+  { i = 33, pin = "param", name = "angle_1_3", name_conf = "exe", kind = "float" },
+  { i = 34, pin = "param", name = "framing_1_3", name_conf = "exe", kind = "float" },
+  { i = 35, pin = "param", name = "vfx_1_3", name_conf = "exe", kind = "int" },
+  { i = 36, pin = "param", name = "fov_1_4", name_conf = "exe", kind = "float" },
+  { i = 37, pin = "param", name = "angle_1_4", name_conf = "exe", kind = "float" },
+  { i = 38, pin = "param", name = "framing_1_4", name_conf = "exe", kind = "float" },
+  { i = 39, pin = "param", name = "vfx_1_4", name_conf = "exe", kind = "int" },
+  { i = 40, pin = "param", name = "fov_2_0", name_conf = "exe", kind = "float" },
+  { i = 41, pin = "param", name = "angle_2_0", name_conf = "exe" },
+  { i = 42, pin = "param", name = "framing_2_0", name_conf = "exe" },
+  { i = 43, pin = "param", name = "vfx_2_0", name_conf = "exe" },
+  { i = 44, pin = "param", name = "fov_2_1", name_conf = "exe", kind = "float" },
+  { i = 45, pin = "param", name = "angle_2_1", name_conf = "exe", kind = "float" },
+  { i = 46, pin = "param", name = "framing_2_1", name_conf = "exe", kind = "float" },
+  { i = 47, pin = "param", name = "vfx_2_1", name_conf = "exe", kind = "int" },
+  { i = 48, pin = "param", name = "fov_2_2", name_conf = "exe", kind = "float" },
+  { i = 49, pin = "param", name = "angle_2_2", name_conf = "exe", kind = "float" },
+  { i = 50, pin = "param", name = "framing_2_2", name_conf = "exe", kind = "float" },
+  { i = 51, pin = "param", name = "vfx_2_2", name_conf = "exe", kind = "int" },
+  { i = 52, pin = "param", name = "fov_2_3", name_conf = "exe", kind = "float" },
+  { i = 53, pin = "param", name = "angle_2_3", name_conf = "exe", kind = "float" },
+  { i = 54, pin = "param", name = "framing_2_3", name_conf = "exe", kind = "float" },
+  { i = 55, pin = "param", name = "vfx_2_3", name_conf = "exe", kind = "int" },
+  { i = 56, pin = "param", name = "fov_2_4", name_conf = "exe", kind = "float" },
+  { i = 57, pin = "param", name = "angle_2_4", name_conf = "exe", kind = "float" },
+  { i = 58, pin = "param", name = "framing_2_4", name_conf = "exe", kind = "float" },
+  { i = 59, pin = "param", name = "vfx_2_4", name_conf = "exe", kind = "int" },
+]
+
 [packet.F2FPressureSettings]
 hash = "06b1f4e2"
 attrs = [
@@ -1998,8 +2073,8 @@ attrs = [
   { i = 21, pin = "param", name = "destruction_scale", name_conf = "exe", kind = "float" },
   { i = 22, pin = "param", name = "witnessed_a", name_conf = "guess", kind = "float" },
   { i = 23, pin = "param", name = "witnessed_b", name_conf = "guess", kind = "float" },
-  { i = 29, pin = "param", name = "aim_pistol", name_conf = "guess", kind = "float" },
-  { i = 30, pin = "param", name = "aim_long_gun", name_conf = "guess", kind = "float" },
+  { i = 29, pin = "param", name = "aim_pistol", name_conf = "exe", kind = "float" },
+  { i = 30, pin = "param", name = "aim_long_gun", name_conf = "exe", kind = "float" },
   { i = 35, pin = "param", name = "shot_scale_a", name_conf = "guess", kind = "float" },
   { i = 36, pin = "param", name = "shot_scale_b", name_conf = "guess", kind = "float" },
   { i = 37, pin = "param", name = "shot_scale_c", name_conf = "guess", kind = "float" },
@@ -2030,25 +2105,30 @@ hash = "95c616c4"
 attrs = [
   { i = 0, pin = "param", name = "category", name_conf = "exe", kind = "int" },
   { i = 1, pin = "param", name = "name", name_conf = "exe", kind = "string" },
+  { i = 3, pin = "param", name = "singular_name", name_conf = "exe", kind = "hash" },
+  { i = 4, pin = "param", name = "plural_name", name_conf = "exe", kind = "hash" },
+  { i = 5, pin = "param", name = "unknown_string_5", name_conf = "exe" },
   { i = 6, pin = "link", conf = "data", name = "traffic_behavior", name_conf = "exe", kind = "guid" },
   { i = 7, pin = "link", conf = "data", name = "chase_config_list", name_conf = "exe", kind = "guid" },
   { i = 8, pin = "param", name = "bullet_damage", name_conf = "exe", kind = "float" },
-  { i = 9, pin = "param", name = "score_event", name_conf = "guess" },
+  { i = 9, pin = "param", name = "score_event", name_conf = "exe" },
   { i = 10, pin = "param", name = "map_color", name_conf = "exe", kind = "hash" },
+  { i = 11, pin = "param", name = "venue_effect_color", name_conf = "exe", kind = "hash" },
   { i = 12, pin = "in", conf = "exe", name = "sting", name_conf = "exe", kind = "string" },
   { i = 13, pin = "in", conf = "exe", name = "jailbreak", name_conf = "exe", kind = "string" },
   { i = 14, pin = "in", conf = "exe", name = "quick_recovery", name_conf = "exe", kind = "string" },
   { i = 15, pin = "in", conf = "exe", name = "union_help", name_conf = "exe", kind = "string" },
   { i = 16, pin = "param", name = "flags", name_conf = "exe", kind = "int" },
+  { i = 17, pin = "param", name = "member_count_threshold", name_conf = "exe", kind = "int" },
   { i = 18, pin = "param", name = "hospital_time", name_conf = "exe", kind = "float" },
   { i = 19, pin = "param", name = "prison_time", name_conf = "exe", kind = "float" },
   { i = 20, pin = "param", name = "stay_time", name_conf = "exe", kind = "float" },
   { i = 21, pin = "param", name = "recover_time", name_conf = "exe", kind = "float" },
   { i = 22, pin = "param", name = "bomb_delay", name_conf = "exe" },
-  { i = 23, pin = "param", name = "made_man_health_percent", name_conf = "guess", kind = "float" },
-  { i = 24, pin = "param", name = "ally_1", name_conf = "guess", kind = "hash" },
-  { i = 25, pin = "param", name = "ally_2", name_conf = "guess", kind = "hash" },
-  { i = 26, pin = "param", name = "ally_3", name_conf = "guess", kind = "hash" },
+  { i = 23, pin = "param", name = "made_man_health_percent", name_conf = "exe", kind = "float" },
+  { i = 24, pin = "param", name = "ally_1", name_conf = "exe", kind = "hash" },
+  { i = 25, pin = "param", name = "ally_2", name_conf = "exe", kind = "hash" },
+  { i = 26, pin = "param", name = "ally_3", name_conf = "exe", kind = "hash" },
   { i = 27, pin = "out", conf = "exe", name = "venues_lost", name_conf = "exe", kind = "string" },
   { i = 28, pin = "in", conf = "exe", name = "eliminate", name_conf = "exe", kind = "string" },
   { i = 29, pin = "out", conf = "exe", name = "monopoly_gained", name_conf = "exe", kind = "string" },
@@ -2113,35 +2193,43 @@ attrs = [
 [packet.GenericCSA]
 hash = "1ea6b19a"
 attrs = [
-  { i = 4, pin = "asset", conf = "data", kind = "guid" },
-  { i = 6, pin = "asset", conf = "data", kind = "guid" },
-  { i = 7, pin = "in", conf = "exe", kind = "string" },
-  { i = 8, pin = "in", conf = "exe", kind = "string" },
-  { i = 9, pin = "out", conf = "exe", kind = "string" },
+  { i = 0, pin = "param", name = "start_animation", name_conf = "data", kind = "hash" },
+  { i = 1, pin = "param", name = "loop_animation", name_conf = "data", kind = "hash" },
+  { i = 2, pin = "param", name = "finish_animation", name_conf = "data", kind = "hash" },
+  { i = 3, pin = "param", name = "action_duration", name_conf = "exe", kind = "float" },
+  { i = 4, pin = "asset", conf = "data", name = "success_effect", name_conf = "exe", kind = "guid" },
+  { i = 6, pin = "asset", conf = "data", name = "active_effect", name_conf = "exe", kind = "guid" },
+  { i = 7, pin = "in", conf = "exe", name = "enable", name_conf = "exe", kind = "string" },
+  { i = 8, pin = "in", conf = "exe", name = "disable", name_conf = "exe", kind = "string" },
+  { i = 9, pin = "out", conf = "exe", name = "on_success", name_conf = "exe", kind = "string" },
+  { i = 10, pin = "param", name = "start_enabled", name_conf = "exe", kind = "int" },
+  { i = 11, pin = "param", name = "prompt_key", name_conf = "data", kind = "string" },
+  { i = 12, pin = "param", name = "interaction_radius", name_conf = "exe", kind = "float" },
+  { i = 13, pin = "param", name = "facing_angle", name_conf = "exe", kind = "float" },
 ]
 
 [packet.GenomeFilter]
 hash = "f550a64f"
 attrs = [
-  { i = 0, pin = "param", name = "field_0", name_conf = "guess", kind = "int" },
-  { i = 1, pin = "param", name = "field_1", name_conf = "guess", kind = "int" },
-  { i = 2, pin = "param", name = "field_2", name_conf = "guess", kind = "int" },
-  { i = 3, pin = "param", name = "field_3", name_conf = "guess", kind = "hash" },
-  { i = 4, pin = "param", name = "field_4", name_conf = "guess", kind = "hash" },
-  { i = 5, pin = "param", name = "field_5", name_conf = "guess", kind = "hash" },
-  { i = 6, pin = "param", name = "field_6", name_conf = "guess", kind = "hash" },
-  { i = 7, pin = "param", name = "field_7", name_conf = "guess", kind = "hash" },
-  { i = 8, pin = "param", name = "field_8", name_conf = "guess", kind = "float" },
-  { i = 9, pin = "param", name = "field_9", name_conf = "guess", kind = "int" },
-  { i = 10, pin = "param", name = "field_10", name_conf = "guess", kind = "int" },
-  { i = 11, pin = "param", name = "byte_11", name_conf = "guess", kind = "int" },
-  { i = 12, pin = "param", name = "byte_12", name_conf = "guess", kind = "int" },
-  { i = 13, pin = "param", name = "byte_13", name_conf = "guess", kind = "int" },
-  { i = 14, pin = "param", name = "byte_14", name_conf = "guess", kind = "int" },
-  { i = 16, pin = "param", name = "field_16", name_conf = "guess" },
-  { i = 17, pin = "param", name = "field_17", name_conf = "guess" },
-  { i = 18, pin = "param", name = "field_18", name_conf = "guess" },
-  { i = 19, pin = "param", name = "field_19", name_conf = "guess" },
+  { i = 0, pin = "param", name = "city_flags", name_conf = "exe", kind = "int" },
+  { i = 1, pin = "param", name = "family_type", name_conf = "exe", kind = "int" },
+  { i = 2, pin = "param", name = "exclude_family_type", name_conf = "exe", kind = "int" },
+  { i = 3, pin = "param", name = "family", name_conf = "exe", kind = "hash" },
+  { i = 4, pin = "param", name = "exclude_family", name_conf = "exe", kind = "hash" },
+  { i = 5, pin = "param", name = "tag", name_conf = "exe", kind = "hash" },
+  { i = 6, pin = "param", name = "exclude_tag", name_conf = "exe", kind = "hash" },
+  { i = 7, pin = "param", name = "city", name_conf = "exe", kind = "hash" },
+  { i = 8, pin = "param", name = "exclude_city", name_conf = "exe", kind = "hash" },
+  { i = 9, pin = "param", name = "required_bits", name_conf = "exe", kind = "int" },
+  { i = 10, pin = "param", name = "forbidden_bits", name_conf = "exe", kind = "int" },
+  { i = 11, pin = "param", name = "rank_mask", name_conf = "exe", kind = "int" },
+  { i = 12, pin = "param", name = "trait_2_mask", name_conf = "exe", kind = "int" },
+  { i = 13, pin = "param", name = "trait_3_mask", name_conf = "exe", kind = "int" },
+  { i = 14, pin = "param", name = "trait_4_mask", name_conf = "exe", kind = "int" },
+  { i = 16, pin = "param", name = "chatter_hash_1", name_conf = "exe" },
+  { i = 17, pin = "param", name = "chatter_hash_2", name_conf = "exe" },
+  { i = 18, pin = "param", name = "chatter_hash_3", name_conf = "exe" },
+  { i = 19, pin = "param", name = "chatter_hash_4", name_conf = "exe" },
 ]
 
 [packet.GiveItemRelay]
@@ -2164,7 +2252,7 @@ attrs = [
 hash = "49a1b512"
 attrs = [
   { i = 0, pin = "link", conf = "data", kind = "guid" },
-  { i = 3, pin = "asset", conf = "data", kind = "guid" },
+  { i = 3, pin = "asset", conf = "data", name = "electric_effect", name_conf = "data", kind = "guid" },
 ]
 
 [packet.GuardRelay]
@@ -2205,6 +2293,7 @@ attrs = [
   { i = 32, pin = "param", name = "close_distance_npc", name_conf = "exe", kind = "float" },
   { i = 33, pin = "param", name = "close_damage_npc", name_conf = "exe", kind = "float" },
   { i = 41, pin = "asset", conf = "data", kind = "guid" },
+  { i = 44, pin = "param", name = "aim_reticle_scale", name_conf = "exe", kind = "float" },
   { i = 52, pin = "param", name = "use_npc_numbers", name_conf = "exe", kind = "int" },
   { i = 53, pin = "param", name = "rank01_ammo", name_conf = "guess", kind = "int" },
   { i = 55, pin = "param", name = "rank01_damage", name_conf = "exe", kind = "float" },
@@ -2250,7 +2339,7 @@ attrs = [
   { i = 99, pin = "param", name = "level3_max_ammo", name_conf = "guess", kind = "int" },
   { i = 100, pin = "asset", conf = "data", name = "impact_effect", name_conf = "guess", kind = "guid" },
   { i = 101, pin = "param", name = "tracer_chance", name_conf = "guess", kind = "float" },
-  { i = 111, pin = "asset", conf = "data", kind = "guid" },
+  { i = 111, pin = "asset", conf = "data", name = "muzzle_light_effect", name_conf = "data", kind = "guid" },
 ]
 
 [packet.HealthWatcher]
@@ -2369,15 +2458,18 @@ attrs = [
 [packet.Item]
 hash = "4ecfbe13"
 attrs = [
+  { i = 2, pin = "param", name = "item_category", name_conf = "exe", kind = "int" },
   { i = 3, pin = "param", name = "type", name_conf = "exe", kind = "int" },
   { i = 4, pin = "param", name = "amount", name_conf = "exe", kind = "int" },
+  { i = 6, pin = "param", name = "pressure_class", name_conf = "exe", kind = "int" },
+  { i = 7, pin = "param", name = "handling_group", name_conf = "exe", kind = "int" },
   { i = 14, pin = "out", conf = "exe", name = "on_pickup", name_conf = "exe", kind = "string" },
   { i = 15, pin = "out", conf = "exe", kind = "string" },
   { i = 19, pin = "asset", conf = "data", kind = "guid" },
-  { i = 20, pin = "asset", conf = "data", kind = "guid" },
-  { i = 21, pin = "asset", conf = "data", kind = "guid" },
-  { i = 23, pin = "asset", conf = "data", kind = "guid" },
-  { i = 24, pin = "asset", conf = "data", kind = "guid" },
+  { i = 20, pin = "asset", conf = "data", name = "fuse_or_molotov_hold_effect", name_conf = "data", kind = "guid" },
+  { i = 21, pin = "asset", conf = "data", name = "fuse_or_molotov_run_effect", name_conf = "data", kind = "guid" },
+  { i = 23, pin = "asset", conf = "data", name = "melee_weapon_effect", name_conf = "data", kind = "guid" },
+  { i = 24, pin = "asset", conf = "data", name = "pickup_or_outline_effect", name_conf = "data", kind = "guid" },
   { i = 25, pin = "asset", conf = "data", kind = "guid" },
   { i = 26, pin = "asset", conf = "data", kind = "guid" },
   { i = 27, pin = "asset", conf = "data", kind = "guid" },
@@ -2542,28 +2634,28 @@ attrs = [
 [packet.MultiplayerDonCameraInfo]
 hash = "a9b45f9c"
 attrs = [
-  { i = 6, pin = "asset", conf = "data", kind = "guid" },
-  { i = 7, pin = "asset", conf = "data", kind = "guid" },
-  { i = 8, pin = "asset", conf = "data", kind = "guid" },
-  { i = 9, pin = "asset", conf = "data", kind = "guid" },
-  { i = 10, pin = "asset", conf = "data", kind = "guid" },
-  { i = 11, pin = "asset", conf = "data", kind = "guid" },
-  { i = 12, pin = "asset", conf = "data", kind = "guid" },
-  { i = 13, pin = "asset", conf = "data", kind = "guid" },
-  { i = 14, pin = "asset", conf = "data", kind = "guid" },
-  { i = 15, pin = "asset", conf = "data", kind = "guid" },
-  { i = 16, pin = "asset", conf = "data", kind = "guid" },
-  { i = 17, pin = "asset", conf = "data", kind = "guid" },
-  { i = 18, pin = "asset", conf = "data", kind = "guid" },
-  { i = 19, pin = "asset", conf = "data", kind = "guid" },
-  { i = 20, pin = "asset", conf = "data", kind = "guid" },
-  { i = 21, pin = "asset", conf = "data", kind = "guid" },
-  { i = 22, pin = "asset", conf = "data", kind = "guid" },
-  { i = 23, pin = "asset", conf = "data", kind = "guid" },
-  { i = 24, pin = "asset", conf = "data", kind = "guid" },
-  { i = 25, pin = "asset", conf = "data", kind = "guid" },
-  { i = 26, pin = "asset", conf = "data", kind = "guid" },
-  { i = 27, pin = "asset", conf = "data", kind = "guid" },
+  { i = 6, pin = "asset", conf = "data", name = "player_name_dc_effect", name_conf = "data", kind = "guid" },
+  { i = 7, pin = "asset", conf = "data", name = "mp_dv_camopen_effect", name_conf = "data", kind = "guid" },
+  { i = 8, pin = "asset", conf = "data", name = "mp_dv_camred_effect", name_conf = "data", kind = "guid" },
+  { i = 9, pin = "asset", conf = "data", name = "mp_dv_camblue_effect", name_conf = "data", kind = "guid" },
+  { i = 10, pin = "asset", conf = "data", name = "mp_waypnt_red_effect", name_conf = "data", kind = "guid" },
+  { i = 11, pin = "asset", conf = "data", name = "mp_waypnt_arson_effect", name_conf = "data", kind = "guid" },
+  { i = 12, pin = "asset", conf = "data", name = "mp_waypnt_bruiser_effect", name_conf = "data", kind = "guid" },
+  { i = 13, pin = "asset", conf = "data", name = "mp_waypnt_demo_effect", name_conf = "data", kind = "guid" },
+  { i = 14, pin = "asset", conf = "data", name = "mp_waypnt_eng_effect", name_conf = "data", kind = "guid" },
+  { i = 15, pin = "asset", conf = "data", name = "mp_waypnt_med_effect", name_conf = "data", kind = "guid" },
+  { i = 16, pin = "asset", conf = "data", name = "mp_waypnt_safe_effect", name_conf = "data", kind = "guid" },
+  { i = 17, pin = "asset", conf = "data", name = "hud_wp_gen_effect", name_conf = "data", kind = "guid" },
+  { i = 18, pin = "asset", conf = "data", name = "hud_wp_ars_effect", name_conf = "data", kind = "guid" },
+  { i = 19, pin = "asset", conf = "data", name = "hud_wp_brs_effect", name_conf = "data", kind = "guid" },
+  { i = 20, pin = "asset", conf = "data", name = "hud_wp_dmo_effect", name_conf = "data", kind = "guid" },
+  { i = 21, pin = "asset", conf = "data", name = "hud_wp_eng_effect", name_conf = "data", kind = "guid" },
+  { i = 22, pin = "asset", conf = "data", name = "hud_wp_med_effect", name_conf = "data", kind = "guid" },
+  { i = 23, pin = "asset", conf = "data", name = "hud_wp_saf_effect", name_conf = "data", kind = "guid" },
+  { i = 24, pin = "asset", conf = "data", name = "mp_dv_xb_x_effect", name_conf = "data", kind = "guid" },
+  { i = 25, pin = "asset", conf = "data", name = "mp_dv_xb_b_effect", name_conf = "data", kind = "guid" },
+  { i = 26, pin = "asset", conf = "data", name = "mp_dv_xb_y_effect", name_conf = "data", kind = "guid" },
+  { i = 27, pin = "asset", conf = "data", name = "mp_dv_xb_a_effect", name_conf = "data", kind = "guid" },
 ]
 
 [packet.MultiplayerScenario]
@@ -2577,6 +2669,7 @@ attrs = [
 [packet.NPC]
 hash = "369ac561"
 attrs = [
+  { i = 1, pin = "param", name = "stream_priority", name_conf = "exe", kind = "int" },
   { i = 3, pin = "param", name = "talk_kind", name_conf = "exe", kind = "int" },
   { i = 6, pin = "param", name = "greet_distance", name_conf = "guess", kind = "float" },
   { i = 8, pin = "param", name = "bribe_price", name_conf = "exe", kind = "hash" },
@@ -2584,9 +2677,12 @@ attrs = [
   { i = 13, pin = "link", conf = "data", name = "combat_behavior", name_conf = "exe", kind = "guid" },
   { i = 14, pin = "link", conf = "data", name = "weapon", name_conf = "exe", kind = "guid" },
   { i = 15, pin = "link", conf = "data", name = "throwable", name_conf = "exe", kind = "guid" },
-  { i = 16, pin = "asset", conf = "data", kind = "guid" },
-  { i = 19, pin = "link", conf = "data", kind = "guid" },
-  { i = 23, pin = "link", conf = "data", kind = "guid" },
+  { i = 16, pin = "asset", conf = "data", name = "bloodpuddle_effect", name_conf = "data", kind = "guid" },
+  { i = 17, pin = "param", name = "template_venue", name_conf = "exe", kind = "int" },
+  { i = 19, pin = "link", conf = "data", name = "cash_item", name_conf = "data", kind = "guid" },
+  { i = 23, pin = "link", conf = "data", name = "health_pack_item", name_conf = "data", kind = "guid" },
+  { i = 27, pin = "out", conf = "exe", name = "on_surrender", name_conf = "exe" },
+  { i = 28, pin = "out", conf = "exe", name = "on_fight_idle", name_conf = "exe" },
   { i = 29, pin = "out", conf = "exe", name = "on_agreed", name_conf = "exe", kind = "string" },
   { i = 30, pin = "out", conf = "exe", name = "on_not_scared", name_conf = "exe", kind = "string" },
   { i = 31, pin = "out", conf = "exe", name = "on_refused", name_conf = "exe", kind = "string" },
@@ -2605,6 +2701,9 @@ attrs = [
   { i = 49, pin = "out", conf = "exe", name = "on_sees_fight", name_conf = "exe", kind = "string" },
   { i = 50, pin = "out", conf = "exe", name = "on_sees_weapon", name_conf = "exe" },
   { i = 55, pin = "link", conf = "data", name = "personality", name_conf = "exe", kind = "guid" },
+  { i = 56, pin = "param", name = "search_check_radius", name_conf = "exe", kind = "float" },
+  { i = 57, pin = "param", name = "random_search_step", name_conf = "exe", kind = "float" },
+  { i = 58, pin = "param", name = "random_search_limit", name_conf = "exe", kind = "int" },
 ]
 
 [packet.NPCActionOption]
@@ -2691,6 +2790,13 @@ attrs = [
   { i = 26, pin = "param", name = "cover_burst_smg", name_conf = "exe", kind = "int" },
   { i = 27, pin = "param", name = "cover_burst_shotgun", name_conf = "exe", kind = "int" },
   { i = 28, pin = "param", name = "cover_burst_rifle", name_conf = "exe", kind = "int" },
+]
+
+[packet.NPCCrewComponent]
+hash = "3302871b"
+attrs = [
+  { i = 0, pin = "param", name = "crew_flags", name_conf = "exe", kind = "int" },
+  { i = 1, pin = "param", name = "revive_time_percent", name_conf = "exe", kind = "float" },
 ]
 
 [packet.NPCFollowComponent]
@@ -2849,33 +2955,39 @@ attrs = [
   { i = 42, pin = "param", name = "offscreen_bullet_damage", name_conf = "exe", kind = "float" },
   { i = 79, pin = "param", name = "pressure_pause", name_conf = "exe", kind = "float" },
   { i = 112, pin = "param", name = "vehicle_bullet_damage", name_conf = "exe", kind = "float" },
-  { i = 113, pin = "link", conf = "data", kind = "guid" },
-  { i = 114, pin = "link", conf = "data", kind = "guid" },
-  { i = 115, pin = "link", conf = "data", kind = "guid" },
-  { i = 116, pin = "link", conf = "data", kind = "guid" },
-  { i = 117, pin = "link", conf = "data", kind = "guid" },
-  { i = 118, pin = "link", conf = "data", kind = "guid" },
-  { i = 119, pin = "link", conf = "data", kind = "guid" },
-  { i = 120, pin = "link", conf = "data", kind = "guid" },
-  { i = 121, pin = "link", conf = "data", kind = "guid" },
-  { i = 122, pin = "link", conf = "data", kind = "guid" },
-  { i = 131, pin = "link", conf = "data", kind = "guid" },
-  { i = 132, pin = "link", conf = "data", kind = "guid" },
-  { i = 133, pin = "link", conf = "data", kind = "guid" },
-  { i = 134, pin = "link", conf = "data", kind = "guid" },
-  { i = 135, pin = "link", conf = "data", kind = "guid" },
-  { i = 136, pin = "link", conf = "data", kind = "guid" },
-  { i = 137, pin = "link", conf = "data", kind = "guid" },
-  { i = 138, pin = "link", conf = "data", kind = "guid" },
-  { i = 139, pin = "link", conf = "data", kind = "guid" },
-  { i = 140, pin = "link", conf = "data", kind = "guid" },
-  { i = 141, pin = "link", conf = "data", kind = "guid" },
-  { i = 142, pin = "link", conf = "data", kind = "guid" },
-  { i = 143, pin = "link", conf = "data", kind = "guid" },
-  { i = 144, pin = "link", conf = "data", kind = "guid" },
-  { i = 145, pin = "link", conf = "data", kind = "guid" },
-  { i = 159, pin = "asset", conf = "data", kind = "guid" },
+  { i = 113, pin = "link", conf = "data", name = "weapon_rifle_level_01", name_conf = "data", kind = "guid" },
+  { i = 114, pin = "link", conf = "data", name = "weapon_pistol_level_01", name_conf = "data", kind = "guid" },
+  { i = 115, pin = "link", conf = "data", name = "weapon_magnum_level_01", name_conf = "data", kind = "guid" },
+  { i = 116, pin = "link", conf = "data", name = "weapon_automatic_level_01", name_conf = "data", kind = "guid" },
+  { i = 117, pin = "link", conf = "data", name = "weapon_shotgun_level_01", name_conf = "data", kind = "guid" },
+  { i = 118, pin = "link", conf = "data", name = "weapon_melee_bat", name_conf = "data", kind = "guid" },
+  { i = 119, pin = "link", conf = "data", name = "weapon_explosive_molotov", name_conf = "data", kind = "guid" },
+  { i = 120, pin = "link", conf = "data", name = "weapon_explosive_dynamite", name_conf = "data", kind = "guid" },
+  { i = 121, pin = "link", conf = "data", name = "weapon_explosive_bomb", name_conf = "data", kind = "guid" },
+  { i = 122, pin = "link", conf = "data", name = "weapon_garrote", name_conf = "data", kind = "guid" },
+  { i = 131, pin = "link", conf = "data", name = "weapon_rifle_level_02", name_conf = "data", kind = "guid" },
+  { i = 132, pin = "link", conf = "data", name = "weapon_pistol_level_02", name_conf = "data", kind = "guid" },
+  { i = 133, pin = "link", conf = "data", name = "weapon_magnum_level_02", name_conf = "data", kind = "guid" },
+  { i = 134, pin = "link", conf = "data", name = "weapon_automatic_level_02", name_conf = "data", kind = "guid" },
+  { i = 135, pin = "link", conf = "data", name = "weapon_shotgun_level_02", name_conf = "data", kind = "guid" },
+  { i = 136, pin = "link", conf = "data", name = "weapon_rifle_level_03", name_conf = "data", kind = "guid" },
+  { i = 137, pin = "link", conf = "data", name = "weapon_pistol_level_03", name_conf = "data", kind = "guid" },
+  { i = 138, pin = "link", conf = "data", name = "weapon_magnum_level_03", name_conf = "data", kind = "guid" },
+  { i = 139, pin = "link", conf = "data", name = "weapon_automatic_level_03", name_conf = "data", kind = "guid" },
+  { i = 140, pin = "link", conf = "data", name = "weapon_shotgun_level_03", name_conf = "data", kind = "guid" },
+  { i = 141, pin = "link", conf = "data", name = "weapon_rifle_level_04", name_conf = "data", kind = "guid" },
+  { i = 142, pin = "link", conf = "data", name = "weapon_pistol_level_04", name_conf = "data", kind = "guid" },
+  { i = 143, pin = "link", conf = "data", name = "weapon_magnum_level_04", name_conf = "data", kind = "guid" },
+  { i = 144, pin = "link", conf = "data", name = "weapon_automatic_level_04", name_conf = "data", kind = "guid" },
+  { i = 145, pin = "link", conf = "data", name = "weapon_shotgun_level_04", name_conf = "data", kind = "guid" },
+  { i = 159, pin = "asset", conf = "data", name = "multiplayer_spawn_effect", name_conf = "exe", kind = "guid" },
   { i = 160, pin = "asset", conf = "data", kind = "guid" },
+  { i = 161, pin = "param", name = "multiplayer_spawn_delay", name_conf = "exe", kind = "float" },
+  { i = 162, pin = "param", name = "max_health_override", name_conf = "exe", kind = "float" },
+  { i = 163, pin = "param", name = "health_regen_override", name_conf = "exe" },
+  { i = 164, pin = "param", name = "bullet_damage_override_scale", name_conf = "exe", kind = "float" },
+  { i = 165, pin = "param", name = "melee_damage_override", name_conf = "exe", kind = "float" },
+  { i = 166, pin = "param", name = "revive_window_override", name_conf = "exe", kind = "float" },
   { i = 167, pin = "link", conf = "data", name = "targeting_normal", name_conf = "exe", kind = "guid" },
   { i = 168, pin = "link", conf = "data", name = "targeting_lock", name_conf = "exe", kind = "guid" },
 ]
@@ -3021,6 +3133,12 @@ attrs = [
   { i = 10, pin = "link", conf = "data", kind = "guid" },
 ]
 
+[packet.ScoringBonus]
+hash = "aeaf6570"
+attrs = [
+  { i = 2, pin = "param", conf = "exe", name = "score_event", name_conf = "guess", kind = "string" },
+]
+
 [packet.ScriptedSequence]
 hash = "8bd0e0eb"
 attrs = [
@@ -3054,14 +3172,22 @@ attrs = [
   { i = 11, pin = "param", name = "posture_1_radius", name_conf = "exe", kind = "float" },
   { i = 12, pin = "param", name = "low_height", name_conf = "exe", kind = "float" },
   { i = 13, pin = "param", name = "low_radius", name_conf = "exe", kind = "float" },
+  { i = 20, pin = "param", name = "grab_time_fallback", name_conf = "exe", kind = "float" },
+  { i = 21, pin = "param", name = "choke_time_fallback", name_conf = "exe", kind = "float" },
+  { i = 22, pin = "param", name = "grab_cooldown", name_conf = "exe", kind = "float" },
   { i = 23, pin = "param", name = "melee_damage_default", name_conf = "exe", kind = "float" },
   { i = 24, pin = "param", name = "melee_damage_2", name_conf = "exe", kind = "float" },
   { i = 25, pin = "param", name = "melee_damage_3", name_conf = "exe", kind = "float" },
+  { i = 26, pin = "param", name = "burn_hold_damage_per_second", name_conf = "exe", kind = "float" },
   { i = 27, pin = "param", name = "health_regen", name_conf = "exe", kind = "float" },
+  { i = 28, pin = "param", name = "melee_damage_threshold", name_conf = "exe", kind = "float" },
+  { i = 29, pin = "param", name = "low_health_fraction", name_conf = "exe", kind = "float" },
+  { i = 30, pin = "param", name = "critical_health_fraction", name_conf = "exe", kind = "float" },
   { i = 31, pin = "param", name = "melee_damage_7", name_conf = "exe", kind = "float" },
   { i = 32, pin = "param", name = "melee_damage_8", name_conf = "exe", kind = "float" },
   { i = 33, pin = "param", name = "fall_damage_per_meter", name_conf = "exe", kind = "float" },
   { i = 34, pin = "param", name = "fall_knockout_height", name_conf = "exe", kind = "float" },
+  { i = 35, pin = "param", name = "revive_window", name_conf = "exe", kind = "float" },
   { i = 36, pin = "param", name = "melee_guard_1", name_conf = "exe", kind = "float" },
   { i = 37, pin = "param", name = "melee_guard_2", name_conf = "exe", kind = "float" },
   { i = 38, pin = "param", name = "melee_guard_3", name_conf = "exe", kind = "float" },
@@ -3069,10 +3195,10 @@ attrs = [
   { i = 40, pin = "param", name = "melee_guard_5", name_conf = "exe", kind = "float" },
   { i = 41, pin = "param", name = "melee_guard_6", name_conf = "exe", kind = "float" },
   { i = 61, pin = "param", name = "fire_damage", name_conf = "guess", kind = "float" },
-  { i = 63, pin = "asset", conf = "data", kind = "guid" },
+  { i = 63, pin = "asset", conf = "data", name = "electro_burn_effect", name_conf = "data", kind = "guid" },
   { i = 64, pin = "param", name = "damage_over_time_8", name_conf = "guess", kind = "float" },
   { i = 67, pin = "param", name = "damage_over_time_9", name_conf = "guess", kind = "float" },
-  { i = 72, pin = "asset", conf = "data", kind = "guid" },
+  { i = 72, pin = "asset", conf = "data", name = "player_name_effect", name_conf = "data", kind = "guid" },
 ]
 
 [packet.SentientMutator]
@@ -3125,6 +3251,12 @@ attrs = [
   { i = 1, pin = "link", conf = "data", name = "personality", name_conf = "exe", kind = "guid" },
 ]
 
+[packet.SetSkyMessage]
+hash = "0d0f12e8"
+attrs = [
+  { i = 21, pin = "asset", conf = "data", name = "sun_or_moon_effect", name_conf = "data", kind = "guid" },
+]
+
 [packet.SetTimeOfDay]
 hash = "61857316"
 attrs = [
@@ -3141,7 +3273,14 @@ attrs = [
 [packet.SimNpc]
 hash = "d7e44d6a"
 attrs = [
-  { i = 1, pin = "link", conf = "data", kind = "guid" },
+  { i = 0, pin = "param", name = "flags", name_conf = "exe", kind = "int" },
+  { i = 1, pin = "link", conf = "data", name = "template", name_conf = "exe", kind = "guid" },
+  { i = 2, pin = "param", name = "trait_2", name_conf = "exe", kind = "int" },
+  { i = 3, pin = "param", name = "trait_3", name_conf = "exe", kind = "int" },
+  { i = 4, pin = "param", name = "trait_4", name_conf = "exe", kind = "int" },
+  { i = 5, pin = "param", name = "trait_5", name_conf = "exe", kind = "int" },
+  { i = 6, pin = "param", name = "tag", name_conf = "exe", kind = "hash" },
+  { i = 7, pin = "param", name = "city", name_conf = "exe", kind = "hash" },
 ]
 
 [packet.SimpleCarAudio]
@@ -3217,10 +3356,13 @@ attrs = [
 hash = "dc51ebb1"
 attrs = [
   { i = 0, pin = "param", name = "max_health", name_conf = "exe", kind = "float" },
-  { i = 4, pin = "out", conf = "exe", name = "damaged_message", name_conf = "data", kind = "string" },
-  { i = 5, pin = "out", conf = "exe", name = "destroyed_message", name_conf = "data", kind = "string" },
-  { i = 6, pin = "out", conf = "exe", kind = "string" },
-  { i = 7, pin = "in", conf = "exe", kind = "string" },
+  { i = 1, pin = "param", name = "damageable_options", name_conf = "exe", kind = "int" },
+  { i = 2, pin = "param", name = "damage_mask", name_conf = "exe", kind = "int" },
+  { i = 3, pin = "param", name = "inflictor_type_filter", name_conf = "exe", kind = "int" },
+  { i = 4, pin = "out", conf = "exe", name = "damaged_message", name_conf = "exe", kind = "string" },
+  { i = 5, pin = "out", conf = "exe", name = "destroyed_message", name_conf = "exe", kind = "string" },
+  { i = 6, pin = "out", conf = "exe", name = "on_delete", name_conf = "exe", kind = "string" },
+  { i = 7, pin = "in", conf = "exe", name = "kill_message", name_conf = "exe", kind = "string" },
 ]
 
 [packet.StealMutator]
@@ -3248,6 +3390,12 @@ attrs = [
   { i = 13, pin = "param", name = "motive_safety", name_conf = "exe", kind = "float" },
   { i = 14, pin = "param", name = "motive_curiosity", name_conf = "exe", kind = "float" },
   { i = 15, pin = "param", name = "motive_aggression", name_conf = "exe", kind = "float" },
+]
+
+[packet.StreamBudgetAssignment]
+hash = "06362e72"
+attrs = [
+  { i = 0, pin = "link", conf = "data", kind = "guid" },
 ]
 
 [packet.StreamSet]
@@ -3485,7 +3633,7 @@ attrs = [
 hash = "f26fb813"
 attrs = [
   { i = 17, pin = "asset", conf = "data", kind = "guid" },
-  { i = 18, pin = "asset", conf = "data", kind = "guid" },
+  { i = 18, pin = "asset", conf = "data", name = "fuse_or_molotov_lit_effect", name_conf = "data", kind = "guid" },
   { i = 21, pin = "out", conf = "exe", kind = "string" },
 ]
 
@@ -3756,8 +3904,9 @@ attrs = [
   { i = 23, pin = "param", name = "max_bombs", name_conf = "exe", kind = "int" },
   { i = 24, pin = "param", name = "specialty_time_scale", name_conf = "exe", kind = "float" },
   { i = 25, pin = "param", name = "intimidation", name_conf = "exe", kind = "float" },
+  { i = 26, pin = "param", name = "block_chance_scale", name_conf = "exe", kind = "float" },
   { i = 27, pin = "param", name = "neck_snap", name_conf = "exe", kind = "int" },
-  { i = 28, pin = "param", name = "vice_grip", name_conf = "guess", kind = "float" },
+  { i = 28, pin = "param", name = "vice_grip", name_conf = "exe", kind = "float" },
   { i = 29, pin = "link", conf = "data", name = "aim_camera", name_conf = "exe", kind = "guid" },
   { i = 30, pin = "param", name = "boiling_point_time", name_conf = "exe", kind = "float" },
   { i = 31, pin = "param", name = "health_regen_scale", name_conf = "exe", kind = "float" },
@@ -3774,21 +3923,21 @@ attrs = [
   { i = 42, pin = "param", name = "handgun_min_spread", name_conf = "exe", kind = "float" },
   { i = 43, pin = "param", name = "handgun_max_spread", name_conf = "exe", kind = "float" },
   { i = 44, pin = "param", name = "handgun_recovery", name_conf = "exe", kind = "float" },
-  { i = 45, pin = "param", name = "handgun_aim_scale", name_conf = "guess", kind = "float" },
+  { i = 45, pin = "param", name = "handgun_aim_scale", name_conf = "exe", kind = "float" },
   { i = 46, pin = "param", name = "handgun_aim_spread", name_conf = "exe", kind = "float" },
   { i = 47, pin = "param", name = "handgun_shot_spread", name_conf = "exe", kind = "float" },
   { i = 48, pin = "param", name = "handgun_hit_spread", name_conf = "exe", kind = "float" },
   { i = 49, pin = "param", name = "heavy_min_spread", name_conf = "exe", kind = "float" },
   { i = 50, pin = "param", name = "heavy_max_spread", name_conf = "exe", kind = "float" },
   { i = 51, pin = "param", name = "heavy_recovery", name_conf = "exe", kind = "float" },
-  { i = 52, pin = "param", name = "heavy_aim_scale", name_conf = "guess", kind = "float" },
+  { i = 52, pin = "param", name = "heavy_aim_scale", name_conf = "exe", kind = "float" },
   { i = 53, pin = "param", name = "heavy_aim_spread", name_conf = "exe", kind = "float" },
   { i = 54, pin = "param", name = "heavy_shot_spread", name_conf = "exe", kind = "float" },
   { i = 55, pin = "param", name = "heavy_hit_spread", name_conf = "exe", kind = "float" },
   { i = 56, pin = "param", name = "rifle_min_spread", name_conf = "exe", kind = "float" },
   { i = 57, pin = "param", name = "rifle_max_spread", name_conf = "exe", kind = "float" },
   { i = 58, pin = "param", name = "rifle_recovery", name_conf = "exe", kind = "float" },
-  { i = 59, pin = "param", name = "rifle_aim_scale", name_conf = "guess", kind = "float" },
+  { i = 59, pin = "param", name = "rifle_aim_scale", name_conf = "exe", kind = "float" },
   { i = 60, pin = "param", name = "rifle_aim_spread", name_conf = "exe", kind = "float" },
   { i = 61, pin = "param", name = "rifle_shot_spread", name_conf = "exe", kind = "float" },
   { i = 62, pin = "param", name = "rifle_hit_spread", name_conf = "exe", kind = "float" },
@@ -3869,11 +4018,21 @@ attrs = [
   { i = 8, pin = "param", name = "max_fires", name_conf = "exe" },
 ]
 
+[packet.VehicleCollisionTuner]
+hash = "beb24ad4"
+attrs = [
+  { i = 0, pin = "param", name = "soft_contacts", name_conf = "exe", kind = "int" },
+  { i = 1, pin = "param", name = "tau_level", name_conf = "exe", kind = "float" },
+  { i = 2, pin = "param", name = "unused", name_conf = "exe", kind = "float" },
+  { i = 3, pin = "param", name = "max_acceleration_level", name_conf = "exe", kind = "float" },
+  { i = 4, pin = "param", name = "max_acceleration_steep", name_conf = "exe", kind = "float" },
+]
+
 [packet.VehicleDamageComponent]
 hash = "49dd9b82"
 attrs = [
-  { i = 6, pin = "asset", conf = "data", kind = "guid" },
-  { i = 7, pin = "asset", conf = "data", kind = "guid" },
+  { i = 6, pin = "asset", conf = "data", name = "vehicle_scrape_effect", name_conf = "data", kind = "guid" },
+  { i = 7, pin = "asset", conf = "data", name = "vehicle_window_shatter_effect", name_conf = "data", kind = "guid" },
 ]
 
 [packet.VehicleList]
@@ -3898,8 +4057,8 @@ attrs = [
 hash = "977d39dc"
 attrs = [
   { i = 0, pin = "param", name = "pre_damage_percent", name_conf = "guess" },
-  { i = 1, pin = "param", name = "look_min", name_conf = "guess" },
-  { i = 2, pin = "param", name = "look_max", name_conf = "guess", kind = "float" },
+  { i = 1, pin = "param", name = "look_min", name_conf = "exe" },
+  { i = 2, pin = "param", name = "look_max", name_conf = "exe", kind = "float" },
 ]
 
 [packet.VenueScriptActor]
@@ -3960,22 +4119,22 @@ attrs = [
   { i = 28, pin = "param", name = "place_5_range", name_conf = "exe", kind = "vec3" },
   { i = 29, pin = "param", name = "place_6_range", name_conf = "exe", kind = "vec3" },
   { i = 30, pin = "param", name = "place_7_range", name_conf = "exe", kind = "vec3" },
-  { i = 37, pin = "asset", conf = "data", kind = "guid" },
-  { i = 38, pin = "asset", conf = "data", kind = "guid" },
-  { i = 39, pin = "asset", conf = "data", kind = "guid" },
-  { i = 40, pin = "asset", conf = "data", kind = "guid" },
-  { i = 41, pin = "asset", conf = "data", kind = "guid" },
-  { i = 43, pin = "asset", conf = "data", kind = "guid" },
-  { i = 44, pin = "asset", conf = "data", kind = "guid" },
+  { i = 37, pin = "asset", conf = "data", name = "smoke_light_effect", name_conf = "data", kind = "guid" },
+  { i = 38, pin = "asset", conf = "data", name = "smoke_dark_effect", name_conf = "data", kind = "guid" },
+  { i = 39, pin = "asset", conf = "data", name = "oil_fire_effect", name_conf = "data", kind = "guid" },
+  { i = 40, pin = "asset", conf = "data", name = "vehicle_explosion_effect", name_conf = "data", kind = "guid" },
+  { i = 41, pin = "asset", conf = "data", name = "car_bomb_effect", name_conf = "data", kind = "guid" },
+  { i = 43, pin = "asset", conf = "data", name = "exhaust_effect", name_conf = "data", kind = "guid" },
+  { i = 44, pin = "asset", conf = "data", name = "shell_impact_small_effect", name_conf = "data", kind = "guid" },
   { i = 45, pin = "asset", conf = "data", kind = "guid" },
   { i = 46, pin = "asset", conf = "data", kind = "guid" },
-  { i = 53, pin = "asset", conf = "data", kind = "guid" },
+  { i = 53, pin = "asset", conf = "data", name = "ped_car_impact_effect", name_conf = "data", kind = "guid" },
   { i = 56, pin = "in", conf = "exe", kind = "string" },
   { i = 65, pin = "link", conf = "data", kind = "guid" },
   { i = 66, pin = "link", conf = "data", kind = "guid" },
   { i = 67, pin = "link", conf = "data", kind = "guid" },
   { i = 68, pin = "link", conf = "data", kind = "guid" },
-  { i = 71, pin = "asset", conf = "data", kind = "guid" },
+  { i = 71, pin = "asset", conf = "data", name = "siren_effect", name_conf = "data", kind = "guid" },
   { i = 85, pin = "param", name = "parts_set", name_conf = "exe", kind = "string" },
 ]
 
@@ -4007,7 +4166,10 @@ attrs = [
 [packet.WitnessComponent]
 hash = "894a37e4"
 attrs = [
-  { i = 0, pin = "asset", conf = "data", kind = "guid" },
+  { i = 0, pin = "asset", conf = "data", name = "csa_witness_effect", name_conf = "data", kind = "guid" },
+  { i = 1, pin = "param", name = "first_witness_chance", name_conf = "exe", kind = "float" },
+  { i = 2, pin = "param", name = "additional_witness_chance", name_conf = "exe", kind = "float" },
+  { i = 3, pin = "param", name = "witness_cooldown", name_conf = "exe", kind = "float" },
 ]
 
 [packet.WitnessCrime]
@@ -4143,7 +4305,7 @@ attrs = [
 [packet.ZoneRenderLOD]
 hash = "f5d7aeff"
 attrs = [
-  { i = 0, pin = "param", name = "model_index", name_conf = "exe", kind = "string" },
+  { i = 0, pin = "param", name = "material_swap_list_index", name_conf = "exe", kind = "string" },
   { i = 1, pin = "param", name = "venue_id", name_conf = "exe", kind = "int" },
 ]
 
@@ -4203,22 +4365,6 @@ attrs = [
   { i = 44, pin = "param", name = "fog1_colour_1", name_conf = "guess" },
   { i = 45, pin = "param", name = "fog1_colour_2", name_conf = "guess" },
   { i = 46, pin = "param", name = "fog1_colour_3", name_conf = "guess" },
-]
-
-[packet.aeaf6570]
-hash = "aeaf6570"
-attrs = [
-  { i = 2, pin = "param", conf = "exe", name = "score_event", name_conf = "guess", kind = "string" },
-]
-
-[packet.beb24ad4]
-hash = "beb24ad4"
-attrs = [
-  { i = 0, pin = "param", name = "soft_contacts", name_conf = "exe", kind = "int" },
-  { i = 1, pin = "param", name = "tau_level", name_conf = "exe", kind = "float" },
-  { i = 2, pin = "param", name = "unused", name_conf = "exe", kind = "float" },
-  { i = 3, pin = "param", name = "max_acceleration_level", name_conf = "exe", kind = "float" },
-  { i = 4, pin = "param", name = "max_acceleration_steep", name_conf = "exe", kind = "float" },
 ]
 
 [packet.c640736f]
@@ -4290,21 +4436,5 @@ attrs = [
   { i = 57, pin = "param", name = "item_guid_29", name_conf = "exe" },
   { i = 58, pin = "param", name = "item_key_30", name_conf = "exe" },
   { i = 59, pin = "param", name = "item_guid_30", name_conf = "exe" },
-]
-
-[packet.df0a26e8]
-hash = "df0a26e8"
-attrs = [
-  { i = 0, pin = "param", name = "scale_own_mass", name_conf = "exe", kind = "int" },
-  { i = 1, pin = "param", name = "mass_against_layer_8", name_conf = "exe", kind = "float" },
-  { i = 2, pin = "param", name = "mass_against_layer_5", name_conf = "exe", kind = "float" },
-  { i = 3, pin = "param", name = "use_wall_friction", name_conf = "exe", kind = "int" },
-  { i = 4, pin = "param", name = "wall_friction", name_conf = "exe", kind = "float" },
-  { i = 5, pin = "param", name = "use_ground_friction", name_conf = "exe", kind = "int" },
-  { i = 6, pin = "param", name = "ground_friction", name_conf = "exe", kind = "float" },
-  { i = 7, pin = "param", name = "limit_velocity", name_conf = "exe", kind = "int" },
-  { i = 8, pin = "param", name = "min_velocity_x", name_conf = "exe", kind = "float" },
-  { i = 9, pin = "param", name = "min_velocity_y", name_conf = "exe", kind = "float" },
-  { i = 10, pin = "param", name = "min_velocity_z", name_conf = "exe", kind = "float" },
 ]
 

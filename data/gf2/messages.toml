@@ -24,50 +24,94 @@ sent_by_ru = ["движок: переменная сообщения 0x0120E93C,
 conf = "exe"
 source = "docs/logic-graph.md §9.2"
 
-[message.iMsgBeforeRender]
-summary = "Frame message of the main thread, before the scene is rendered; the live module moves the free camera on it."
-ru = "Сообщение кадра на главном потоке перед рендером сцены; по нему модуль связи двигает свободную камеру."
-data = "unknown"
-sent_by = ["engine: hashes registered by 0x0040D640, hash variable 0x01206960"]
-sent_by_ru = ["движок: хэши регистрирует 0x0040D640, переменная с хэшем 0x01206960"]
+[message.iMsgOnDeleteEntity]
+summary = "The listener destructor broadcasts its own address. For a Base object this is the object address plus 0x3C."
+ru = "Деструктор слушателя рассылает его адрес. У объекта Base это адрес объекта плюс 0x3C."
+data = "listener"
+sent_by = ["listener destructor 0x004083D0, broadcast at 0x004083F5"]
+sent_by_ru = ["деструктор слушателя 0x004083D0, рассылка по адресу 0x004083F5"]
+conf = "bench"
+source = "docs/analysis/game-bench.md §115.1"
+
+[message.iMsgRunningTick]
+summary = "The running tick carries the counter read at 0x01205250 before the engine increments it."
+ru = "Сообщение такта в игре. Слово данных содержит значение счётчика 0x01205250 до увеличения на единицу."
+data = "word"
 conf = "exe"
-source = "docs/analysis/renderer.md §3"
+source = "0x0040E940, 0x0040EBDA, 0x0040EBDF, 0x0040EC07"
+
+[message.iMsgPausedTick]
+summary = "The paused tick carries the counter read at 0x01205250 before the engine increments it."
+ru = "Сообщение такта при паузе. Слово данных содержит значение счётчика 0x01205250 до увеличения на единицу."
+data = "word"
+conf = "exe"
+source = "0x0040E940, 0x0040EBDA, 0x0040EBDF, 0x0040EC07"
+
+[message.iMsgControllerConnect]
+summary = "The input manager marks a controller as present and sends its slot number (0 to 15). Slot zero is valid."
+ru = "Менеджер ввода отмечает подключение контроллера и передаёт номер его слота от 0 до 15. Ноль допустим."
+data = "word"
+conf = "exe"
+source = "0x0040F5B5, 0x0040FEC7, 0x00410810"
+
+[message.iMsgControllerDisconnect]
+summary = "The input manager clears the connected flag and sends the controller slot number (0 to 15)."
+ru = "Менеджер ввода снимает флаг подключения и передаёт номер слота контроллера от 0 до 15."
+data = "word"
+conf = "exe"
+source = "0x00410840, 0x00410905"
+
+[message.iMsgStreamSetLoadStarted]
+summary = "StreamSet starts loading. The word points to the GUID at +0x20 of the object supplied to the loader, or is zero when no object was supplied."
+ru = "Начало загрузки StreamSet. Слово указывает на GUID по +0x20 объекта, переданного загрузчику. Без объекта передаётся ноль."
+data = "word"
+conf = "exe"
+source = "0x0047F37F, 0x0047F3D3, 0x0047F3E3, 0x0047F7C8, 0x0047F7F2, 0x008FC05F"
+
+[message.iMsgBeforeRender]
+summary = "Frame message on the main thread before view selection. The live module moves the free camera here."
+ru = "Сообщение кадра на главном потоке до выбора вида. По нему модуль связи двигает свободную камеру."
+data = "unknown"
+sent_by = ["main thread, frame dispatch at 0x0040E230"]
+sent_by_ru = ["главный поток, рассылка кадра в 0x0040E230"]
+conf = "exe"
+source = "docs/analysis/renderer.md §12.1, 0x0040E230"
 
 [message.iMsgPreRender]
-summary = "Frame message of the main thread; the order inside the frame is a guess by the name."
-ru = "Сообщение кадра на главном потоке; место в кадре — догадка по имени."
+summary = "On the regular view path the main thread sends this message before queuing list and target preparation."
+ru = "В обычной ветви обработки видов главный поток шлёт это сообщение перед записью команд подготовки списка и целей."
 data = "unknown"
-sent_by = ["engine: hashes registered by 0x0040D640"]
-sent_by_ru = ["движок: хэши регистрирует 0x0040D640"]
+sent_by = ["main thread, frame dispatch at 0x0040E335"]
+sent_by_ru = ["главный поток, рассылка кадра в 0x0040E335"]
 conf = "exe"
-source = "docs/analysis/renderer.md §3"
+source = "docs/analysis/renderer.md §12.1, 0x0040E335"
 
 [message.iMsgDoRender]
-summary = "Frame message of the main thread: the scene pass (a guess by the name)."
-ru = "Сообщение кадра на главном потоке: проход сцены (догадка по имени)."
+summary = "The main thread sends this message before queuing the scene command for view 0."
+ru = "Главный поток рассылает сообщение перед записью команды сцены для вида 0."
 data = "unknown"
-sent_by = ["engine: hashes registered by 0x0040D640"]
-sent_by_ru = ["движок: хэши регистрирует 0x0040D640"]
+sent_by = ["main thread, frame dispatch at 0x0040E45C"]
+sent_by_ru = ["главный поток, рассылка кадра в 0x0040E45C"]
 conf = "exe"
-source = "docs/analysis/renderer.md §3"
+source = "docs/analysis/renderer.md §12.1, 0x0040E45C"
 
 [message.iMsgDoRenderFullScreen]
-summary = "Frame message of the main thread: the full-screen pass, post effects and interface (a guess by the name)."
-ru = "Сообщение кадра на главном потоке: полноэкранный проход, постэффекты и интерфейс (догадка по имени)."
+summary = "The main thread sends this message before queuing the render command for view 1."
+ru = "Главный поток рассылает сообщение перед записью команды отрисовки вида 1."
 data = "unknown"
-sent_by = ["engine: hashes registered by 0x0040D640"]
-sent_by_ru = ["движок: хэши регистрирует 0x0040D640"]
+sent_by = ["main thread, frame dispatch at 0x0040E4EF"]
+sent_by_ru = ["главный поток, рассылка кадра в 0x0040E4EF"]
 conf = "exe"
-source = "docs/analysis/renderer.md §3"
+source = "docs/analysis/renderer.md §12.1, 0x0040E4EF"
 
 [message.iMsgPreShowRaster]
-summary = "Frame message of the main thread: the step before the frame is shown (a guess by the name)."
-ru = "Сообщение кадра на главном потоке: шаг перед показом кадра (догадка по имени)."
+summary = "The main thread sends this message before queuing list finalization and a deferred frame presentation."
+ru = "Главный поток рассылает сообщение перед записью команд завершения работы со списками и отложенного показа кадра."
 data = "unknown"
-sent_by = ["engine: hashes registered by 0x0040D640"]
-sent_by_ru = ["движок: хэши регистрирует 0x0040D640"]
+sent_by = ["main thread, frame dispatch at 0x0040E532"]
+sent_by_ru = ["главный поток, рассылка кадра в 0x0040E532"]
 conf = "exe"
-source = "docs/analysis/renderer.md §3"
+source = "docs/analysis/renderer.md §12.1, 0x0040E532"
 
 [message.mus_play_igc_01]
 summary = "Starts the music of the cut-scene igc01; no SimGroup object sends it, the cut-scene does."
@@ -120,7 +164,7 @@ source = "docs/analysis/lua-api.md §2"
 #           (the `obj:0x…` of data/gf2/bus_sites.tsv);
 # summary — English (tools); ru — Russian (notes); conf, source as above.
 #
-# The word is 0 or a pointer to an object the sender builds on its stack; the
+# The word can hold a number or an address directly. For a data object the
 # first word of the object is its method table (one method, the destructor).
 # The executable has no names for these classes: the keys are the toolkit's.
 
@@ -137,6 +181,12 @@ ru = "Указатель на объект: {таблица, объект + 0x48
 conf = "exe"
 source = "0x0045CA00 (constructor), 0x00476C80 (copy for the delayed queue)"
 
+[data_type.listener]
+summary = "Direct pointer to the listener being destroyed. Compare it during the broadcast."
+ru = "Прямой указатель на удаляемого слушателя. Сравнивайте его во время рассылки."
+conf = "bench"
+source = "docs/analysis/game-bench.md §115.1"
+
 [data_type.forward]
 summary = "The data word of the message the sender reacted to, passed on unchanged (for the delayed queue an object pointer is copied)."
 ru = "Слово данных сообщения, на которое отправитель сработал, без изменений (для очереди задержки указатель на объект копируется)."
@@ -148,6 +198,13 @@ summary = "A plain word that is not a data object: a stream, a number."
 ru = "Простое слово, не объект данных: поток, число."
 conf = "exe"
 source = "0x004499E0 (iMsgStreamVisible)"
+
+[data_type.stream_event]
+table = "0x00E2F0CC"
+summary = "Stream event. The mask at +4 selects listeners. The sender clears +8 and stores the stream at +0xC. It increments +0x10 after dispatch and returns +8."
+ru = "Событие потока. Маска по +4 выбирает слушателей. Перед рассылкой отправитель обнуляет +8 и пишет указатель потока по +0xC. После рассылки увеличивает +0x10 на единицу и возвращает +8."
+conf = "exe"
+source = "0x004024C6, 0x00402F40, 0x00403034"
 
 [data_type.building]
 table = "0x00D5DBB0"
@@ -221,10 +278,10 @@ source = "0x007422BF"
 
 [data_type.damage]
 table = "0x00D6A7A8"
-summary = "Damage: vectors and values, not read field by field."
-ru = "Урон: векторы и значения, по полям не разобрано."
+summary = "72 bytes. Damage (f32) at +0x2C, kind at +0x30. EntityDamageDealer sends two null references at +4 and +0x0C, optional position vectors at +0x14 and +0x20, attribute 3 at +0x38. For observed NPC bullets, +4 referenced the gun and +0x0C the shooter."
+ru = "72 байта. Урон (f32) в +0x2C, вид в +0x30. EntityDamageDealer передаёт две пустые ссылки в +4 и +0x0C, положение при заданном флаге в +0x14 и +0x20, атрибут 3 в +0x38. У проверенных пуль NPC в +4 ссылка на оружие, в +0x0C на стрелка."
 conf = "exe"
-source = "0x0099DF8E"
+source = "0x0099DF8E, 0x00854AF7, docs/analysis/game-bench.md §139.2"
 
 [data_type.explosion]
 table = "0x00D74E6C"
@@ -363,10 +420,10 @@ source = "0x008FC0E2, 0x008FC114"
 
 [class_data.GenericCSA]
 data = "object"
-who = "the object stored at +0x190 (no send if null)"
-who_ru = "объект по +0x190 (при пустой ссылке отправки нет)"
+who = "the actor using the interaction point (+0x190, no send if null)"
+who_ru = "исполнитель действия (+0x190, при пустой ссылке отправки нет)"
 conf = "exe"
-source = "0x008DB519"
+source = "0x008DB55A, 0x008DB057, 0x008DB519"
 
 [class_data.TeamCapturableCSA]
 data = "object"
@@ -450,74 +507,76 @@ data = "none"
 conf = "exe"
 source = "0x006AE104, 0x006AEC1E, 0x006AE394"
 
+# For iMsgTreeType*, defer to the sender tables: MultiManager forwards its
+# input while 0x006EC61A sends an object (dialogue keys 0x52..0x59).
 [message.iMsgTreeType1S]
 summary = "Opens the family tree of the player to level 1: the first soldier place (the tree level only grows)."
 ru = "Открывает древо семьи игрока до уровня 1: первое место солдата (уровень только растёт)."
-data = "none"
+data = "unknown"
 sent_by = ["engine: handled by the player's family object, 0x0090BA70 (level +0x14, places opened by 0x0090B480); in the story a MultiManager of c04-r01-rendezvous01 sends it"]
 sent_by_ru = ["движок: обрабатывает объект семьи игрока, 0x0090BA70 (уровень +0x14, места открывает 0x0090B480); в сюжете его шлёт MultiManager потока c04-r01-rendezvous01"]
 conf = "bench"
-source = "docs/analysis/crew.md §3; docs/analysis/game-bench.md §44"
+source = "docs/analysis/message-bus.md §5, docs/analysis/crew.md §3, docs/analysis/game-bench.md §44"
 
 [message.iMsgTreeType2S]
 summary = "Opens the family tree of the player to level 2: the second soldier place."
 ru = "Открывает древо семьи игрока до уровня 2: второе место солдата."
-data = "none"
+data = "unknown"
 sent_by = ["engine: handled by 0x0090BA70; in the story a MultiManager of c08-r02-rendezvous02 sends it"]
 sent_by_ru = ["движок: обрабатывает 0x0090BA70; в сюжете его шлёт MultiManager потока c08-r02-rendezvous02"]
 conf = "exe"
-source = "docs/analysis/crew.md §3"
+source = "docs/analysis/message-bus.md §5, docs/analysis/crew.md §3"
 
 [message.iMsgTreeType3S]
 summary = "Opens the family tree of the player to level 3: the third soldier place."
 ru = "Открывает древо семьи игрока до уровня 3: третье место солдата."
-data = "none"
+data = "unknown"
 sent_by = ["engine: handled by 0x0090BA70; in the story two MultiManagers of c22-r05-rendezvous05 send it"]
 sent_by_ru = ["движок: обрабатывает 0x0090BA70; в сюжете его шлют два MultiManager потока c22-r05-rendezvous05"]
 conf = "exe"
-source = "docs/analysis/crew.md §3"
+source = "docs/analysis/message-bus.md §5, docs/analysis/crew.md §3"
 
 [message.iMsgTreeType1C3S]
 summary = "Opens the family tree of the player to level 4: the first capo place (and the three soldier places)."
 ru = "Открывает древо семьи игрока до уровня 4: первое место капо (и три места солдат)."
-data = "none"
+data = "unknown"
 sent_by = ["engine: handled by 0x0090BA70; in the story a MultiManager of c33-rendezvous09 (Miami) sends it"]
 sent_by_ru = ["движок: обрабатывает 0x0090BA70; в сюжете его шлёт MultiManager потока c33-rendezvous09 (Флорида)"]
 conf = "bench"
-source = "docs/analysis/crew.md §3; docs/analysis/game-bench.md §44"
+source = "docs/analysis/message-bus.md §5, docs/analysis/crew.md §3, docs/analysis/game-bench.md §44"
 
 [message.iMsgTreeType1C4S]
 summary = "Opens the family tree of the player to level 5: the fourth soldier place."
 ru = "Открывает древо семьи игрока до уровня 5: четвёртое место солдата."
-data = "none"
+data = "unknown"
 sent_by = ["engine: handled by 0x0090BA70; in the story a MultiManager of c36-rendezvous10 (Miami) sends it"]
 sent_by_ru = ["движок: обрабатывает 0x0090BA70; в сюжете его шлёт MultiManager потока c36-rendezvous10 (Флорида)"]
 conf = "exe"
-source = "docs/analysis/crew.md §3"
+source = "docs/analysis/message-bus.md §5, docs/analysis/crew.md §3"
 
 [message.iMsgTreeType1Con1C4S]
 summary = "Raises the family tree of the player to level 6, the consigliere: no place is opened, two statistics are counted."
 ru = "Поднимает древо семьи игрока до уровня 6 — консильери: мест не открывает, считает две статистики."
-data = "none"
+data = "unknown"
 sent_by = ["engine: handled by 0x0090BA70 (statistics 0x33 and 0x35); in the story a MultiManager of cp_507-talktotom (mission 5) sends it"]
 sent_by_ru = ["движок: обрабатывает 0x0090BA70 (статистика 0x33 и 0x35); в сюжете его шлёт MultiManager потока cp_507-talktotom (миссия 5)"]
 conf = "exe"
-source = "docs/analysis/crew.md §3"
+source = "docs/analysis/message-bus.md §5, docs/analysis/crew.md §3"
 
 [message.iMsgTreeType1Con2C4S]
 summary = "Opens the family tree of the player to level 7: the second capo place."
 ru = "Открывает древо семьи игрока до уровня 7: второе место капо."
-data = "none"
+data = "unknown"
 sent_by = ["engine: handled by 0x0090BA70; in the story MultiManagers of c49-rendezvous14 (Miami) and of gf2/globals_global send it"]
 sent_by_ru = ["движок: обрабатывает 0x0090BA70; в сюжете его шлют MultiManager потока c49-rendezvous14 (Флорида) и gf2/globals_global"]
 conf = "exe"
-source = "docs/analysis/crew.md §3"
+source = "docs/analysis/message-bus.md §5, docs/analysis/crew.md §3"
 
 [message.iMsgTreeType1Con1U2C4S]
 summary = "Opens the family tree of the player to level 8: the underboss place."
 ru = "Открывает древо семьи игрока до уровня 8: место младшего босса."
-data = "none"
+data = "unknown"
 sent_by = ["engine: handled by 0x0090BA70; in the story a MultiManager of c64-r16-rendezvous16 sends it"]
 sent_by_ru = ["движок: обрабатывает 0x0090BA70; в сюжете его шлёт MultiManager потока c64-r16-rendezvous16"]
 conf = "exe"
-source = "docs/analysis/crew.md §3"
+source = "docs/analysis/message-bus.md §5, docs/analysis/crew.md §3"

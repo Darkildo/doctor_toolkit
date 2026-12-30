@@ -4,9 +4,9 @@ status: known
 confidence: bench
 editions: ["1.0.789.0"]
 stages: [74]
-sources: ["docs/analysis/game-bench.md §35", "docs/analysis/lua-api.md §12"]
+sources: ["docs/analysis/game-bench.md §116", "docs/analysis/game-bench.md §35", "docs/analysis/lua-api.md §12"]
 tags: [bench, lua, scripts, audio, crash]
-updated: 2026-11-16
+updated: 2026-12-30
 ---
 # Lua-API на стенде: что проверено
 
@@ -22,7 +22,7 @@ updated: 2026-11-16
 - **Сопрограммы.** В игре работают; набор проверок дал те же результаты, что ВМ тулкита.
 - **Узлы Blueprints.** Граф с исправленными и новыми узлами отработал в игре: время и переменная — числа, позиция игрока есть, узлы групп с ненайденным объектом игру не роняют, число из данных сообщения читается, поток без `.stx` в имени найден, стоповое сообщение потока пришло.
 
-Не проверено: группа с настоящим объектом, погоня и езда, естественный конец потока, влияние громкости, `ApplyMix`/`RemoveMix`.
+Позднее проверены [группа с объектом](lua-group-member.md), [часы и надпись](lua-clock-and-banner.md), [полиция и езда](../questions/lua-police-and-cars.md). Остаются естественный конец потока, влияние громкости, `ApplyMix`/`RemoveMix`.
 
 ## Подробнее
 

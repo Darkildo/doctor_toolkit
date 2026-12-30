@@ -4,9 +4,9 @@ status: known
 confidence: exe
 editions: ["1.0.789.0"]
 stages: [80, 115, 116, 117]
-sources: ["docs/analysis/asi-platform.md §2", "docs/analysis/asi-platform.md §3", "docs/analysis/asi-platform.md §4", "crates/doctor-toolkit-live/src/platform.rs", "research/platform_checks.py"]
+sources: ["docs/analysis/asi-platform.md §2", "docs/analysis/asi-platform.md §3", "docs/analysis/asi-platform.md §4", "crates/doctor-toolkit-live/src/platform.rs", "research/platform_checks.py", "docs/analysis/game-bench.md §115.1, §117.3, §132"]
 tags: [exe, simgroup, classes, lua, hooks, native-mods]
-updated: 2026-11-20
+updated: 2026-12-30
 ---
 # Платформа нативных модов: что она зовёт и патчит в exe
 
@@ -52,7 +52,7 @@ updated: 2026-11-20
 
 ## Что неизвестно
 
-Путь неупакованных записей не проверен в игре: в её файлах таких записей нет. Хранилище состояния для объектов мода и классы-сущности не разбирались — см. вопросы ниже.
+Путь неупакованных записей не проверен в игре: в её файлах таких записей нет. На [стенде](../../analysis/game-bench.md) §115.1, §117.3 и §132 проверены отдельные примеры с фабрикой сущности и сохранением счётчика. Открыты общие интерфейсы SDK для этих сценариев.
 
 ## Подробнее
 

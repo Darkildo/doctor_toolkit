@@ -4,9 +4,9 @@ status: partial
 confidence: exe
 editions: ["1.0.789.0"]
 stages: [72, 38, 16, 48, 77, 79]
-sources: ["docs/logic-graph.md §9", "docs/analysis/story.md §2", "research/class_handlers.py", "docs/logic-graph.md §2", "docs/formats/mission-logic.md §4.1", "docs/analysis/live-link.md §13.7", "godfather2.exe 0x0047A1C0, 0x0047A320", "godfather2.exe: начала функций и слоты таблиц методов (сверка адресов)", "docs/analysis/class-behavior.md §2", "data/gf2/class_behavior.toml"]
+sources: ["docs/analysis/class-behavior.md §9", "research/sim_class_audit.py", "docs/analysis/game-bench.md §116.3", "docs/analysis/message-bus.md §4.1", "docs/logic-graph.md §9", "docs/analysis/story.md §2", "research/class_handlers.py", "docs/logic-graph.md §2", "docs/formats/mission-logic.md §4.1", "docs/analysis/live-link.md §13.7", "godfather2.exe 0x0047A1C0, 0x0047A320", "godfather2.exe: начала функций и слоты таблиц методов (сверка адресов)", "docs/analysis/class-behavior.md §2", "data/gf2/class_behavior.toml"]
 tags: [exe, logic, simgroup, handlers]
-updated: 2026-12-29
+updated: 2026-12-30
 ---
 # Обработчики логических классов SimGroup
 
@@ -52,15 +52,24 @@ updated: 2026-12-29
 | `0x006AAA20`, `0x006AA660` | выбор наибольшего приоритета и смена события | class-behavior.md §8 |
 | `0x00446B60` | регистрация отдельных обработчиков классов SimManager, до 64 пар | class-behavior.md §8 |
 | `0x00832540`, `0x00827EC0` | привязка кодов событий времени суток к обработчикам и фабрикам | class-behavior.md §8 |
-| `0x00829590`, `0x00829740` | фабрики классов `0x84F8C155` и `0x82222D2E` | class-behavior.md §8 |
+| `0x00829590`, `0x00829740` | общая фабрика `SetSkyMessage` и `SetSkyLayerMessage`, фабрика `EARSLightMessage` | class-behavior.md §8 |
+| `0x009D6DD0`, `0x009D6F30` | конструктор и проверка двух ключей неба | class-behavior.md §9 |
+| `0x00821FE0`, `0x008220D0` | конструктор и проверка ключа `EARSLightMessage` | class-behavior.md §9 |
+| `0x00687100`, `0x0078C560` | фабрика и конструктор `StrafeComponent`, таблица `0x00D69AD4` | class-behavior.md §9 |
+| `0x009B65D0`, `0x009B6610` | конструктор и читатель компонента `0x7EA0FF17` у `AICarBehavior` | class-behavior.md §9 |
+| `0x008B26F0` | читатель общего пакета `ScoringBonus` | class-behavior.md §9 |
 | `0x00834FF0`, `0x008286F0` | конструкторы двух слушателей времени суток, указатели в `0x0112DB84` и `0x0112DB98` | class-behavior.md §8 |
 | `0x0067F4C0`, `0x00709F30` | приём пакета `0xDB90DA76` и заполнение таблицы предметов `*0x01129910` | class-behavior.md §8 |
 | `0x00709FC0`, `0x007FF260` | поиск GUID предмета по ключу и использование результата | class-behavior.md §8 |
 | `0x00482600` | регистрация компонента через `*0x01223490` | class-behavior.md §8 |
+| `0x008DBFC0`, `0x008DAB90`, `0x008DC280` | конструктор, читатель и обработчик `GenericCSA` | message-bus.md §4.1 |
+| `0x008DB540`, `0x008DB040` | запись исполнителя действия в `GenericCSA+0x190` | message-bus.md §4.1 |
+| `0x008DC5A0`, `0x008DB4C0` | успех действия и отправка сообщения со ссылкой на исполнителя | message-bus.md §4.1 |
+| `0x009AF100` | конструктор `StandardDamageComponent`, записывает владельца в `+0xC` и `+0x28` | message-bus.md §4.1 |
 
 ## Что неизвестно
 
-Этап 79 прочитал код 45 классов и 5 общих пакетов: адреса конструктора, читателя и обработчика каждого, реакции и атрибуты — в `data/gf2/class_behavior.toml` и в заметках классов (раздел «Поведение»); адреса сверены с таблицами методов (`research/class_behavior.py tables`). Режимы `MessageRelay`, `trigger_2` у `VariableOperator`, атрибут 3 у `EnterExitTrigger` и начальное состояние триггеров теперь известны — [Поведение классов SimGroup](../../analysis/class-behavior.md) §4. Не известно: как часто физика сообщает о касании объёма ([вопрос](../questions/trigger-touch-frequency.md)), когда записи хранилища состояния попадают в сохранение ([вопрос](../questions/state-store-records.md)).
+Этап 79 прочитал код 45 классов и 5 общих пакетов: адреса конструктора, читателя и обработчика каждого, реакции и атрибуты — в `data/gf2/class_behavior.toml` и в заметках классов (раздел «Поведение»); адреса сверены с таблицами методов (`research/class_behavior.py tables`). Режимы `MessageRelay`, `trigger_2` у `VariableOperator`, атрибут 3 у `EnterExitTrigger` и начальное состояние триггеров теперь известны — [Поведение классов SimGroup](../../analysis/class-behavior.md) §4. У стоящего игрока [касания продолжаются](../experiments/lua-trigger-contacts.md). Ещё не измерено [число вызовов обработчика до фильтра](../questions/trigger-touch-frequency.md). Открыт [вопрос о записи состояния в сохранение](../questions/state-store-records.md).
 
 ## Подробнее
 

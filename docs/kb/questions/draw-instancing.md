@@ -4,9 +4,9 @@ status: partial
 confidence: bench
 editions: ["1.0.789.0"]
 stages: [101]
-sources: ["docs/analysis/renderer.md §11.4", "docs/analysis/performance.md §11", "docs/analysis/renderer.md §12.3", "docs/analysis/render-v8.md §23", "crates/doctor-toolkit-render-asi/src/draws/survey.rs"]
+sources: ["docs/analysis/renderer.md §11.4", "docs/analysis/performance.md §11", "docs/analysis/renderer.md §12.3", "docs/analysis/render-v8.md §23", "crates/doctor-toolkit-render-asi/src/draws/survey.rs", "docs/analysis/game-bench.md §129.1", "research/render_trace_groups.py"]
 tags: [question, render, performance, draw-calls]
-updated: 2026-12-29
+updated: 2026-12-30
 ---
 # Инстансинг одинакового реквизита
 
@@ -14,9 +14,11 @@ updated: 2026-12-29
 
 На трёх кадрах [§23](../../analysis/render-v8.md) штатная отрисовка использовала 31–34 инстансированных вызова и 158–178 экземпляров. Среди 1 319–1 332 соседних повторов на кадр уже заняли второй поток 1 019–1 032. Совпадений вершинного шейдера этих повторов с шейдерами штатного инстансинга в этих кадрах нет. Поэтому одним `SetStreamSourceFreq` перенести реквизит на этот путь нельзя.
 
+В [двух кадрах у аэропорта](../../analysis/game-bench.md) §129.1 все 303 пары без потока 1 в каждом кадре приходятся на деревья (289) и коробки потоков (14). У деревьев меняются в том числе `TranslationViewProj` и `WindDir`, у коробок только `ModelViewProj`, но каждой нужен отдельный запрос видимости.
+
 ## Следующий шаг
 
-Проверить отдельную серию с известными регистрами матрицы. Понадобятся подходящие вершинный шейдер и объявление вершин для каждого её прохода и сравнение результата с исходным кадром. Выигрыш времени кадра и работа на Windows не проверены.
+Проверить серии с известными регистрами матриц и занятым вторым потоком, например вершинный шейдер с началом SHA-1 `9c62aa1e30` в §129.1. Понадобятся подходящие вершинный шейдер и объявление вершин для каждого её прохода и сравнение результата с исходным кадром. Выигрыш времени кадра и работа на Windows не проверены.
 
 ## Связанное
 

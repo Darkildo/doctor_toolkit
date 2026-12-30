@@ -6,7 +6,7 @@ editions: ["1.0.789.0"]
 stages: [72, 73]
 sources: ["data/gf2/sim_classes.txt", "data/gf2/simgroup_schema.txt", "data/gf2/logic_schema.toml", "data/gf2/attr_types.toml", "data/gf2/tunables.toml"]
 tags: [simgroup, class, object]
-updated: 2026-11-16
+updated: 2026-12-30
 ---
 # Класс `ThrowableItem`
 
@@ -37,9 +37,9 @@ updated: 2026-11-16
 | 13 | float | — | — | — | — | 32 |
 | 14 | float | — | — | — | — | 32 |
 | 15 | float | — | — | — | — | 32 |
-| 16 | int | — | — | — | — | 10 |
+| 16 | int | — | — | `Bool` | смысл: exe | 10 |
 | 17 | guid | ссылка на ресурс | — | [`Res<vfx>`](../resources/vfx.md) | роль: data, смысл: data | 32 |
-| 18 | guid | ссылка на ресурс | — | [`Res<vfx>`](../resources/vfx.md) | роль: data, смысл: data | 20 |
+| 18 | guid | ссылка на ресурс | `fuse_or_molotov_lit_effect` | [`Res<vfx>`](../resources/vfx.md) | роль: data, имя: data, смысл: data | 20 |
 | 21 | string | выход (сообщение, которое объект шлёт) | — | `MsgOut` | роль: exe | 1 |
 
 ## Параметры игры

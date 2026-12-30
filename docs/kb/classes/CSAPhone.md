@@ -6,7 +6,7 @@ editions: ["1.0.789.0"]
 stages: [72, 73]
 sources: ["data/gf2/sim_classes.txt", "data/gf2/simgroup_schema.txt", "data/gf2/logic_schema.toml", "data/gf2/attr_types.toml"]
 tags: [simgroup, class, object]
-updated: 2026-11-16
+updated: 2026-12-30
 ---
 # Класс `CSAPhone`
 
@@ -37,8 +37,8 @@ updated: 2026-11-16
 | 12 | string | — | — | — | — | 180 |
 | 13 | guid | ссылка на объект (GUID) | — | [`Ref<PhoneInterestingObject>`](PhoneInterestingObject.md) | роль: data, смысл: data | 180 |
 | 14 | float | — | — | — | — | 180 |
-| 15 | guid | ссылка на ресурс | — | [`Res<vfx>`](../resources/vfx.md) | роль: data, смысл: data | 50 |
-| 16 | guid | ссылка на ресурс | — | [`Res<vfx>`](../resources/vfx.md) | роль: data, смысл: data | 180 |
+| 15 | guid | ссылка на ресурс | `phone_light_effect` | [`Res<vfx>`](../resources/vfx.md) | роль: data, имя: data, смысл: data | 50 |
+| 16 | guid | ссылка на ресурс | `phone_flash_effect` | [`Res<vfx>`](../resources/vfx.md) | роль: data, имя: data, смысл: data | 180 |
 
 ## Подробнее
 

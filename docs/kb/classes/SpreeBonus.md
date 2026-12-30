@@ -6,7 +6,7 @@ editions: ["1.0.789.0"]
 stages: [72]
 sources: ["data/gf2/sim_classes.txt", "data/gf2/simgroup_schema.txt", "data/gf2/logic_schema.toml"]
 tags: [simgroup, class, action]
-updated: 2026-11-16
+updated: 2026-12-30
 ---
 # Класс `SpreeBonus`
 
@@ -14,7 +14,7 @@ updated: 2026-11-16
 
 - Хэш класса: `0x4520a86a` — SDBM имени `SpreeBonus` в нижнем регистре.
 - Класс объектов; категория в графе логики: `action`.
-- Пакеты нового объекта, базовый класс первым (в скобках — число атрибутов): [CAttributeHandler](CAttributeHandler.md) (1), [Base](Base.md) (1), [0xaeaf6570](class-aeaf6570.md) (4), [SpreeBonus](SpreeBonus.md) (3).
+- Пакеты нового объекта, базовый класс первым (в скобках — число атрибутов): [CAttributeHandler](CAttributeHandler.md) (1), [Base](Base.md) (1), [ScoringBonus](ScoringBonus.md) (4), [SpreeBonus](SpreeBonus.md) (3).
 - Поведение класса (обработчики сообщений, обновление) здесь не описано: см. ручной раздел и карту [логики](../maps/logic.md).
 
 ## Атрибуты

@@ -6,7 +6,7 @@ editions: ["1.0.789.0"]
 stages: [72, 73, 79]
 sources: ["data/gf2/sim_classes.txt", "data/gf2/simgroup_schema.txt", "data/gf2/logic_schema.toml", "data/gf2/attr_types.toml", "data/gf2/class_behavior.toml"]
 tags: [simgroup, class, spawn]
-updated: 2026-11-16
+updated: 2026-12-30
 ---
 # Класс `FilteredNpcRequester`
 
@@ -35,7 +35,7 @@ updated: 2026-11-16
 
 Что не выяснено:
 
-- Отбор SimNpc по фильтру 0x00792900 и постановка в очередь 0x00791250 → 0x008F0BB0 не читались.
+- Постановка в очередь 0x00791250 → 0x008F0BB0 не прочитана.
 - Бит 0 флагов (0x006B9E60): перебор списка 0x006B1980 и 0x008E33D0, 0x006B44A0 прочитаны поверхностно.
 - Бит 2 флагов: откуда берётся фильтр (0x0078E110, 0x0078DBB0), не прочитано.
 - Проверки здания 0x006B4860 и 0x006B4440 (флаги здания +0x34, запись 0x008C74D0 с битом 5 в +0x84) по смыслу не разобраны.

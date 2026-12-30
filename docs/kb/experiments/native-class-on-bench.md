@@ -4,9 +4,9 @@ status: known
 confidence: bench
 editions: ["1.0.789.0"]
 stages: [80]
-sources: ["docs/analysis/game-bench.md §43", "research/bench_platform.sh", "examples/native-class/build.sh"]
+sources: ["research/bench_entity.c", "research/check_entity.py", "docs/analysis/game-bench.md §43", "docs/analysis/game-bench.md §115", "research/bench_platform.sh", "examples/native-class/build.sh"]
 tags: [bench, native-mods, classes, lua]
-updated: 2026-11-16
+updated: 2026-12-30
 ---
 # Объекты классов из DLL и новые функции Lua в запущенной игре
 
@@ -20,7 +20,11 @@ updated: 2026-11-16
 - Выгрузка зоны вызывает деструктор объекта, загрузка создаёт новый — дважды подряд; автосохранение по `cp_do_autosave_now` записано; сохранение загружено через меню — объекты созданы заново, счёт с нуля.
 - Исключений в `wine.log` и отчётов о падении нет ни в одном прогоне.
 
-Не проверено: неупакованные записи объектов, `hook_call`, работа без модуля связи и модуля падений, сохранение через меню паузы, Windows.
+В отдельной серии два мода запросили один вызов через `hook_call` ([стенд](../../analysis/game-bench.md) §115).
+
+[Класс со штатной фабрикой Entity](../questions/native-entity-classes.md) (§115.1) загружен из зоны дважды. При выгрузке каждый раз совпали адрес слушателя из `iMsgOnDeleteEntity` и адрес объекта из DLL плюс `0x3C`. Объект исчезал из списка SimManager. Новые методы экземпляра, модель и компоненты не проверялись.
+
+Открыты неупакованные записи объектов, сохранение через меню паузы и работа на Windows.
 
 ## Подробнее
 

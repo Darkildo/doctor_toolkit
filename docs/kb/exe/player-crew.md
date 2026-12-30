@@ -4,9 +4,9 @@ status: known
 confidence: exe
 editions: ["1.0.789.0"]
 stages: [72, 48, 82, 114]
-sources: ["docs/analysis/crew.md", "docs/analysis/live-link.md §13.5", "crates/doctor-toolkit-live/src/addr.rs", "crates/doctor-toolkit-live/src/edition.rs", "crates/doctor-toolkit-live/src/state.rs", "docs/analysis/dev-menu-cheat-table.md §3"]
+sources: ["docs/analysis/crew.md", "docs/analysis/class-behavior.md §7", "docs/analysis/live-link.md §13.5", "crates/doctor-toolkit-live/src/addr.rs", "crates/doctor-toolkit-live/src/edition.rs", "crates/doctor-toolkit-live/src/state.rs", "docs/analysis/dev-menu-cheat-table.md §3"]
 tags: [exe, family, crew]
-updated: 2026-12-25
+updated: 2026-12-30
 ---
 # Команда игрока
 
@@ -39,6 +39,22 @@ updated: 2026-12-25
 | `0x0090B5D0` | освобождение места (`0x0090A9F0` чистит его) | crew.md §7 |
 | `0x0090A8C0` | проверка «приговорён»: бит 29 флагов `SimNpc` | crew.md §7 |
 | `0x00790000` | специальности шаблона: `NPCCrewComponent.0 & 0xFC` | crew.md §2 |
+| `0x01131040` | индекс `NPCCrewComponent` в раскладке компонентов NPC | crew.md §5.1 |
+| `0x009B17A0` | конструктор `NPCCrewComponent`, таблица `0x00D93660` | crew.md §5.1 |
+| `0x009B1070` | читатель пакета `NPCCrewComponent`, флаги `+0x44` и доля времени помощи `+0x3C` | crew.md §5.1 |
+| `0x009B22B0` | обработчик `iMsgHireCrew` и `iMsgDismissCrew` | crew.md §5.1 |
+| `0x009B1E40` | назначает ведущего, для игрока ставит `0x100` в `+0x48` | crew.md §5.1 |
+| `0x009B1970` | отменяет привязку к ведущему и снимает `0x100` в `+0x48` | crew.md §5.1 |
+| `0x009B1870` | тест маски состояния по `+0x48`, вызывается из `TriggerFilter` | class-behavior.md §7 |
+| `0x006EBC8C` | проверка `0x100` в `+0x44` перед наймом при разговоре | crew.md §5.1 |
+| `0x00748E10` | конструктор `NPCReviveSM`, порог таймера по `+0x60` | crew.md §5.1 |
+| `0x0076DCA0` | срок помощи раненому NPC по Sentient 35 | crew.md §5.2 |
+| `0x007EB830` | срок помощи раненому игроку | crew.md §5.2 |
+| `0x0073A930` | проверка специальности медика и поиск раненого | crew.md §5.2 |
+| `0x00749330` | регистрация состояний NPCReviveST, переходы и действия медика | crew.md §5.2 |
+| `0x007499A7` | передача максимума здоровья раненого в SetHealth при выходе из reviveLoop | crew.md §5.2 |
+| `0x008C1580` | поиск раненого среди ведущего и людей семьи | crew.md §5.2 |
+| `0x00939760` | пересчёт доли прошедшего времени в угол индикатора `UpdateCrewActionTimer` | crew.md §5.1 |
 | `0x00790150` | начальная оружейная лицензия по флагам `SimNpc` (бит 3 — 2, бит 4 — 3) | crew.md §8 |
 | `0x008BCF90` | запись заслуг человека: GUID и лицензия | crew.md §8 |
 | `0x008BCE30` | прибавить заслугу `(GUID*, вид)`; лицензия по сумме двенадцати счётчиков (<10 — 1, <25 — 2, ≤69 — 3, иначе 4) только повышается, тогда `*0x01129908+0x19 = 1` | crew.md §8; dev-menu-cheat-table.md §3 |

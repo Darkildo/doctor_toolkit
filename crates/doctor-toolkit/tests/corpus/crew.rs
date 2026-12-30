@@ -46,6 +46,7 @@ fn recruits_and_who_points_at_them() {
     let mut requested: Vec<Key> = Vec::new();
     let mut added: Vec<(Key, i32, i32)> = Vec::new();
     let mut unlock_checks = Vec::new();
+    let mut crew_words = BTreeMap::new();
     for g in &loaded {
         for o in &g.group.objects {
             let attr = |packet: u32, i: u16| {
@@ -59,6 +60,18 @@ fn recruits_and_who_points_at_them() {
                 Some(Value::Int(n)) => *n,
                 _ => 0,
             };
+            if g.group.object_packets(o).any(|p| p.class.0 == crew) {
+                assert_eq!(o.class, class("CommonNPC"));
+                assert!(matches!(attr(crew, 1), Some(Value::Float(f)) if *f == 100.0));
+                // Keep absence separate from an explicit zero. Mask out only
+                // the six specialty bits, leaving both recruitment flags.
+                let flags = match attr(crew, 0) {
+                    None => None,
+                    Some(Value::Int(n)) => Some(*n & !0xFC),
+                    other => panic!("unexpected NPCCrewComponent.0: {other:?}"),
+                };
+                *crew_words.entry(flags).or_insert(0) += 1;
+            }
             if let Some(Value::String(name)) = attr(npc, 2)
                 && name.starts_with("NPC_CRW_")
             {
@@ -104,6 +117,11 @@ fn recruits_and_who_points_at_them() {
             }
         }
     }
+
+    assert_eq!(
+        crew_words,
+        BTreeMap::from([(None, 3327), (Some(0), 12), (Some(0x101), 93)])
+    );
 
     let names: Vec<&str> = templates.values().map(|(n, _)| n.as_str()).collect();
     let expected: Vec<String> = (1..=81).map(|n| format!("NPC_CRW_{n:04}")).collect();

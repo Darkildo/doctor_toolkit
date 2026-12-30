@@ -123,7 +123,13 @@ def main(root, metamodel_root=None):
             kind = "string"
         else:
             vals = scalars[key]
-            if all(small_int(v) for v in vals):
+            # GenomeFilter.8 excludes a city (0x0078EFD0). All stock values
+            # are SDBM("cuba"), 0x3821E851, also a plausible float.
+            # DynamicJob.30 is the second objective (0x008E4020).
+            # Its only stock value is SDBM("job_objective_steal_return").
+            if key in ((sdbm_lower("GenomeFilter"), 8), (sdbm_lower("DynamicJob"), 30)):
+                kind = "hash"
+            elif all(small_int(v) for v in vals):
                 kind = "int"
             elif all(plausible_float(v) or v == 0 for v in vals):
                 kind = "float"

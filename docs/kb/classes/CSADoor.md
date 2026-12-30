@@ -6,7 +6,7 @@ editions: ["1.0.789.0"]
 stages: [72]
 sources: ["data/gf2/sim_classes.txt", "data/gf2/logic_schema.toml"]
 tags: [simgroup, class, object]
-updated: 2026-11-16
+updated: 2026-12-30
 ---
 # Класс `CSADoor`
 
@@ -14,7 +14,7 @@ updated: 2026-11-16
 
 - Хэш класса: `0xe8db49df` — SDBM имени `CSADoor` в нижнем регистре.
 - Класс объектов; категория в графе логики: `object`.
-- Пакеты нового объекта, базовый класс первым (в скобках — число атрибутов): [CAttributeHandler](CAttributeHandler.md) (1), [Base](Base.md) (1), [CSystemCommands](CSystemCommands.md) (5), [Entity](Entity.md) (5), [0xdf0a26e8](class-df0a26e8.md) (11), [0xbaa03366](class-baa03366.md) (16), [DynamicObjectBehavior](DynamicObjectBehavior.md) (1), [Door](Door.md) (24), [CSACrewComponent](CSACrewComponent.md) (27).
+- Пакеты нового объекта, базовый класс первым (в скобках — число атрибутов): [CAttributeHandler](CAttributeHandler.md) (1), [Base](Base.md) (1), [CSystemCommands](CSystemCommands.md) (5), [Entity](Entity.md) (5), [CollisionTuner](CollisionTuner.md) (11), [0xbaa03366](class-baa03366.md) (16), [DynamicObjectBehavior](DynamicObjectBehavior.md) (1), [Door](Door.md) (24), [CSACrewComponent](CSACrewComponent.md) (27).
 - Поведение класса (обработчики сообщений, обновление) здесь не описано: см. ручной раздел и карту [логики](../maps/logic.md).
 
 ## Атрибуты

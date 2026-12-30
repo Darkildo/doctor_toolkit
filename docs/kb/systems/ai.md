@@ -4,9 +4,9 @@ status: partial
 confidence: exe
 editions: ["1.0.789.0"]
 stages: [72, 11, 42, 59, 60, 88]
-sources: ["docs/analysis/combat-ai.md", "docs/analysis/game-bench.md §103", "docs/formats/navigation-graph.md §5, §7, §8", "docs/levels.md §4, §10", "docs/analysis/queens.md §4", "docs/analysis/game-bench.md §31.5", "docs/analysis/performance.md §10.7"]
+sources: ["docs/analysis/combat-ai.md", "docs/analysis/game-bench.md §103, §137", "docs/formats/navigation-graph.md §5, §7, §8", "docs/levels.md §4, §10", "docs/analysis/queens.md §4", "docs/analysis/game-bench.md §31.5", "docs/analysis/performance.md §10.7"]
 tags: [ai, npc, combat, navigation, cover, simgroup]
-updated: 2026-12-29
+updated: 2026-12-30
 ---
 # ИИ: бой, укрытия, навигация
 
@@ -14,7 +14,7 @@ updated: 2026-12-29
 
 ## Что известно
 
-- **Решения.** 143 правила [NPCActionOption](../classes/NPCActionOption.md), общие для всех: действие, условие словами и веса четырёх мотивов. Раз в секунду берётся лучшее правило своего уровня тревоги (`0x0077BAA0`). Бандитов, полицию и прохожих различают характер ([NPCPersonality](../classes/NPCPersonality.md)) и условия в самих правилах.
+- **Решения.** В [четырёх списках](../../analysis/game-bench.md) (§137) 143 правила класса [NPCActionOption](../classes/NPCActionOption.md) и ещё 36 класса [NPCDesignerActionOption](../classes/NPCDesignerActionOption.md). Все 179 общие для людей и задают действие, условие и веса четырёх мотивов. Раз в секунду берётся лучшее правило своего уровня тревоги (`0x0077BAA0`). Бандитов, полицию и прохожих различают характер ([NPCPersonality](../classes/NPCPersonality.md)) и условия в самих правилах.
 - **Тревога** 0–100 растёт от событий ([Stim](../classes/Stim.md)) и падает сама. Бандит начинает бой выше 85.
 - **Чувства.** Зрение — пакет `CombatPerception` у [CommonNPC](../classes/CommonNPC.md), слух — [NPCCombatConstants](../classes/NPCCombatConstants.md).
 - **Точность** NPC — постоянный разброс ствола по рангу ([Gun](../classes/Gun.md) 57, 64, 71, 78, 85), навыка меткости нет. Урон всех чужих пуль сразу меняет [Player](../classes/Player.md) 41.

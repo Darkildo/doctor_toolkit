@@ -4,9 +4,9 @@ status: partial
 confidence: data
 editions: ["1.0.789.0"]
 stages: [72, 39, 40, 42, 45, 88, 89]
-sources: ["docs/formats/navigation-graph.md §1", "docs/formats/navigation-graph.md §3", "docs/formats/navigation-graph.md §4", "docs/formats/navigation-graph.md §5", "docs/formats/navigation-graph.md §8", "docs/formats/logic-types.md §3", "docs/formats/logic-types.md §4", "docs/levels.md §10", "docs/analysis/queens.md §7", "docs/formats/metamodel.md §2"]
+sources: ["docs/analysis/class-behavior.md §9", "docs/formats/navigation-graph.md §1", "docs/formats/navigation-graph.md §3", "docs/formats/navigation-graph.md §4", "docs/formats/navigation-graph.md §5", "docs/formats/navigation-graph.md §8", "docs/formats/logic-types.md §3", "docs/formats/logic-types.md §4", "docs/levels.md §10", "docs/analysis/queens.md §7", "docs/formats/metamodel.md §2"]
 tags: [navigation, graph, ai, cover, rtree]
-updated: 2026-12-29
+updated: 2026-12-30
 ---
 # Навигационный граф и укрытия
 
@@ -34,7 +34,7 @@ updated: 2026-12-29
 - Имена свойств графов: хэши есть, имён нет. Смысл пяти свойств рёбер машинного графа (полосы, скорость, запреты) известен по коду: [формат](../../formats/navigation-graph.md) §4.1.
 - Правило разбиения R-дерева EA не восстановлено (тулкит строит своё).
 - Названия флагов рёбер и типов `0x01`, `0x02`, `0x20` по коду не проверены.
-- GUID не из заголовков графов в атрибуте 0 класса `0xC640736F` (216 раз) — не проверено, на что указывают.
+- Четыре из 265 GUID в поле 0 класса `0xC640736F` отсутствуют среди GUID объектов SimGroup. Остальные 261 ведут на `LadderSurface` ([сверка по всей игре](../../analysis/class-behavior.md) §9). Связь со свойствами графов не проверена.
 
 ## Подробнее
 

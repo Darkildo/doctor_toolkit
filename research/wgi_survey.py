@@ -6,7 +6,7 @@ Usage: wgi_survey.py <game_dir> <wgi_dump_dir>
 <wgi_dump_dir> is the output of `doctor-toolkit dump --type wgi -o DIR GAME`.
 Prints the layout checks behind docs/formats/wgi.md: section order, pointer
 targets, which hashes are stream hashes of the tables of contents, cell kinds,
-flags, name hashes and the ring links.
+flags, name hashes, cross-grid stream links and the ring links.
 """
 import collections
 import glob
@@ -65,9 +65,12 @@ def main(root, dump):
     ring = collections.Counter()
     ring_kinds = collections.Counter()
     named = []
+    cells = collections.defaultdict(list)
+    linked = []
     kind_names = collections.defaultdict(list)
     files = sorted(glob.glob(os.path.join(dump, "**", "*_wgi_*.bin"), recursive=True))
     for p in files:
+        level = os.path.relpath(os.path.dirname(p), dump)
         d = open(p, "rb").read()
         magic, ver, so, ns, co, nc, po, npool = struct.unpack_from("<8I", d, 0)
         c["files"] += 1
@@ -132,13 +135,17 @@ def main(root, dump):
             flags51[fl] += 1
             kind_flags[(kind, fl)] += 1
             w52[struct.unpack_from("<H", b, 0x52)[0]] += 1
-            w54[struct.unpack_from("<I", b, 0x54)[0]] += 1
+            lod, = struct.unpack_from("<I", b, 0x54)
+            w54[lod] += 1
             f58[struct.unpack_from("<f", b, 0x58)[0]] += 1
             f5c[struct.unpack_from("<f", b, 0x5C)[0]] += 1
             nh, w64, w68, plist, link = struct.unpack_from("<5I", b, 0x60)
             tails[b[0x74:0x80].hex()] += 1
             c["cell_0x64_zero"] += w64 == 0
             c["cell_0x68_none"] += w68 == NONE
+            cells[level, sh].append((kind, lod))
+            if w68 != NONE:
+                linked.append((level, sh, w68, kind, fl, lod))
             c["cell_link_is_cell"] += co <= link < po and (link - co) % 0x80 == 0
             c["cell_link_self"] += link == o
             n, x, ks = 1, link, [kind]
@@ -171,6 +178,19 @@ def main(root, dump):
                     bool(deps) and hh in toc and toc[hh][0] == deps[0])
         c["pool_words"] += npool
         c["pool_words_referenced"] += len(pool_used)
+    # A link can point into a different grid of the same level.
+    targets = set()
+    for level, sh, dest, kind, fl, lod in linked:
+        matches = cells.get((level, dest), [])
+        c["cell_0x68_links"] += 1
+        c["cell_0x68_unique_target"] += len(matches) == 1
+        c["cell_0x68_with_flag_2"] += bool(fl & 2)
+        c["cell_0x68_high_to_medium"] += kind == 0 and lod == 1 and matches == [(0, 2)]
+        targets.add((level, dest))
+        source = toc[sh][0] if sh in toc else hex(sh)
+        target = toc[dest][0] if dest in toc else hex(dest)
+        print("linked", level, source, "->", target, "flags", hex(fl))
+    c["cell_0x68_destinations"] = len(targets)
     for k in sorted(c):
         print("%-36s %d" % (k, c[k]))
     print("kinds (+0x50):", dict(kinds))

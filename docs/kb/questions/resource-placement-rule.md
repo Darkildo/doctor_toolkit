@@ -4,9 +4,9 @@ status: partial
 confidence: data
 editions: ["1.0.789.0"]
 stages: [84, 89]
-sources: ["docs/analysis/world.md §4", "docs/analysis/resource-placement.md §2, §3, §4, §5, §5.5, §6.1", "docs/analysis/resource-copies.md §3, §4", "crates/doctor-toolkit/tests/corpus/placement.rs", "crates/doctor-toolkit/tests/corpus/copies.rs", "crates/doctor-toolkit/src/navigation/placement.rs"]
+sources: ["docs/formats/resource-tables.md §3", "docs/analysis/world.md §4", "docs/analysis/resource-placement.md §2, §3, §4, §5, §5.5, §6.1", "docs/analysis/resource-copies.md §3, §4", "crates/doctor-toolkit/tests/corpus/placement.rs", "crates/doctor-toolkit/tests/corpus/copies.rs", "crates/doctor-toolkit/src/navigation/placement.rs"]
 tags: [question, stream, copies]
-updated: 2026-12-29
+updated: 2026-12-30
 ---
 # По какому правилу ресурс лежит в нескольких потоках
 
@@ -19,7 +19,7 @@ updated: 2026-12-29
 - Правило `place` — копия в каждом потоке-пользователе, кроме того, чья предпосылка тоже пользователь, — даёт в точности держателей у 38 672 ресурсов из 40 065 (96,5 %); точность 99,37 %, полнота 76,92 % (общие копии игра держит одной выше).
 - Вынос в библиотеку по числу пользователей или по пакету текстуры не вычисляется: порога нет.
 - Пользователи без копии (707): 706 пар — материалы `from` списков замен (`materialswaplistresource`) зданий Нью-Йорка, у которых `from` лежит в соседней зоне уровня (414), заглушек на картах мультиплеера (244) и 48 из других уровней; одна ссылка на граф. Записи отрисовки мешей свой материал находят всегда: `check-refs` по всей игре не называет ни одного меша.
-- `materialswaplistresource` — пары замен материалов по CRC-32 имени; ids ресурса — GUID объекта SimGroup того же потока (все 188).
+- `materialswaplistresource` — пары замен материалов по CRC-32 имени; во всех 188 потоках ids ресурса совпадают с GUID объекта `ZoneRenderLOD` со списком 0. Ещё 135 объектов выбирают списки по номеру внутри своего потока ([сверка](../../formats/resource-tables.md) §3).
 - Меш находит материал по хэшу имени в общей таблице материалов всех загруженных потоков, но только в момент своей загрузки; без материала запись отрисовки не рисуется. Из одноимённых материалов действует первый загруженный ([таблица материалов](../exe/material-table.md)). Материал соседней зоны поэтому находится, только если зона загружена раньше, и `place` его достижимым не считает.
 - Списку замен материал `from` не нужен: игра сравнивает его хэш с хэшем записи отрисовки, а в таблице ищет только замену (`0x004B80B0`, этап 89). 706 пар без копии поэтому ничего не ломают.
 - Библиотека: `navigation::placement` — пользователи, держатели, пользователи без копии и потоки для новых копий (`copy_streams`, `place`, `place_by`); `StreamHashes` — то же правило «данные грузят поток» для проверки ссылок без индекса.

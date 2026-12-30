@@ -111,6 +111,93 @@ fn the_lua_functions_are_registered_where_the_data_says() {
     assert_eq!(checked, 196);
 }
 
+fn assert_call(exe: &[u8], at: u32, target: u32) {
+    assert_eq!(exe[(at - IMAGE_BASE) as usize], 0xE8, "call at {at:#x}");
+    assert_eq!((at + 5).wrapping_add(dword(exe, at + 1)), target);
+}
+
+/// Entity.2 and the Lua bindings share the same group manager. The callback
+/// gets a Base made directly from the member (game-bench.md §116.2, E/F).
+#[test]
+fn lua_can_reach_an_entity_group_without_parsing_a_guid() {
+    let Some(dir) = super::game_dir() else { return };
+    let exe = std::fs::read(dir.join("godfather2.exe")).unwrap();
+    if exe.len() != 13_840_384 {
+        return;
+    }
+    let attr = (0x0046_F32F - IMAGE_BASE) as usize;
+    assert_eq!(&exe[attr..attr + 3], &[0x83, 0xF8, 2]); // cmp eax, 2
+    for at in [0x0046_F369, 0x0046_9EB1, 0x0046_A17A] {
+        let start = (at - IMAGE_BASE) as usize;
+        assert_eq!(&exe[start..start + 2], &[0x8B, 0x15]); // mov edx, [manager]
+        assert_eq!(dword(&exe, at + 2), 0x0122_3414);
+    }
+    assert_call(&exe, 0x0046_F371, 0x0043_C390); // Entity.2 -> add by name
+    assert_call(&exe, 0x0043_C3A1, 0x0043_C250); // find the slot
+    assert_call(&exe, 0x0046_9EB8, 0x0043_C250); // Lua FindGroup -> same lookup
+    assert_call(&exe, 0x0046_A1B0, 0x0046_B880); // ForEachMember -> push Base
+    assert_call(&exe, 0x0046_A1BF, 0x0063_62D0); // invoke the callback
+}
+
+/// Lua Base(string) in PC 1.0.789.0. In this reader the shift target is
+/// only DL, so six of every eight digits disappear. See game-bench.md §116.
+#[test]
+fn the_lua_guid_reader_keeps_one_byte_per_word() {
+    let Some(dir) = super::game_dir() else { return };
+    let exe = std::fs::read(dir.join("godfather2.exe")).unwrap();
+    if exe.len() != 13_840_384 {
+        return;
+    }
+    for (at, target) in [
+        (0x0046_B7C9, 0x0046_B980), // Base -> ToBasePtr
+        (0x0046_BA03, 0x0046_B4D0), // string -> GUID
+        (0x0046_BA1D, 0x0044_5FF0), // GUID -> object
+    ] {
+        assert_call(&exe, at, target);
+    }
+    let shift = (0x0046_B59A - IMAGE_BASE) as usize;
+    assert_eq!(&exe[shift..shift + 2], &[0xD2, 0xE2]); // shl dl, cl
+    let store = (0x0046_B5A3 - IMAGE_BASE) as usize;
+    assert_eq!(&exe[store..store + 2], &[0x08, 0x16]); // or [esi], dl
+    // movzx ecx, byte ptr [esp+src] -> mov [eax+dst], ecx. A pop
+    // before the last load makes [esp+0x13] the fourth byte.
+    for (at, src, dst, pops) in [
+        (0x0046_B5DA, 0x14, 0, 0),
+        (0x0046_B5E1, 0x15, 4, 0),
+        (0x0046_B5E9, 0x16, 8, 1),
+        (0x0046_B5F2, 0x13, 12, 2),
+    ] {
+        let start = (at - IMAGE_BASE) as usize;
+        assert_eq!(&exe[start..start + 5], &[0x0F, 0xB6, 0x4C, 0x24, src]);
+        let out = start + 5 + pops;
+        if dst == 0 {
+            assert_eq!(&exe[out..out + 2], &[0x89, 0x08]);
+        } else {
+            assert_eq!(&exe[out..out + 3], &[0x89, 0x48, dst]);
+        }
+    }
+    let table = (dword(&exe, 0x0046_B529) - IMAGE_BASE) as usize;
+    assert_eq!(table, (0x0112_865C - IMAGE_BASE) as usize);
+    let positions = &exe[table..table + 36];
+    let read = |text: &str| {
+        assert_eq!(text.len(), positions.len());
+        let mut bytes = [0_u8; 16];
+        for (digit, &pos) in text.chars().zip(positions) {
+            if pos == 0xFF {
+                assert_eq!(digit, '-');
+            } else {
+                let nibble = digit.to_digit(16).unwrap();
+                bytes[usize::from(pos / 8) * 4] |= (nibble << (4 * (pos % 8))) as u8;
+            }
+        }
+        bytes
+    };
+    let guid = read("0000002a-004b-0000-6c00-00008d000000");
+    assert_eq!(guid, [42, 0, 0, 0, 75, 0, 0, 0, 108, 0, 0, 0, 141, 0, 0, 0]);
+    assert_eq!(read("ffffff2a-ff4b-ffff-6cff-ffff8dffffff"), guid);
+    assert_ne!(read("0000002b-004b-0000-6c00-00008d000000"), guid);
+}
+
 fn globals(p: &Proto, read: &mut BTreeSet<String>, written: &mut BTreeSet<String>) {
     for &i in &p.code {
         let set = match ins::op(i) {

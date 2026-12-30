@@ -90,6 +90,8 @@ def smb(root, names):
             ids.append(guid)
             stat["tag"][tag] += 1
             stat["flags"][hex(flags)] += 1
+            if flags & 2:
+                stat["flags with 0x02"][hex(flags)] += 1
             stat["distinct id words"][len(set(guid))] += 1
             stat["word 0x14"][struct.unpack_from("<I", e, 0x14)[0]] += 1
             for k in range(6):
@@ -129,8 +131,11 @@ def get(root):
         stat["f32 0x0C"][f[3]] += 1
         stat["u32 0x10"][w[4]] += 1
         stat["f32 0x14"][f[5]] += 1
-        stat["i32 0x18 rank"][w[6]] += 1
+        stat["i32 0x18 max alert"][struct.unpack_from("<i", r, 0x18)[0]] += 1
         stat["u32 0x1C flags"][hex(w[7])] += 1
+        for bit in range(32):
+            if w[7] & (1 << bit):
+                stat["0x1C individual bits"][hex(1 << bit)] += 1
         stat["u32 0x20 priority"][w[8]] += 1
         stat["u8 0x20"][r[32]] += 1
     print("  sorted by hash, unique:", keys == sorted(keys), len(set(keys)) == n)

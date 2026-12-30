@@ -56,9 +56,27 @@
 `data` и `guess` таблица помечает как неподтверждённые: знак «?» в заголовке
 окна, `not confirmed` в командной строке, `"meaning": "not confirmed"` в MCP.
 Неподтверждённые столбцы:
-`equipment.melee_factor/amount`, `skills.effect/effect_2` (часть строк
-проверена), `skills.molotovs/dynamite/bombs`, `crew.health`,
+`equipment.melee_factor/amount`, `skills.effect/effect_2` (у всех заданных эффектов
+есть оценка строки), `skills.molotovs/dynamite/bombs`, `crew.health`,
 `rings.rebuild`, `vehicles.damage_factor/brake/brake_rear`.
+
+Для 13 строк (Vice Grip, Combat Reflexes, Handgun Specialization, Heavy
+Weapons Specialization, Marksman, Extortion, Dangerous Appearance, Ready Weapon)
+в [разборе навыков](analysis/money-and-skills.md)
+прослежены оба эффекта или единственный заданный эффект. У этих строк стоит
+`code`, даже когда в игре проверили только часть действия. Оценка цены
+остаётся `game`. Две метки `guess` в заголовках эффектов служат запасным
+значением для строк без своей оценки. Neck Snap не задаёт числовых эффектов.
+
+Сверка с чистой выгрузкой SimGroup через
+`python3 research/skill_effects.py DUMP/gf2/globals_global` даёт 33 объекта
+и 25 разных индексов в двух столбцах. Из них на эти 13 строк приходятся
+23 значения по 13 индексам. В игре ещё нужно проверить выбор блока у NPC,
+произведение множителей нескольких членов семьи при выборе свидетеля, скорость сведения
+и добавку за выстрел по отдельности, метку Marksman для видов 2 и 3,
+время показа отметки Extortion на экране и длительности анимаций
+Ready Weapon. У Vice Grip измерен таймер захвата в конкретных условиях
+[опыта](analysis/interactions.md), его изменение зависит от здоровья.
 
 Доказательства — [weapons-gun](kb/exe/weapons-gun.md),
 [Gun](kb/classes/Gun.md), [Family](kb/classes/Family.md),

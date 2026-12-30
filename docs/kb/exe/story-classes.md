@@ -6,7 +6,7 @@ editions: ["1.0.789.0"]
 stages: [77]
 sources: ["docs/analysis/story.md §2", "docs/analysis/story.md §3", "docs/analysis/story.md §6", "docs/analysis/story.md §7", "research/class_handlers.py"]
 tags: [exe, missions, checkpoints, objectives, rewards]
-updated: 2026-12-29
+updated: 2026-12-30
 ---
 # Классы сюжета: чекпоинты, цели, награды
 
@@ -39,6 +39,7 @@ updated: 2026-12-29
 | `0x00915F90` | вызов Flash `ShowCurrentObjective` с хэшем текущей цели `[*0x01129938+0x28]` (единственное место со строкой; на стенде цель видна во «Взгляде дона») | analysis/story.md §6.2 |
 | `0x009501D0` | читатель атрибутов `UIJobInfo` | analysis/story.md §6.3 |
 | `0x00950620` | обработчик `UIJobInfo`: показать и убрать услугу в списке «Взгляда дона» | analysis/story.md §6.3 |
+| `0x009504D0` | записать хэш цели этапа из `DynamicJob` в `UIJobInfo +0x208` | analysis/story.md §6.4 |
 | `0x00950BE0` | `UIJobInfo`: метка на карте «Взгляда дона» (`dv_job_giver`, `dv_mission_task`) | analysis/story.md §6.3 |
 | `0x0093F130` | читатель атрибутов `UIFanfare` | analysis/story.md §2 |
 | `0x0093F240`, `0x0093F510` | обработчик `UIFanfare` (`0x0093F240` → `0x0093F510`): надпись через экран | analysis/story.md §7 |
@@ -46,6 +47,9 @@ updated: 2026-12-29
 | `0x00891AE0`, `0x00891A50` | обработчик `JobReward` (`0x00891AE0` → `0x00891A50`): выдать награду услуги | analysis/story.md §7 |
 | `0x008910D0` | читатель атрибутов `ExecuteScoreEvent` | analysis/story.md §2 |
 | `0x008911E0` | обработчик `ExecuteScoreEvent`: исполнить событие базы очков (`0x00894C90`) | analysis/story.md §7 |
+| `0x00894410`, `0x00851500` | действие score 21, округлить от нуля до кратного шагу | formats/score.md §1.1 |
+| `0x008DDCA0`, `0x008DDCF0` | действия score 1D и 1E, выставить состояние убежища | formats/score.md §1.1 |
+| `0x0112998C` | данные: указатель на менеджер убежищ, таблица 25 состояний в +0x24 | formats/score.md §1.1 |
 | `0x00894C90` | база очков: исполнить событие по хэшу | analysis/story.md §7 |
 | `0x008F0F40` | читатель атрибутов `AutoSave` | analysis/story.md §2 |
 | `0x008F1230`, `0x008F1160` | обработчик `AutoSave` (`0x008F1230` → `0x008F1160`): автосохранение по сообщению | analysis/story.md §5 |
@@ -66,12 +70,14 @@ updated: 2026-12-29
 | `0x00938890` | история, добавление текста с удалением старейшей записи при лимите 300 | analysis/story.md §6.2 |
 | `0x0094F8C0` | при первом показе подсказки запись текста в историю | analysis/story.md §6.2 |
 | `0x008E4AB0` | принятие услуги | analysis/story.md §6.4 |
+| `0x008E2CA0` | перейти к следующему этапу либо сбросить индекс в −1 | analysis/story.md §6.4 |
 | `0x008E3770` | завершение услуги с обработкой награды | analysis/story.md §6.4 |
+| `0x00892070` | случайный выбор награды с проверкой битов 2 и 3 | analysis/story.md §7 |
 | `0x00896140` | сравнение величины с порогом и выбор выхода `TestScore` | analysis/story.md §7 |
 
 ## Что неизвестно
 
-Открыты показ записей журнала, выбор реле при режиме 2 и подбор участников
+Открыты показ записей журнала, запуск режима 2 из меню и подбор участников
 услуг. См. [вопрос](../questions/story-open-items.md).
 
 ## Подробнее

@@ -4,9 +4,9 @@ status: partial
 confidence: exe
 editions: ["1.0.789.0"]
 stages: [72, 58, 66, 69, 70, 17]
-sources: ["docs/analysis/renderer.md §7", "docs/analysis/renderer.md §10.1", "docs/analysis/renderer.md §10.7", "docs/analysis/renderer.md §10.9", "docs/formats/characters.md §2"]
+sources: ["docs/analysis/renderer.md §7", "docs/analysis/renderer.md §10.1", "docs/analysis/renderer.md §10.4", "docs/analysis/renderer.md §10.7", "docs/analysis/renderer.md §10.9", "docs/formats/characters.md §2"]
 tags: [exe, shaders, render]
-updated: 2026-11-16
+updated: 2026-12-30
 ---
 # Байткод шейдеров в exe: смещения
 
@@ -41,10 +41,13 @@ updated: 2026-11-16
 | `0x00CC4300` | данные: шейдеры буфера света (и соседние) | renderer.md §10.7 |
 | `0x00CC4D00` | данные: шейдер `DeferredPointLight` | renderer.md §10.9 |
 | `0x00CC7F60` | данные: шейдер `DeferredSpotLight` | renderer.md §10.9 |
-| `0x00CCD070` | данные: проход солнца, читающий буфер ослабления тени | renderer.md §10.9 |
+| `0x00CCD070` | данные: вариант освещения с каналом Z буфера ослабления тени | renderer.md §10.9 |
 | `0x00CD5930` | данные: солнце в буфере света | renderer.md §10.1 |
 | `0x00CD68A0` | данные: солнце в буфере света, с тенью | renderer.md §10.1 |
+| `0x00CD9AB8`, `0x00CDA0B8` | данные: варианты направленного света с бликом, направления в c11 | renderer.md §10.4 |
+| `0x00CDA738`, `0x00CDAC60` | данные: варианты без расчёта блика | renderer.md §10.4 |
 | `0x00CDCCA8` | данные: шейдеры сбора каскадов тени в экранный буфер ослабления (и следующие) | renderer.md §10.9 |
+| `0x00CDDC90` | данные: сбор каскадов и вертикальной карты в каналы Y и X | renderer.md §10.9 |
 | `0x00D04930` | данные: рассеянный свет — квадратичная форма трёх матриц × `g_lightColorSH` | renderer.md §10.1 |
 | `0x00D083B0` | данные: шейдер `DeferredNormals` | renderer.md §10.7 |
 

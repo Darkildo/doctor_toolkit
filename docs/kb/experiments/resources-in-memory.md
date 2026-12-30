@@ -4,9 +4,9 @@ status: known
 confidence: bench
 editions: ["1.0.789.0"]
 stages: [100]
-sources: ["docs/analysis/game-bench.md §42", "docs/analysis/resources-in-memory.md §8", "docs/analysis/resources-in-memory.md §9", "research/stage100/correct.sh", "research/stage100/timing.sh"]
+sources: ["docs/analysis/game-bench.md §130", "docs/analysis/game-bench.md §42", "docs/analysis/resources-in-memory.md §8", "docs/analysis/resources-in-memory.md §9", "research/stage100/correct.sh", "research/stage100/timing.sh"]
 tags: [bench, mods, streams, resources, timing]
-updated: 2026-11-16
+updated: 2026-12-30
 ---
 # Подмена ресурсов в памяти: проверка на стенде (этап 100)
 
@@ -28,7 +28,9 @@ updated: 2026-11-16
 - Данные ресурса в памяти после загрузки остаются как в потоке только у `lua`, `tob`, `grt` — [образ ресурса после загрузки](../engine/resource-images.md).
 - Список загруженных потоков в центре города всё время меняется из-за потоков анимаций прохожих (`ambient_*`): ждать «пока список не перестанет меняться» можно только по потокам зон.
 
-Не проверено: Windows, долгая игра, GF2ASI вместе с заплатками, заплатка к резервной копии уже записанного потока — [вопрос](../questions/resources-in-memory-on-windows.md).
+В [отдельном опыте](../../analysis/game-bench.md) §130 в Куинсе добавили 3 МиБ в `terrain_13`. Проверили запись на диск, подмену файла, заплатку к исходному файлу и к резервной копии уже записанного потока. Во всех вариантах данные добавленного ресурса совпали в памяти, а из 19 зон `high` осталось 15. Прежний вариант потока остался на диске. Добавленного в него ресурса в памяти с заплаткой не было.
+
+[Открыты](../questions/resources-in-memory-on-windows.md) Windows, долгая игра и GF2ASI вместе с заплатками.
 
 ## Подробнее
 

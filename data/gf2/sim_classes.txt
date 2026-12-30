@@ -15,6 +15,7 @@ AngularVelocityDamper
 Animated
 AnimateLight
 AttributeRelay
+AudioOcclusionComponent
 AutoSave
 Bank
 Base
@@ -54,10 +55,13 @@ ClassCapturableCSA
 ClassCSA
 ClassMessageFilter
 ClassTeamCSA
+CollisionTuner
 CombatBehavior
+CombatPerception
 CombatRelay
 CommonNPC
 ConversationExchange
+CrewLeaderComponent
 CrimeDefinitions
 CrimeManager
 CSABase
@@ -90,6 +94,7 @@ DynamicJob
 DynamicJobChatterFiles
 DynamicJobInvoker
 DynamicObjectBehavior
+EARSLightMessage
 EnableDisableStreams
 EnterExitTrigger
 Entity
@@ -154,6 +159,7 @@ NightDayControlTODMessage
 NodeController
 NPC
 NPCActionOption
+NPCBackupComponent
 NPCCombatConstants
 NPCCombatInitializer
 NPCCrewComponent
@@ -166,6 +172,7 @@ NPCPersonality
 NPCRequester
 NPCScriptActor
 NPCUpgradeComponent
+ObjectDetectionComponent
 OrEventGate
 ParkedCarTrafficManager
 PartedAnimated
@@ -176,6 +183,7 @@ PhoneInterestingObject
 PhoneMessage
 PlayAudioStream
 Player
+PlayerCrewLeaderComponent
 PlayerReputationDesignerEvent
 PlayerSpawn
 PlayerTargetingTrackingTweaker
@@ -185,6 +193,7 @@ PlayOccludedStream
 PlaySound
 PressureComponent
 PrioritizeEvents
+RagdollComponent
 RailShootingCameraInfo
 RenderingParams
 RewardDestructible
@@ -194,6 +203,7 @@ RoadblockManager
 SafeCrackerCSA
 ScoreAdaptor
 ScoreMutatorEntity
+ScoringBonus
 ScriptedSequence
 SendStimulus
 Sentient
@@ -206,6 +216,8 @@ SetMMVariable
 SetMMVariableBool
 SetMMVariableGUID
 SetPersonalityRelay
+SetSkyLayerMessage
+SetSkyMessage
 SetTimeOfDay
 SheenTODMessage
 SimNpc
@@ -220,7 +232,10 @@ StatAdaptor
 StealMutator
 Stim
 StimulusModifier
+StrafeComponent
 StreakMutator
+StreamBudget
+StreamBudgetAssignment
 StreamSet
 TargetingCameraInfo
 TargetingWeights
@@ -272,6 +287,7 @@ VariableOperator
 VariableSwitch
 VariableWatcher
 VehicleBrain
+VehicleCollisionTuner
 VehicleDamageComponent
 VehicleList
 VehicleTrafficManager

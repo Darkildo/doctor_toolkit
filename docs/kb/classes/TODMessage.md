@@ -6,7 +6,7 @@ editions: ["1.0.789.0"]
 stages: [72, 73]
 sources: ["data/gf2/sim_classes.txt", "data/gf2/simgroup_schema.txt", "data/gf2/logic_schema.toml", "data/gf2/attr_types.toml"]
 tags: [simgroup, class]
-updated: 2026-11-16
+updated: 2026-12-30
 ---
 # Класс `TODMessage`
 
@@ -14,7 +14,7 @@ updated: 2026-11-16
 
 - Хэш класса: `0x20162d3e` — SDBM имени `TODMessage` в нижнем регистре.
 - Объектов этого класса в схеме графа логики нет: это пакет атрибутов базового класса или компонента.
-- Пакет этого класса есть у объектов классов (13): [0x0d0f12e8](class-0d0f12e8.md), [0x82222d2e](class-82222d2e.md), [0x84f8c155](class-84f8c155.md), [BloomTODMessage](BloomTODMessage.md), [GlobalSHTODMessage](GlobalSHTODMessage.md), [LightingTODMessage](LightingTODMessage.md), [LUTTODMessage](LUTTODMessage.md), [NightDayControlTODMessage](NightDayControlTODMessage.md), [RimLightingTODMessage](RimLightingTODMessage.md), [SetFogMessage](SetFogMessage.md), [SheenTODMessage](SheenTODMessage.md), [ToneMappingTODMessage](ToneMappingTODMessage.md), и ещё 1.
+- Пакет этого класса есть у объектов классов (13): [BloomTODMessage](BloomTODMessage.md), [EARSLightMessage](EARSLightMessage.md), [GlobalSHTODMessage](GlobalSHTODMessage.md), [LightingTODMessage](LightingTODMessage.md), [LUTTODMessage](LUTTODMessage.md), [NightDayControlTODMessage](NightDayControlTODMessage.md), [RimLightingTODMessage](RimLightingTODMessage.md), [SetFogMessage](SetFogMessage.md), [SetSkyLayerMessage](SetSkyLayerMessage.md), [SetSkyMessage](SetSkyMessage.md), [SheenTODMessage](SheenTODMessage.md), [ToneMappingTODMessage](ToneMappingTODMessage.md), и ещё 1.
 - Поведение класса (обработчики сообщений, обновление) здесь не описано: см. ручной раздел и карту [логики](../maps/logic.md).
 
 ## Атрибуты

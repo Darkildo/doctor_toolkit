@@ -3,10 +3,10 @@ type: class
 status: partial
 confidence: data
 editions: ["1.0.789.0"]
-stages: [72]
-sources: ["data/gf2/sim_classes.txt", "data/gf2/simgroup_schema.txt", "data/gf2/logic_schema.toml"]
+stages: [72, 73]
+sources: ["data/gf2/sim_classes.txt", "data/gf2/simgroup_schema.txt", "data/gf2/logic_schema.toml", "data/gf2/attr_types.toml"]
 tags: [simgroup, class, object]
-updated: 2026-11-16
+updated: 2026-12-30
 ---
 # Класс `ChaseCameraInfo`
 
@@ -23,7 +23,7 @@ updated: 2026-11-16
 
 | № | Вид | Роль | Имя | Смысл | Уверенность | Значений |
 |---:|---|---|---|---|---|---:|
-| 1 | int | — | — | — | — | 2 |
+| 1 | int | — | — | `Bool` | смысл: exe | 2 |
 | 2 | float | — | — | — | — | 2 |
 | 3 | float | — | — | — | — | 2 |
 | 4 | float | — | — | — | — | 2 |
@@ -68,7 +68,7 @@ updated: 2026-11-16
 | 44 | float | — | — | — | — | 2 |
 | 46 | float | — | — | — | — | 2 |
 | 47 | float | — | — | — | — | 2 |
-| 48 | int | — | — | — | — | 2 |
+| 48 | int | — | — | `Bool` | смысл: exe | 2 |
 | 50 | float | — | — | — | — | 2 |
 | 51 | float | — | — | — | — | 2 |
 | 52 | float | — | — | — | — | 2 |

@@ -6,7 +6,7 @@ editions: ["1.0.789.0"]
 stages: [72]
 sources: ["docs/kb/exe"]
 tags: [index]
-updated: 2026-12-29
+updated: 2026-12-30
 ---
 # Исполняемый файл: функции и адреса
 
@@ -14,7 +14,7 @@ updated: 2026-12-29
 
 Функции и данные `godfather2.exe` по темам. Адреса — виртуальные, издание PC 1.0.789.0.
 
-Заметок: 77 (`known` — 50, `partial` — 27).
+Заметок: 78 (`known` — 50, `partial` — 28).
 
 | Заметка | Статус | Уверенность | Этапы |
 |---|---|---|---|
@@ -30,13 +30,13 @@ updated: 2026-12-29
 | [Части коллизии Havok у объектов мира](collision-parts.md) | known | exe | 72, 47 |
 | [Бой и ИИ людей: решения, чувства, укрытия, точность](combat-ai.md) | partial | exe | 88 |
 | [Перехват падений: фильтр исключений и места модуля](crash-handler.md) | known | bench | 99 |
-| [Ролики: секвенсор Trinity](cutscenes-sequencer.md) | partial | exe | 72, 29, 61, 97 |
+| [Ролики: секвенсор Trinity](cutscenes-sequencer.md) | partial | exe | 72, 29, 61, 97, 126 |
 | [Устройство Direct3D 9: создание, сброс, цели кадра](d3d-device.md) | known | exe | 72, 58, 59, 114 |
 | [Отладочные средства выпущенной сборки](debug-leftovers.md) | known | exe | 72, 32 |
 | [Диалоги: загрузчики dlg и chv, узлы](dialogues.md) | partial | exe | 72, 75 |
 | [«Взгляд дона» и HUD](don-view.md) | partial | exe | 114, 120 |
 | [Вызовы отрисовки: кто зовёт `DrawIndexedPrimitive`](draw-calls.md) | partial | exe | 101 |
-| [Экономика: доход, охрана, кольца, цены](economy.md) | partial | exe | 85 |
+| [Экономика: доход, охрана, кольца, цены](economy.md) | partial | exe | 85, 90 |
 | [Проверка издания: что сверяется](edition-check.md) | known | exe | 72, 34, 46, 58, 59, 99 |
 | [Entity: матрица, видимость, экземпляр модели](entity-matrix.md) | known | exe | 72, 47, 34 |
 | [Семьи: люди, вендетта, заведения, услуги](family-members.md) | known | exe | 114, 123, 124, 86 |
@@ -61,6 +61,7 @@ updated: 2026-12-29
 | [Функции и таблицы Lua из exe: полный список](lua-functions.md) | known | exe | 74 |
 | [Lua 5.0 в exe: состояние, загрузка и вызов](lua-runtime.md) | known | exe | 72, 16, 34, 74, 80 |
 | [Главный цикл и точки перехвата кадра](main-loop.md) | known | exe | 72, 34, 32, 58, 114 |
+| [Глобальные указатели служб при загрузке](manager-lifetimes.md) | partial | exe | 92 |
 | [Материалы: общая таблица по хэшу имени](material-table.md) | known | exe | 84, 89 |
 | [Модели: загрузчик мешей и буферы](mesh-buffers.md) | partial | exe | 72, 35, 84, 96 |
 | [Шина сообщений: имена, подписка, отправка](message-bus.md) | known | exe | 72, 34, 49, 16, 99, 78, 80 |
@@ -81,7 +82,7 @@ updated: 2026-12-29
 | [Шейдеры материалов: таблица в exe и обработчики параметров](shader-table.md) | known | exe | 72, 17, 58, 66 |
 | [SimManager: объекты, группы, приведение класса](sim-manager-objects.md) | known | exe | 72, 34, 49 |
 | [Реестр классов SimGroup и читатели атрибутов](simgroup-class-registry.md) | known | exe | 72, 34, 16, 32, 80 |
-| [Речь и микшер: банки smb, события get, auc, mix](speech.md) | partial | exe | 83 |
+| [Речь и микшер: банки smb, события get, auc, mix](speech.md) | partial | exe | 83, 126 |
 | [Классы сюжета: чекпоинты, цели, награды](story-classes.md) | partial | exe | 77 |
 | [Менеджер потоков: запрос, запись, выгрузка](stream-manager.md) | known | exe | 72, 34, 48, 45, 32, 84, 99 |
 | [Текстуры: таблица 4096 записей и загрузчик tg4](texture-table.md) | known | exe | 72, 35, 58 |

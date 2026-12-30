@@ -4,9 +4,9 @@ status: known
 confidence: bench
 editions: ["1.0.789.0"]
 stages: [72, 96]
-sources: ["docs/formats/characters.md §5.1–§5.2", "docs/analysis/game-bench.md §105", "godfather2.exe 0x009BFBC0, 0x009C05D0, 0x009C06D0"]
+sources: ["docs/formats/characters.md §5.1–§5.2", "docs/analysis/game-bench.md §105, §117.4", "research/check_mobface_hair.py", "godfather2.exe 0x009BFBC0, 0x009C05D0, 0x009C06D0"]
 tags: [question, characters, mobface]
-updated: 2026-12-29
+updated: 2026-12-30
 ---
 # Пункты меню `mobface` и связь «пункт → теги и параметры»
 
@@ -17,6 +17,8 @@ updated: 2026-12-29
 На стенде блок, собранный по этой схеме, переодел игрока; с другой версией игра его отбросила; без бита лица в маске поменялась только одежда.
 
 **Моддеру:** добавили пункт в `mobface` — поднимите версию, иначе старые сохранения прочтутся не в те пункты.
+
+В [паре запусков](../../analysis/game-bench.md) §117.4 вход в Mobface → Hair и выход через `Tab` даже без смены причёски установили бит лица игрока. При переходе с Right Part Short на Pompodor между двумя итоговыми блоками различается один байт по `+0x28`. Это выбор `mf_hair/hair/head`, 0 → 1.
 
 Не разобран до конца смысл видов связи ползунков 0–2 (`0x009BCB80`).
 
